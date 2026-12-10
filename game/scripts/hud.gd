@@ -4,7 +4,6 @@ extends CanvasLayer
 signal play_solo
 signal host_room
 signal join_room(code: String)
-signal recipe_selected(index: int)
 
 const Ing := preload("res://scripts/ingredients.gd")
 const FONT_TITLE := preload("res://fonts/LuckiestGuy.ttf")
@@ -15,12 +14,6 @@ const CREAM := Color(1.0, 0.97, 0.9)
 const GREEN := Color(0.09, 0.48, 0.2)
 
 var recipe: Array = []
-var recipes: Array = []
-var recipe_name := "Χωριάτικη σαλάτα"
-var recipe_picker: OptionButton
-var recipe_box: VBoxContainer
-var recipe_title: Label
-var next_recipe_button: Button
 var checklist_rows := {}
 var progress: ProgressBar
 var font_en: FontVariation
@@ -47,25 +40,16 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	start_panel.visible = not menu.visible and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	start_panel.visible = not touch_mode and not menu.visible and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 
 
 func _build_hud() -> void:
 
 	# Rezeptkarte
 	var box := VBoxContainer.new()
-	recipe_box = box
 	box.add_theme_constant_override("separation", 6)
-	recipe_title = _ui_label(recipe_name, 26, BLUE, FONT_GREEK)
-	box.add_child(recipe_title)
-	if not recipes.is_empty():
-		recipe_picker = OptionButton.new()
-		recipe_picker.add_theme_font_override("font", FONT_GREEK)
-		recipe_picker.add_theme_font_size_override("font_size", 17)
-		for entry in recipes:
-			recipe_picker.add_item(str(entry["name"]))
-		recipe_picker.item_selected.connect(func(index: int): recipe_selected.emit(index))
-		box.add_child(recipe_picker)
+	box.add_child(_ui_label("Χωριάτικη σαλάτα", 26, BLUE, FONT_GREEK))
+	box.add_child(_ui_label("Greek Salad", 16, INK.lightened(0.35)))
 	progress = ProgressBar.new()
 	progress.max_value = recipe.size()
 	progress.show_percentage = false
@@ -74,11 +58,30 @@ func _build_hud() -> void:
 	progress.add_theme_stylebox_override("fill", _style(GREEN, 8))
 	box.add_child(progress)
 	for id in recipe:
-		_add_recipe_row(str(id))
-	next_recipe_button = _button("Επόμενη συνταγή", func(): recipe_selected.emit((recipe_picker.selected + 1) % recipes.size()))
-	next_recipe_button.custom_minimum_size = Vector2(260, 46)
-	next_recipe_button.visible = false
-	box.add_child(next_recipe_button)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		# Farbpunkt als Bildhilfe, Häkchen zusätzlich (nicht nur Farbe)
+		var dot := PanelContainer.new()
+		dot.custom_minimum_size = Vector2(22, 22)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var dot_style := _style(Ing.ITEMS[id]["color"], 12)
+		dot_style.set_border_width_all(2)
+		dot_style.border_color = INK
+		dot.add_theme_stylebox_override("panel", dot_style)
+		# Häkchen gezeichnet: die Schriften haben kein ✓-Zeichen
+		var mark := Control.new()
+		for style in [[7.0, INK], [3.0, Color.WHITE]]:
+			var line := Line2D.new()
+			line.points = PackedVector2Array([Vector2(6, 12), Vector2(10, 17), Vector2(18, 7)])
+			line.width = style[0]
+			line.default_color = style[1]
+			mark.add_child(line)
+		dot.add_child(mark)
+		row.add_child(dot)
+		var gr := _ui_label(str(Ing.ITEMS[id]["gr"]), 19, INK, FONT_GREEK)
+		row.add_child(gr)
+		box.add_child(row)
+		checklist_rows[id] = {"row": row, "mark": mark, "gr": gr}
 	var checklist := _make_panel(box)
 	checklist.position = Vector2(16, 16)
 	add_child(checklist)
@@ -110,7 +113,7 @@ func _build_hud() -> void:
 	feedback_panel.modulate.a = 0.0
 	add_child(feedback_panel)
 
-	var hints := _make_panel(_ui_label("Κλικ: πάρε · κόψε · πρόσθεσε    Δεξί κλικ: άφησε    WASD: κίνηση    F: χαιρέτησε    R: ξανά", 16, INK, FONT_GREEK))
+	var hints := _make_panel(_ui_label("Left click: take · cut · add    Right click: put down    WASD: walk    F: wave    R: again    Esc: free mouse", 16, INK, FONT_GREEK))
 	hints.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hints.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	hints.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -118,7 +121,7 @@ func _build_hud() -> void:
 	hints_panel = hints
 	add_child(hints)
 
-	start_panel = _make_panel(_ui_label("Άγγιξε ή κάνε κλικ για να παίξεις!", 30, BLUE, FONT_GREEK))
+	start_panel = _make_panel(_ui_label("Κάνε κλικ!  ·  Click to play", 30, BLUE, FONT_GREEK))
 	start_panel.set_anchors_preset(Control.PRESET_CENTER)
 	start_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	start_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
@@ -148,20 +151,17 @@ func _build_menu() -> void:
 	var title := _ui_label("Η κουζίνα", 44, BLUE, FONT_GREEK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(title)
-	var sub := _ui_label("Μαγειρεύουμε και μαθαίνουμε ελληνικά!", 18, INK.lightened(0.35))
+	var sub := _ui_label("The kitchen", 18, INK.lightened(0.35))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(sub)
 	box.add_child(HSeparator.new())
 	box.add_child(_button("Παίξε μόνος", func(): play_solo.emit()))
-	box.add_child(_button("Άνοιξε τάξη", func(): host_room.emit(), true))
+	box.add_child(_button("Άνοιξε τάξη  (Teacher)", func(): host_room.emit(), true))
 	box.add_child(HSeparator.new())
 	var join := HBoxContainer.new()
 	join.add_theme_constant_override("separation", 10)
 	code_edit = LineEdit.new()
-	code_edit.placeholder_text = "ΚΩΔΙΚΟΣ"
-	code_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_DEFAULT
-	code_edit.context_menu_enabled = true
-	code_edit.focus_mode = Control.FOCUS_ALL
+	code_edit.placeholder_text = "ΚΩΔΙΚΟΣ / CODE"
 	code_edit.max_length = 6
 	code_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	code_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -221,54 +221,11 @@ func set_touch_mode(on: bool) -> void:
 
 func show_room(code: String, players: int) -> void:
 	room_panel.visible = code != ""
-	room_label.text = "Κωδικός: %s   (%d παίκτες)" % [code, players]
+	room_label.text = "Room: %s   (%d)" % [code, players]
 	room_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	room_panel.reset_size()
 	room_panel.offset_right = -16
 	room_panel.offset_left = -16 - room_panel.size.x
-
-
-func _add_recipe_row(id: String) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	var dot := PanelContainer.new()
-	dot.custom_minimum_size = Vector2(22, 22)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var dot_style := _style(Ing.ITEMS[id]["color"], 12)
-	dot_style.set_border_width_all(2)
-	dot_style.border_color = INK
-	dot.add_theme_stylebox_override("panel", dot_style)
-	var mark := Control.new()
-	for style in [[7.0, INK], [3.0, Color.WHITE]]:
-		var line := Line2D.new()
-		line.points = PackedVector2Array([Vector2(6, 12), Vector2(10, 17), Vector2(18, 7)])
-		line.width = style[0]
-		line.default_color = style[1]
-		mark.add_child(line)
-	dot.add_child(mark)
-	row.add_child(dot)
-	var gr := _ui_label(str(Ing.ITEMS[id]["gr"]), 19, INK, FONT_GREEK)
-	row.add_child(gr)
-	recipe_box.add_child(row)
-	checklist_rows[id] = {"row": row, "mark": mark, "gr": gr}
-
-
-func rebuild_recipe() -> void:
-	for entry in checklist_rows.values():
-		var row: Control = entry["row"]
-		if is_instance_valid(row):
-			row.queue_free()
-	checklist_rows.clear()
-	recipe_title.text = recipe_name
-	progress.max_value = recipe.size()
-	for id in recipe:
-		_add_recipe_row(str(id))
-	recipe_picker.select(recipe_picker.get_item_index(recipe_picker.get_item_id(recipe_picker.selected)))
-	next_recipe_button.visible = false
-
-
-func show_recipe_success() -> void:
-	next_recipe_button.visible = true
 
 
 func refresh(done: Dictionary) -> void:
@@ -278,13 +235,11 @@ func refresh(done: Dictionary) -> void:
 		(r["mark"] as Control).visible = is_done
 		(r["gr"] as Label).add_theme_color_override("font_color", GREEN if is_done else INK)
 	progress.value = done.size()
-	if done.size() < recipe.size():
-		next_recipe_button.visible = false
 
 
-func say(greek: String, _english: String = "") -> void:
+func say(greek: String, english: String) -> void:
 	feedback.text = greek
-	feedback_en.text = ""
+	feedback_en.text = english
 	feedback_panel.reset_size()
 	feedback_panel.modulate.a = 1.0
 	if feedback_tween and feedback_tween.is_valid():

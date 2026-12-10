@@ -1,6 +1,6 @@
 extends Node3D
 ## Der Raum: Wände, Möbel und alles, was sich öffnen lässt.
-## Kollisionsebenen: 1 = fest (blockiert Spieler), 2 = Zutaten, 4 = Interaktion (Türen/Objekte).
+## Kollisionsebenen: 1 = fest (blockiert Spieler), 2 = Zutaten, 4 = Türen (nur anklickbar).
 
 const Items := preload("res://scripts/items.gd")
 const FONT := preload("res://fonts/ComicRelief-Bold.ttf")
@@ -25,9 +25,6 @@ var doors: Array[Dictionary] = []
 var knife: Node3D
 
 
-var fixtures := {}
-
-
 func _ready() -> void:
 	get_tree().root.add_child.call_deferred(_make_auto_quality())
 	_build_room()
@@ -47,16 +44,6 @@ func set_door(index: int, open: bool, instant := false) -> void:
 			node.set_indexed(prop, value)
 		else:
 			create_tween().tween_property(node, prop, value, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		var blocker: StaticBody3D = entry.get("blocker")
-		if blocker:
-			# The ray-pick target stays on interaction layer 3; a separate body
-			# on physics layer 4 blocks the player only while the panel is open.
-			blocker.collision_layer = 4
-			blocker.collision_mask = 0
-		var physical_blocker: StaticBody3D = entry.get("physical_blocker")
-		if physical_blocker:
-			physical_blocker.collision_layer = 8 if open else 0
-			physical_blocker.collision_mask = 0
 
 
 func _add_door(type: String, label: String, entries: Array) -> int:
@@ -66,46 +53,7 @@ func _add_door(type: String, label: String, entries: Array) -> int:
 		for body in (entry["node"] as Node3D).find_children("*", "StaticBody3D", true, false):
 			body.set_meta("door", index)
 			body.set_meta("label", label)
-		var blocker: StaticBody3D = entry.get("blocker")
-		if blocker:
-			var physical_blocker := StaticBody3D.new()
-			physical_blocker.position = blocker.position
-			physical_blocker.collision_layer = 0
-			physical_blocker.collision_mask = 0
-			for child in blocker.get_children():
-				if child is CollisionShape3D:
-					var physical_shape := (child as CollisionShape3D).duplicate() as CollisionShape3D
-					physical_blocker.add_child(physical_shape)
-			blocker.get_parent().add_child(physical_blocker)
-			entry["physical_blocker"] = physical_blocker
-			physical_blocker.set_meta("kind", "door_blocker")
-			physical_blocker.set_meta("door", index)
 	return index
-
-
-func toggle_door(index: int, who: int) -> void:
-	if index < 0 or index >= doors.size():
-		return
-	set_door(index, not doors[index]["is_open"])
-	var verb := "Κλείνω" if doors[index]["is_open"] else "Ανοίγω"
-	if kitchen_owner:
-		kitchen_owner._tell(who, "%s %s." % [verb, doors[index]["name"]], "")
-
-
-func toggle_fixture(id: String, who: int) -> void:
-	if id == "tap":
-		fixtures["tap"]["on"] = not fixtures["tap"]["on"]
-		fixtures["tap"]["water"].visible = fixtures["tap"]["on"]
-		var phrase := "Ανοίγω τη βρύση." if fixtures["tap"]["on"] else "Κλείνω τη βρύση."
-		if kitchen_owner:
-			kitchen_owner._tell(who, phrase, "")
-	elif id == "oven":
-		toggle_door(doors.size() - 1, who)
-	elif id == "fridge":
-		toggle_door(0, who)
-
-
-var kitchen_owner: Node
 
 
 func _build_room() -> void:
@@ -192,9 +140,9 @@ func _build_fridge() -> void:
 		solid(self, Vector3(0.1, 2.25, 1.2), Vector3(fx + side * 0.85, 1.12, fz - 0.2))
 	for door in fridge.find_children("*door*", "MeshInstance3D", true, false):
 		var aabb: AABB = (door as MeshInstance3D).get_aabb()
-		var blocker := solid(door, aabb.size, aabb.get_center(), "door", 4)
-		_add_door("hinge", "το ψυγείο", [{"node": door, "closed": 0.0, "open": 1.9, "blocker": blocker}])
-	label(self, "το ψυγείο", Vector3(fx, 2.5, fz + 0.5), 0.003)
+		solid(door, aabb.size, aabb.get_center(), "door", 4)
+		_add_door("hinge", "ψυγείο", [{"node": door, "closed": 0.0, "open": 1.9}])
+	label(self, "ψυγείο", Vector3(fx, 2.5, fz + 0.5), 0.003)
 
 
 func _build_counter() -> void:
@@ -220,17 +168,6 @@ func _build_counter() -> void:
 	Items.box(self, Vector3(0.56, 0.012, 0.36), Vector3(1.1, COUNTER_Y + 0.006, z), METAL.darkened(0.45))
 	Items.disc(self, 0.025, 0.28, Vector3(1.1, COUNTER_Y + 0.14, -3.85), METAL.lightened(0.3))
 	Items.box(self, Vector3(0.04, 0.04, 0.22), Vector3(1.1, COUNTER_Y + 0.28, -3.76), METAL.lightened(0.3))
-	var faucet_hit := solid(self, Vector3(0.24, 0.48, 0.24), Vector3(1.1, COUNTER_Y + 0.25, -3.76), "fixture", 4)
-	faucet_hit.set_meta("fixture", "tap")
-	faucet_hit.set_meta("label", "η βρύση")
-	fixtures["tap"] = {"water": Items.box(self, Vector3(0.035, 0.2, 0.035), Vector3(1.1, COUNTER_Y + 0.05, -3.76), Color(0.1, 0.6, 0.95)), "on": false}
-	fixtures["tap"]["water"].visible = false
-	var oven_hit := solid(self, Vector3(1.0, 0.62, 0.15), Vector3(3.32, 0.36, -3.0), "fixture", 0)
-	oven_hit.set_meta("fixture", "oven")
-	oven_hit.set_meta("label", "ο φούρνος")
-	var fridge_hit := solid(self, Vector3(0.45, 1.5, 0.4), Vector3(-2.7, 1.1, -2.45), "fixture", 0)
-	fridge_hit.set_meta("fixture", "fridge")
-	fridge_hit.set_meta("label", "το ψυγείο")
 
 	_build_stove(Vector3(3.32, 0.0, z))
 
@@ -243,7 +180,7 @@ func _build_counter() -> void:
 		_stock(R + "jar_C_large.gltf", Vector3(x + 0.22, 1.61, -3.76), 0.24, "βάζο")
 
 	var board := _model(R + "cuttingboard.gltf", Vector3(BOARD_POS.x, COUNTER_Y, BOARD_POS.z), 0.0, Vector3.ONE * 0.42)
-	solid(board, Vector3(1.5, 0.15, 1.0), Vector3(0, 0.075, 0), "cutboard", 4).set_meta("label", "σανίδα κοπής")
+	solid(board, Vector3(1.5, 0.15, 1.0), Vector3(0, 0.075, 0), "cutboard").set_meta("label", "σανίδα κοπής")
 	knife = Node3D.new()
 	knife.position = Vector3(0.5, COUNTER_Y + 0.025, -3.3)
 	add_child(knife)
@@ -278,8 +215,8 @@ func _cupboard_door(pos: Vector3, size: Vector2, side: float) -> void:
 	knob.radius = 0.028
 	knob.height = 0.056
 	Items.mesh(pivot, knob, Vector3(-side * (size.x - 0.09), 0, 0.045), ORANGE)
-	var blocker := solid(pivot, Vector3(size.x, size.y, 0.05), center, "door", 4)
-	_add_door("hinge", "το ντουλάπι", [{"node": pivot, "closed": 0.0, "open": side * (1.35 if size.x < 0.8 else 1.1), "blocker": blocker}])
+	solid(pivot, Vector3(size.x, size.y, 0.05), center, "door", 4)
+	_add_door("hinge", "ντουλάπι", [{"node": pivot, "closed": 0.0, "open": side * (1.35 if size.x < 0.8 else 1.1)}])
 
 
 func _drawer(pos: Vector3) -> void:
@@ -295,8 +232,8 @@ func _drawer(pos: Vector3) -> void:
 		var tool := Items.fit(node, R + "knife.gltf", 0.3)
 		tool.position += Vector3(-0.2 + i * 0.2, -0.08, 0.12)
 		tool.rotation.x = -PI / 2.0
-	var blocker := solid(node, Vector3(1.04, 0.26, 0.06), Vector3(0, 0, 0.45), "door", 4)
-	_add_door("drawer", "το συρτάρι", [{"node": node, "closed": pos.z, "open": pos.z + 0.5, "blocker": blocker}])
+	solid(node, Vector3(1.04, 0.26, 0.06), Vector3(0, 0, 0.45), "door", 4)
+	_add_door("drawer", "συρτάρι", [{"node": node, "closed": pos.z, "open": pos.z + 0.5}])
 
 
 func _build_stove(pos: Vector3) -> void:
@@ -315,8 +252,8 @@ func _build_stove(pos: Vector3) -> void:
 	Items.box(flap, Vector3(0.98, 0.6, 0.05), Vector3(0, 0.3, 0), RED.lightened(0.08))
 	Items.box(flap, Vector3(0.6, 0.3, 0.02), Vector3(0, 0.3, 0.03), Color(0.12, 0.14, 0.2))
 	Items.box(flap, Vector3(0.7, 0.035, 0.04), Vector3(0, 0.52, 0.06), METAL.lightened(0.3))
-	var blocker := solid(flap, Vector3(0.98, 0.6, 0.07), Vector3(0, 0.3, 0), "door", 4)
-	_add_door("flap", "ο φούρνος", [{"node": flap, "closed": 0.0, "open": 1.5, "blocker": blocker}])
+	solid(flap, Vector3(0.98, 0.6, 0.07), Vector3(0, 0.3, 0), "door", 4)
+	_add_door("flap", "φούρνος", [{"node": flap, "closed": 0.0, "open": 1.5}])
 	_stock(R + "pot_A.gltf", pos + Vector3(0, 0.06, 0), 0.4, "κατσαρόλα")
 	_model(R + "pot_A_stew.gltf", pos + Vector3(-0.26, 0.93, -0.22), 0.0, Vector3.ONE * 0.3)
 
@@ -356,7 +293,7 @@ func _build_table() -> void:
 		solid(self, Vector3(0.5, 0.8, 0.5), pos + Vector3(0, 0.4, 0))
 		_model(R + "plate.gltf", TABLE_POS + Vector3(side * 0.52, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.3)
 	var bowl := _model(R + "bowl.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.6)
-	solid(bowl, Vector3(0.6, 0.25, 0.6), Vector3(0, 0.12, 0), "bowl", 4).set_meta("label", "σαλατιέρα")
+	solid(bowl, Vector3(0.95, 0.4, 0.95), Vector3(0, 0.2, 0), "bowl").set_meta("label", "σαλατιέρα")
 	label(self, "σαλατιέρα", BOWL_POS + Vector3(0, 0.34, 0), 0.0016)
 
 

@@ -25,7 +25,6 @@ func _ready() -> void:
 	camera.current = true
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	collision_mask = 9 # feste Geometrie und geöffnete Türen (Physik-Layer 4)
 	cap.radius = 0.3
 	cap.height = 1.8
 	cs.shape = cap
@@ -113,6 +112,6 @@ func _physics_process(delta: float) -> void:
 func look_hit(distance: float = 3.0) -> Dictionary:
 	var from := camera.global_position
 	var to := from - camera.global_transform.basis.z * distance
-	var q := PhysicsRayQueryParameters3D.create(from, to, 6) # interaction targets only: layer 2 (ingredients) and 3 (fixtures/handles)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 7)
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)

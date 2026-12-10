@@ -44,16 +44,13 @@ func _apply() -> void:
 		0:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.scaling_3d_scale = 0.8
-	var scene := get_tree().current_scene
-	if scene == null:
-		return
-	var we := scene.find_children("*", "WorldEnvironment", true, false)
+	var we := get_tree().current_scene.find_children("*", "WorldEnvironment", true, false)
 	for w in we:
 		var e: Environment = w.environment
 		if e:
 			e.ssao_enabled = level >= 2 and not OS.has_feature("web")
 			e.glow_enabled = level >= 1
-	for l in scene.find_children("*", "Light3D", true, false):
+	for l in get_tree().current_scene.find_children("*", "Light3D", true, false):
 		if l is OmniLight3D and level < 2:
 			l.shadow_enabled = false
 		if l is DirectionalLight3D:

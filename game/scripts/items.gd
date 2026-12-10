@@ -39,9 +39,7 @@ static func visual(id: String, cut: bool) -> Node3D:
 				var r := 0.0 if i == 6 else 0.032
 				mesh(holder, leaf, Vector3(cos(a) * r, size * 0.75 + (0.025 if i == 6 else 0.008), sin(a) * r), Color(0.25, 0.55, 0.18))
 		_:
-			if str(d.get("model", "")) == "":
-				_primitive(holder, id, size, d["color"])
-			elif cut and id == "paprika":
+			if cut and id == "paprika":
 				for i in 3:
 					var ring := fit(holder, path, size)
 					ring.position += Vector3((i - 1) * 0.05, i * 0.025, 0)
@@ -74,45 +72,6 @@ static func bounds(node: Node, xf: Transform3D) -> AABB:
 		if b.size != Vector3.ZERO:
 			result = b if result.size == Vector3.ZERO else result.merge(b)
 	return result
-
-
-static func _primitive(parent: Node3D, id: String, size: float, color: Color) -> void:
-	match id:
-		"bread":
-			box(parent, Vector3(size, size * 0.42, size * 0.6), Vector3(0, size * 0.21, 0), color)
-		"banana":
-			var banana := CapsuleMesh.new()
-			banana.radius = size * 0.16
-			banana.height = size
-			mesh(parent, banana, Vector3.ZERO, color).rotation.z = 0.7
-		"strawberry":
-			var berry := SphereMesh.new()
-			berry.radius = size * 0.42
-			berry.height = size * 0.8
-			mesh(parent, berry, Vector3(0, size * 0.3, 0), color).scale = Vector3(0.8, 1.2, 0.8)
-		"watermelon":
-			var melon := SphereMesh.new()
-			melon.radius = size * 0.48
-			melon.height = size * 0.85
-			mesh(parent, melon, Vector3(0, size * 0.42, 0), color).scale = Vector3(1.3, 0.8, 1.0)
-		"salami":
-			disc(parent, size * 0.38, size * 0.8, Vector3(0, size * 0.4, 0), color)
-		"dough":
-			disc(parent, size * 0.48, size * 0.12, Vector3(0, size * 0.06, 0), color)
-		"knife", "spoon", "fork":
-			box(parent, Vector3(size * 0.12, size * 0.9, size * 0.1), Vector3(0, size * 0.45, 0), color)
-			if id == "spoon":
-				disc(parent, size * 0.2, size * 0.06, Vector3(0, size * 0.9, 0), color)
-			elif id == "fork":
-				for x in [-1.0, 0.0, 1.0]:
-					box(parent, Vector3(size * 0.05, size * 0.25, size * 0.06), Vector3(x * size * 0.09, size * 0.98, 0), color)
-		"salt", "pepper", "vinegar", "olivenoel", "oregano", "tomato_sauce":
-			fit(parent, R + "jar_A_small.gltf", size)
-		_:
-			var fruit := SphereMesh.new()
-			fruit.radius = size * 0.42
-			fruit.height = size * 0.84
-			mesh(parent, fruit, Vector3(0, size * 0.4, 0), color)
 
 
 static func mat(color: Color) -> StandardMaterial3D:

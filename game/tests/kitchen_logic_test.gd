@@ -56,7 +56,7 @@ func _init() -> void:
 	await act("place", [0.2, 0.0, 2.6], 2.0)
 	check("Karotte liegt auf dem Boden", node.global_position.y < 0.1 and node.global_position.y > -0.05)
 
-	for id in ["gurke", "zwiebel", "feta", "oliven", "olivenoel", "salt", "oregano"]:
+	for id in ["gurke", "paprika", "zwiebel", "feta", "oliven", "olivenoel", "oregano"]:
 		await act("take", id, 0.1)
 		if kitchen.Ing.ITEMS[id]["cut"]:
 			await act("cut", null, 1.6)

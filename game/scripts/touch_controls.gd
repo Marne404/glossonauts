@@ -66,9 +66,9 @@ func _ready() -> void:
 	_root.add_child(_stick_knob)
 
 	# Buttons unten rechts
-	var put := _round_button("Άφησε\nαντικείμενο", 150.0, func(): put_down.emit())
+	var put := _round_button("Ablegen\nPut down", 150.0, func(): put_down.emit())
 	_place(put, Vector2(1, 1), Vector2(-190, -190))
-	var act := _round_button("Άγγιξε\nδράση", 150.0, func(): interact.emit())
+	var act := _round_button("Αγγίξτε\nTap", 150.0, func(): interact.emit())
 	_place(act, Vector2(1, 1), Vector2(-360, -120))
 	var hi := _round_button("👋", 90.0, func(): wave.emit())
 	_place(hi, Vector2(1, 1), Vector2(-120, -330))
