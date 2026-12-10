@@ -25,9 +25,10 @@ func check(label: String, hit: Dictionary, key: String, value: Variant) -> void:
 
 
 func door_center(i: int) -> Vector3:
-	var node: Node3D = kitchen.world.doors[i]["nodes"][0]["node"]
-	var body: Node3D = node.find_children("*", "StaticBody3D", true, false)[0]
-	return body.global_position
+	for body in kitchen.find_children("*", "StaticBody3D", true, false):
+		if body.get_meta("kind", "") == "door" and body.get_meta("door", -1) == i:
+			return body.global_position
+	return Vector3.INF
 
 
 func _init() -> void:
@@ -44,12 +45,20 @@ func _init() -> void:
 		await physics_frame
 		check("%d %s zu" % [i, name], await aim(Vector3(door_center(i).x, 0, door_center(i).z + 1.5), door_center(i)), "door", i)
 		kitchen.world.set_door(i, false, true)
+	# alles offen, dann jede Quelle von vorn anvisieren (Kisten an der rechten Wand von links)
 	for i in kitchen.world.doors.size():
-		kitchen.world.set_door(i, i < 2, true)
-	for body in kitchen.get_children():
-		if body is StaticBody3D and body.get_meta("kind", "") == "source":
+		kitchen.world.set_door(i, true, true)
+	await physics_frame
+	for body in kitchen.find_children("*", "StaticBody3D", true, false):
+		if body.get_meta("kind", "") == "source":
 			var c: Vector3 = body.global_position
-			check("Zutat " + str(body.get_meta("id")), await aim(Vector3(c.x, 0, -1.7), c), "id", body.get_meta("id"))
+			# Die offene Kühlschranktür ist fest: nur für Kühlschrank-Zutaten offen lassen
+			for i in kitchen.world.doors.size():
+				if kitchen.world.doors[i]["name"] == "το ψυγείο":
+					kitchen.world.set_door(i, c.x < -2.0, true)
+			await physics_frame
+			var from := Vector3(2.3, 0, c.z) if c.x > 3.0 else Vector3(c.x, 0, -1.7)
+			check("Quelle " + str(body.get_meta("label")), await aim(from, c), "id", body.get_meta("id"))
 	check("Schneidebrett", await aim(Vector3(0.1, 0, -1.9), Vector3(0.1, 0.95, -3.35)), "kind", "cutboard")
 	check("Schüssel", await aim(Vector3(0, 0, 1.9), Vector3(0, 0.85, 0.5)), "kind", "bowl")
 	print("RESULT: %s" % ("OK" if failed == 0 else "%d FEHLER" % failed))

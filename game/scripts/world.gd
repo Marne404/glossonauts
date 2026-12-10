@@ -1,6 +1,7 @@
 extends Node3D
 ## Der Raum: Wände, Möbel und alles, was sich öffnen lässt.
-## Kollisionsebenen: 1 = fest (blockiert Spieler), 2 = Zutaten, 4 = Türen (nur anklickbar).
+## Kollisionsebenen: 1 = fest (blockiert Spieler und Blick), 2 = Zutaten, 4 = Türen (anklickbar),
+## 8 = blockiert nur den Spieler (offene Türen und Schubladen, damit man nicht hindurchläuft).
 
 const Items := preload("res://scripts/items.gd")
 const FONT := preload("res://fonts/ComicRelief-Bold.ttf")
@@ -13,6 +14,10 @@ const BOARD_POS := Vector3(0.1, 0.94, -3.3)
 const TABLE_POS := Vector3(0.0, 0.0, 0.5)
 const TABLE_TOP_Y := 0.75
 const BOWL_POS := Vector3(0.0, 0.8, 0.5)
+## Obst- und Gemüsekisten an der rechten Wand (Mitte der Kiste, Höhe = Kistenboden)
+const FRUIT_CRATE := Vector3(3.6, 0.81, -1.3)
+const VEG_CRATE := Vector3(3.6, 0.81, -0.38)
+const DOOR_LAYERS := 4 | 8
 
 const WHITE := Color(0.96, 0.95, 0.92)
 const INSIDE := Color(0.78, 0.72, 0.62)
@@ -20,9 +25,16 @@ const ORANGE := Color(0.88, 0.45, 0.2)
 const RED := Color(0.75, 0.1, 0.14)
 const METAL := Color(0.55, 0.58, 0.62)
 
-## {"nodes": [Node3D], "type": "hinge"|"drawer"|"flap", "open": float, "name": String}
+## {"type": "hinge"|"drawer"|"flap", "name": "το ντουλάπι", "acc": "το ντουλάπι",
+##  "nodes": [{"node", "closed", "open"}], "show": [Node3D, die nur offen sichtbar sind], "is_open": bool}
 var doors: Array[Dictionary] = []
 var knife: Node3D
+## Schubladen (Node3D, bewegt sich beim Öffnen mit), von links nach rechts
+var drawers: Array[Node3D] = []
+var dishes := {}   # "bowl"/"plate" -> {"node": Node3D, "body": StaticBody3D}
+var dish_label: Label3D
+var _water: MeshInstance3D
+var _time := 0.0
 
 
 func _ready() -> void:
@@ -31,11 +43,21 @@ func _ready() -> void:
 	_build_fridge()
 	_build_counter()
 	_build_table()
+	_build_market()
+
+
+func _process(delta: float) -> void:
+	# fließendes Wasser: der Strahl zittert leicht
+	if _water and _water.visible:
+		_time += delta
+		_water.scale = Vector3(1.0 + sin(_time * 37.0) * 0.12, 1.0, 1.0 + cos(_time * 29.0) * 0.12)
 
 
 func set_door(index: int, open: bool, instant := false) -> void:
 	var d: Dictionary = doors[index]
 	d["is_open"] = open
+	for node in d.get("show", []):
+		node.visible = open
 	for entry in d["nodes"]:
 		var node: Node3D = entry["node"]
 		var prop: String = {"hinge": "rotation:y", "drawer": "position:z", "flap": "rotation:x"}[d["type"]]
@@ -46,13 +68,23 @@ func set_door(index: int, open: bool, instant := false) -> void:
 			create_tween().tween_property(node, prop, value, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
-func _add_door(type: String, label: String, entries: Array) -> int:
+## Satz, der beim Öffnen/Schließen erscheint, z. B. „Ανοίγω το ψυγείο“.
+func phrase(index: int) -> String:
+	var d: Dictionary = doors[index]
+	return ("Ανοίγω " if d["is_open"] else "Κλείνω ") + str(d["acc"])
+
+
+func _add_door(type: String, label: String, acc: String, entries: Array, show: Array = [], bodies: Array = []) -> int:
 	var index := doors.size()
-	doors.append({"type": type, "name": label, "nodes": entries, "is_open": false})
+	doors.append({"type": type, "name": label, "acc": acc, "nodes": entries, "show": show, "is_open": false})
 	for entry in entries:
-		for body in (entry["node"] as Node3D).find_children("*", "StaticBody3D", true, false):
+		bodies.append_array((entry["node"] as Node3D).find_children("*", "StaticBody3D", true, false))
+	for body in bodies:
+		if body.get_meta("kind", "") == "door":
 			body.set_meta("door", index)
 			body.set_meta("label", label)
+	for node in show:
+		node.visible = false
 	return index
 
 
@@ -127,7 +159,7 @@ func _build_room() -> void:
 	_model(F + "rug_oval_A.gltf", TABLE_POS + Vector3(0, 0.005, 0), 0.0, Vector3(1.0, 0.3, 1.0))
 	_model(F + "cactus_medium_A.gltf", Vector3(-3.5, 0, -1.6), 0.0, Vector3.ONE * 0.9)
 	_model(F + "pictureframe_large_A.gltf", Vector3(-3.98, 1.8, 0.2), PI / 2.0, Vector3.ONE * 0.8)
-	_model(F + "pictureframe_medium.gltf", Vector3(3.98, 1.8, -0.4), -PI / 2.0)
+	_model(F + "pictureframe_medium.gltf", Vector3(3.98, 1.8, 0.95), -PI / 2.0)
 	_model(F + "shelf_B_large_decorated.gltf", Vector3(-1.45, 1.75, -3.95), 0.0, Vector3.ONE * 0.55)
 
 
@@ -140,9 +172,15 @@ func _build_fridge() -> void:
 		solid(self, Vector3(0.1, 2.25, 1.2), Vector3(fx + side * 0.85, 1.12, fz - 0.2))
 	for door in fridge.find_children("*door*", "MeshInstance3D", true, false):
 		var aabb: AABB = (door as MeshInstance3D).get_aabb()
-		solid(door, aabb.size, aabb.get_center(), "door", 4)
-		_add_door("hinge", "ψυγείο", [{"node": door, "closed": 0.0, "open": 1.9}])
-	label(self, "ψυγείο", Vector3(fx, 2.5, fz + 0.5), 0.003)
+		solid(door, aabb.size, aabb.get_center(), "door", DOOR_LAYERS)
+		var light := OmniLight3D.new()
+		light.position = Vector3(fx, 1.1, fz + 0.15)
+		light.omni_range = 1.1
+		light.light_energy = 0.9
+		light.light_color = Color(0.85, 0.93, 1.0)
+		add_child(light)
+		_add_door("hinge", "το ψυγείο", "το ψυγείο", [{"node": door, "closed": 0.0, "open": 1.9}], [light])
+	label(self, "το ψυγείο", Vector3(fx, 2.5, fz + 0.5), 0.003)
 
 
 func _build_counter() -> void:
@@ -153,10 +191,10 @@ func _build_counter() -> void:
 		_carcass(Vector3(x, 0.0, z), Vector3(1.08, 0.82, 0.86))
 		_drawer(Vector3(x, 0.66, z))
 		_cupboard_door(Vector3(x, 0.27, z + 0.45), Vector2(1.04, 0.46), -1.0 if i % 2 == 0 else 1.0)
-	_stock(R + "pot_A.gltf", Vector3(-1.1, 0.06, z), 0.4, "κατσαρόλα")
-	_stock(R + "plate.gltf", Vector3(0.0, 0.06, z), 0.4, "πιάτο")
-	_stock(R + "jar_B_medium.gltf", Vector3(1.1, 0.06, z), 0.3, "βάζο")
-	_stock(R + "pan_A.gltf", Vector3(2.2, 0.06, z), 0.55, "τηγάνι")
+	_stock(R + "pot_A.gltf", Vector3(-1.1, 0.06, z), 0.4, "η κατσαρόλα")
+	_stock(R + "pan_A.gltf", Vector3(0.0, 0.06, z), 0.55, "το τηγάνι")
+	_stock(R + "jar_B_medium.gltf", Vector3(1.1, 0.06, z), 0.3, "το βάζο")
+	_stock(R + "pot_A.gltf", Vector3(2.2, 0.06, z), 0.4, "η κατσαρόλα")
 
 	# Arbeitsplatte
 	Items.box(self, Vector3(4.44, 0.08, 0.96), Vector3(0.55, COUNTER_Y - 0.04, z), ORANGE)
@@ -166,8 +204,7 @@ func _build_counter() -> void:
 	# Spüle
 	Items.box(self, Vector3(0.66, 0.01, 0.46), Vector3(1.1, COUNTER_Y + 0.004, z), METAL)
 	Items.box(self, Vector3(0.56, 0.012, 0.36), Vector3(1.1, COUNTER_Y + 0.006, z), METAL.darkened(0.45))
-	Items.disc(self, 0.025, 0.28, Vector3(1.1, COUNTER_Y + 0.14, -3.85), METAL.lightened(0.3))
-	Items.box(self, Vector3(0.04, 0.04, 0.22), Vector3(1.1, COUNTER_Y + 0.28, -3.76), METAL.lightened(0.3))
+	_build_tap(Vector3(1.1, COUNTER_Y, -3.85))
 
 	_build_stove(Vector3(3.32, 0.0, z))
 
@@ -176,11 +213,9 @@ func _build_counter() -> void:
 		_carcass(Vector3(x, 1.55, -3.78), Vector3(1.08, 0.9, 0.42))
 		for side in [-1.0, 1.0]:
 			_cupboard_door(Vector3(x + side * 0.265, 2.0, -3.55), Vector2(0.51, 0.88), side)
-		_stock(R + "bowl.gltf", Vector3(x - 0.22, 1.61, -3.76), 0.3, "μπολ")
-		_stock(R + "jar_C_large.gltf", Vector3(x + 0.22, 1.61, -3.76), 0.24, "βάζο")
 
 	var board := _model(R + "cuttingboard.gltf", Vector3(BOARD_POS.x, COUNTER_Y, BOARD_POS.z), 0.0, Vector3.ONE * 0.42)
-	solid(board, Vector3(1.5, 0.15, 1.0), Vector3(0, 0.075, 0), "cutboard").set_meta("label", "σανίδα κοπής")
+	solid(board, Vector3(1.5, 0.15, 1.0), Vector3(0, 0.075, 0), "cutboard").set_meta("label", "η σανίδα κοπής")
 	knife = Node3D.new()
 	knife.position = Vector3(0.5, COUNTER_Y + 0.025, -3.3)
 	add_child(knife)
@@ -188,10 +223,10 @@ func _build_counter() -> void:
 	blade.scale = Vector3.ONE * 0.28
 	blade.rotation.x = -PI / 2.0
 	knife.add_child(blade)
-	label(self, "σανίδα κοπής", Vector3(BOARD_POS.x, COUNTER_Y + 0.42, -3.5), 0.002)
+	label(self, "η σανίδα κοπής", Vector3(BOARD_POS.x, COUNTER_Y + 0.42, -3.5), 0.002)
 	_model(R + "jar_B_medium.gltf", Vector3(-1.4, COUNTER_Y, -3.7), 0.0, Vector3.ONE * 0.4)
 	_model(R + "jar_C_large.gltf", Vector3(-1.05, COUNTER_Y, -3.7), 0.0, Vector3.ONE * 0.4)
-	_model(F + "cactus_small_B.gltf", Vector3(1.6, COUNTER_Y, -3.8), 0.0, Vector3.ONE * 0.5)
+	_model(F + "cactus_small_B.gltf", Vector3(-0.6, COUNTER_Y, -3.8), 0.0, Vector3.ONE * 0.5)
 
 
 ## Offener Korpus ohne Vorderseite. pos = Mitte der Unterkante.
@@ -215,8 +250,8 @@ func _cupboard_door(pos: Vector3, size: Vector2, side: float) -> void:
 	knob.radius = 0.028
 	knob.height = 0.056
 	Items.mesh(pivot, knob, Vector3(-side * (size.x - 0.09), 0, 0.045), ORANGE)
-	solid(pivot, Vector3(size.x, size.y, 0.05), center, "door", 4)
-	_add_door("hinge", "ντουλάπι", [{"node": pivot, "closed": 0.0, "open": side * (1.35 if size.x < 0.8 else 1.1)}])
+	solid(pivot, Vector3(size.x, size.y, 0.05), center, "door", DOOR_LAYERS)
+	_add_door("hinge", "το ντουλάπι", "το ντουλάπι", [{"node": pivot, "closed": 0.0, "open": side * (1.35 if size.x < 0.8 else 1.1)}])
 
 
 func _drawer(pos: Vector3) -> void:
@@ -228,12 +263,12 @@ func _drawer(pos: Vector3) -> void:
 	Items.box(node, Vector3(0.96, 0.02, 0.8), Vector3(0, -0.1, 0.04), INSIDE)
 	for side in [-1.0, 1.0]:
 		Items.box(node, Vector3(0.02, 0.14, 0.8), Vector3(side * 0.48, -0.04, 0.04), INSIDE)
-	for i in 3:
-		var tool := Items.fit(node, R + "knife.gltf", 0.3)
-		tool.position += Vector3(-0.2 + i * 0.2, -0.08, 0.12)
-		tool.rotation.x = -PI / 2.0
-	solid(node, Vector3(1.04, 0.26, 0.06), Vector3(0, 0, 0.45), "door", 4)
-	_add_door("drawer", "συρτάρι", [{"node": node, "closed": pos.z, "open": pos.z + 0.5}])
+	Items.box(node, Vector3(0.96, 0.14, 0.02), Vector3(0, -0.04, -0.36), INSIDE)
+	solid(node, Vector3(1.04, 0.26, 0.06), Vector3(0, 0, 0.45), "door", DOOR_LAYERS)
+	# Der Kasten selbst: nur für den Spieler fest, Blick und Klick gehen hindurch
+	solid(node, Vector3(1.0, 0.24, 0.84), Vector3(0, -0.01, 0.03), "", 8)
+	drawers.append(node)
+	_add_door("drawer", "το συρτάρι", "το συρτάρι", [{"node": node, "closed": pos.z, "open": pos.z + 0.5}])
 
 
 func _build_stove(pos: Vector3) -> void:
@@ -252,9 +287,15 @@ func _build_stove(pos: Vector3) -> void:
 	Items.box(flap, Vector3(0.98, 0.6, 0.05), Vector3(0, 0.3, 0), RED.lightened(0.08))
 	Items.box(flap, Vector3(0.6, 0.3, 0.02), Vector3(0, 0.3, 0.03), Color(0.12, 0.14, 0.2))
 	Items.box(flap, Vector3(0.7, 0.035, 0.04), Vector3(0, 0.52, 0.06), METAL.lightened(0.3))
-	solid(flap, Vector3(0.98, 0.6, 0.07), Vector3(0, 0.3, 0), "door", 4)
-	_add_door("flap", "φούρνος", [{"node": flap, "closed": 0.0, "open": 1.5}])
-	_stock(R + "pot_A.gltf", pos + Vector3(0, 0.06, 0), 0.4, "κατσαρόλα")
+	solid(flap, Vector3(0.98, 0.6, 0.07), Vector3(0, 0.3, 0), "door", DOOR_LAYERS)
+	var glow := OmniLight3D.new()
+	glow.position = pos + Vector3(0, 0.35, 0.1)
+	glow.omni_range = 0.8
+	glow.light_energy = 1.2
+	glow.light_color = Color(1.0, 0.6, 0.3)
+	add_child(glow)
+	_add_door("flap", "ο φούρνος", "τον φούρνο", [{"node": flap, "closed": 0.0, "open": 1.5}], [glow])
+	_stock(R + "pot_A.gltf", pos + Vector3(0, 0.06, 0), 0.4, "η κατσαρόλα")
 	_model(R + "pot_A_stew.gltf", pos + Vector3(-0.26, 0.93, -0.22), 0.0, Vector3.ONE * 0.3)
 
 
@@ -293,8 +334,98 @@ func _build_table() -> void:
 		solid(self, Vector3(0.5, 0.8, 0.5), pos + Vector3(0, 0.4, 0))
 		_model(R + "plate.gltf", TABLE_POS + Vector3(side * 0.52, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.3)
 	var bowl := _model(R + "bowl.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.6)
-	solid(bowl, Vector3(0.95, 0.4, 0.95), Vector3(0, 0.2, 0), "bowl").set_meta("label", "σαλατιέρα")
-	label(self, "σαλατιέρα", BOWL_POS + Vector3(0, 0.34, 0), 0.0016)
+	var bowl_body := solid(bowl, Vector3(0.95, 0.4, 0.95), Vector3(0, 0.2, 0), "bowl")
+	bowl_body.set_meta("label", "το μπολ")
+	dishes["bowl"] = {"node": bowl, "body": bowl_body}
+	var plate := _model(R + "plate.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3(0.62, 0.5, 0.62))
+	var plate_body := solid(plate, Vector3(0.95, 0.3, 0.95), Vector3(0, 0.1, 0), "bowl")
+	plate_body.set_meta("label", "το πιάτο")
+	dishes["plate"] = {"node": plate, "body": plate_body}
+	dish_label = label(self, "το μπολ", BOWL_POS + Vector3(0, 0.34, 0), 0.0016)
+	set_dish("bowl")
+
+
+## Auf dem Tisch steht entweder το μπολ oder το πιάτο.
+func set_dish(kind: String) -> void:
+	for k in dishes:
+		var on: bool = k == kind
+		dishes[k]["node"].visible = on
+		dishes[k]["body"].collision_layer = 1 if on else 0
+	dish_label.text = dishes[kind]["body"].get_meta("label")
+	dish_label.position.y = BOWL_POS.y + (0.34 if kind == "bowl" else 0.22)
+
+
+## Η βρύση: Hebel dreht sich, Wasser läuft.
+func _build_tap(base: Vector3) -> void:
+	var chrome := METAL.lightened(0.3)
+	Items.disc(self, 0.025, 0.28, base + Vector3(0, 0.14, 0), chrome)
+	Items.box(self, Vector3(0.04, 0.04, 0.22), base + Vector3(0, 0.28, 0.09), chrome)
+	var lever := Node3D.new()
+	lever.position = base + Vector3(0, 0.3, 0)
+	add_child(lever)
+	Items.disc(lever, 0.03, 0.03, Vector3.ZERO, chrome)
+	Items.box(lever, Vector3(0.024, 0.024, 0.13), Vector3(0, 0.03, -0.06), chrome).rotation.x = -0.35
+	Items.mesh(lever, _ball(0.022), Vector3(0, 0.055, -0.12), Color(0.2, 0.45, 0.85))
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color(0.55, 0.8, 1.0, 0.6)
+	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	water_mat.emission_enabled = true
+	water_mat.emission = Color(0.3, 0.55, 0.8)
+	water_mat.emission_energy_multiplier = 0.4
+	var stream := CylinderMesh.new()
+	stream.top_radius = 0.011
+	stream.bottom_radius = 0.016
+	stream.height = 0.25
+	_water = MeshInstance3D.new()
+	_water.mesh = stream
+	_water.material_override = water_mat
+	_water.position = base + Vector3(0, 0.135, 0.19)
+	add_child(_water)
+	var splash := CPUParticles3D.new()
+	var drop := SphereMesh.new()
+	drop.radius = 0.008
+	drop.height = 0.016
+	drop.material = water_mat
+	splash.mesh = drop
+	splash.amount = 24
+	splash.lifetime = 0.35
+	splash.direction = Vector3.UP
+	splash.spread = 70.0
+	splash.initial_velocity_min = 0.4
+	splash.initial_velocity_max = 0.8
+	splash.gravity = Vector3(0, -6, 0)
+	splash.position = base + Vector3(0, 0.01, 0.19)
+	add_child(splash)
+	var body := solid(self, Vector3(0.16, 0.36, 0.34), base + Vector3(0, 0.18, 0.08), "door", 4)
+	_add_door("hinge", "η βρύση", "τη βρύση", [{"node": lever, "closed": 0.0, "open": 0.9}], [_water, splash], [body])
+
+
+## Φρούτα und Λαχανικά: niedriges Regal an der rechten Wand mit zwei Kisten.
+func _build_market() -> void:
+	var center := Vector3(3.62, 0.0, (FRUIT_CRATE.z + VEG_CRATE.z) / 2.0)
+	var length := 1.95
+	Items.box(self, Vector3(0.72, 0.72, length), center + Vector3(0, 0.36, 0), WHITE)
+	Items.box(self, Vector3(0.78, 0.06, length + 0.06), center + Vector3(0, 0.75, 0), ORANGE)
+	solid(self, Vector3(0.78, 0.78, length + 0.06), center + Vector3(0, 0.39, 0))
+	for c in [[FRUIT_CRATE, "Φρούτα"], [VEG_CRATE, "Λαχανικά"]]:
+		var p: Vector3 = c[0]
+		var crate := Node3D.new()
+		crate.position = Vector3(p.x, COUNTER_Y - 0.12, p.z)
+		add_child(crate)
+		Items.fit(crate, R + "crate.gltf", 0.86)
+		crate.scale.y = 0.42   # flache Obstkiste, damit man hineinsieht
+		# Schild an der Wand
+		Items.box(self, Vector3(0.03, 0.28, 0.8), Vector3(3.97, 1.42, p.z), Color(0.55, 0.36, 0.2))
+		var sign_label := label(self, c[1], Vector3(3.94, 1.42, p.z), 0.0028)
+		sign_label.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		sign_label.rotation.y = -PI / 2.0
+
+
+static func _ball(r: float) -> SphereMesh:
+	var m := SphereMesh.new()
+	m.radius = r
+	m.height = r * 2.0
+	return m
 
 
 func _model(path: String, pos: Vector3, yaw := 0.0, scl := Vector3.ONE) -> Node3D:

@@ -23,6 +23,8 @@ func _ready() -> void:
 	camera.position = Vector3(0, 1.6, 0)
 	add_child(camera)
 	camera.current = true
+	# 1 = Wände und Möbel, 8 = offene Türen und Schubladen
+	collision_mask = 1 | 8
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.3

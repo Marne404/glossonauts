@@ -9,9 +9,35 @@ const R := "res://assets/restaurant/"
 static func visual(id: String, cut: bool) -> Node3D:
 	var d: Dictionary = Ing.ITEMS[id]
 	var path: String = d["cut_model"] if cut else d["model"]
-	var size: float = d["size"]
+	return model(path, d["size"], id if cut else "")
+
+
+## Ein Modell aus einer Datei oder eines der selbst gebauten (feta, olives, oregano, dough, slices, tzatziki).
+static func model(path: String, size: float, cut_id := "") -> Node3D:
 	var holder := Node3D.new()
 	match path:
+		"dough":
+			var ball := SphereMesh.new()
+			ball.radius = size / 2.0
+			ball.height = size * 0.42
+			ball.radial_segments = 12
+			ball.rings = 6
+			mesh(holder, ball, Vector3(0, size * 0.2, 0), Color(0.95, 0.8, 0.55))
+			# etwas Mehl obendrauf
+			var flour := SphereMesh.new()
+			flour.radius = size * 0.28
+			flour.height = size * 0.1
+			mesh(holder, flour, Vector3(size * 0.05, size * 0.4, 0), Color(0.99, 0.97, 0.92))
+		"tzatziki":
+			disc(holder, size * 0.42, 0.05, Vector3(0, 0.03, 0), Color(0.97, 0.97, 0.93))
+			for i in 9:
+				var a := TAU * i / 9.0
+				box(holder, Vector3(0.02, 0.006, 0.012), Vector3(cos(a) * size * 0.22, 0.057, sin(a) * size * 0.22),
+					Color(0.25, 0.5, 0.2)).rotation.y = a
+			var drop := SphereMesh.new()
+			drop.radius = 0.035
+			drop.height = 0.02
+			mesh(holder, drop, Vector3(0, 0.058, 0), Color(0.7, 0.72, 0.25))
 		"slices":
 			for i in 4:
 				var x := -0.09 + i * 0.06
@@ -39,7 +65,7 @@ static func visual(id: String, cut: bool) -> Node3D:
 				var r := 0.0 if i == 6 else 0.032
 				mesh(holder, leaf, Vector3(cos(a) * r, size * 0.75 + (0.025 if i == 6 else 0.008), sin(a) * r), Color(0.25, 0.55, 0.18))
 		_:
-			if cut and id == "paprika":
+			if cut_id == "piperia":
 				for i in 3:
 					var ring := fit(holder, path, size)
 					ring.position += Vector3((i - 1) * 0.05, i * 0.025, 0)

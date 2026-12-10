@@ -22,6 +22,8 @@ const TAP_MAX_MOVE := 14.0
 var move := Vector2.ZERO
 ## Umschauen seit dem letzten Abholen (Pixel)
 var look_delta := Vector2.ZERO
+## Andere Bedienelemente (z. B. Pfeile der Rezeptkarte): Berührungen dort sind kein Gehen/Umschauen
+var blockers: Array[Control] = []
 var enabled := false:
 	set(v):
 		enabled = v
@@ -66,10 +68,10 @@ func _ready() -> void:
 	_root.add_child(_stick_knob)
 
 	# Buttons unten rechts
-	var put := _round_button("Ablegen\nPut down", 150.0, func(): put_down.emit())
+	var put := _round_button("Αφήνω", 150.0, func(): put_down.emit())
 	_place(put, Vector2(1, 1), Vector2(-190, -190))
-	var act := _round_button("Αγγίξτε\nTap", 150.0, func(): interact.emit())
-	_place(act, Vector2(1, 1), Vector2(-360, -120))
+	var act := _round_button("Αγγίζω", 150.0, func(): interact.emit())
+	_place(act, Vector2(1, 1), Vector2(-360, -170))
 	var hi := _round_button("👋", 90.0, func(): wave.emit())
 	_place(hi, Vector2(1, 1), Vector2(-120, -330))
 	_restart_button = _round_button("↻", 90.0, func(): restart.emit())
@@ -167,6 +169,9 @@ func _over_button(pos: Vector2) -> bool:
 	for child in _root.get_children():
 		if child is Button and child.visible and child.get_global_rect().has_point(pos):
 			return true
+	for c in blockers:
+		if c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
+			return true
 	return false
 
 
@@ -216,4 +221,5 @@ func _round_button(text: String, diameter: float, action: Callable) -> Button:
 		sb.border_color = Color(BLUE, 0.85)
 		b.add_theme_stylebox_override(state, sb)
 	b.pressed.connect(action)
+	_root.add_child(b)
 	return b

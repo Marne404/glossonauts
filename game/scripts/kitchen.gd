@@ -1,13 +1,14 @@
 extends Node3D
-## Glossonauts Kitchen. Ziel: gemeinsam den griechischen Bauernsalat (Χωριάτικη σαλάτα) zubereiten.
+## Glossonauts Kitchen. Ziel: gemeinsam eines von sechs griechischen Rezepten zubereiten.
+## Alles, was man tut, erscheint als griechischer Satz („Ανοίγω το ψυγείο“, „Κόβω την ντομάτα.“).
 ##
 ## Mehrspieler: Der Host (Lehrkraft, oder man selbst beim Alleinspielen) entscheidet alles.
 ## Mitspielende schicken nur Wünsche (request) und bekommen den Zustand zurück (_snapshot).
 ##
 ## Bedienung:
-##   Linksklick  – Türen/Schubladen auf und zu, Zutat nehmen, schneiden (Brett), in die Schüssel
+##   Linksklick  – Türen/Schubladen/Wasserhahn auf und zu, Zutat nehmen, schneiden (Brett), in Schüssel/Teller
 ##   Rechtsklick – gehaltene Zutat ablegen
-##   F winken, R von vorn (nur Host), WASD / Maus, Esc
+##   1–6 / Tab Rezept wählen (nur Host), F winken, R von vorn (nur Host), WASD / Maus, Esc
 
 const Ing := preload("res://scripts/ingredients.gd")
 const Items := preload("res://scripts/items.gd")
@@ -17,8 +18,6 @@ const Net := preload("res://scripts/net.gd")
 const Hud := preload("res://scripts/hud.gd")
 const TouchControls := preload("res://scripts/touch_controls.gd")
 
-## Zutaten für den Salat (Reihenfolge ist frei, nur die Auswahl zählt).
-const RECIPE := ["tomate", "gurke", "paprika", "zwiebel", "feta", "oliven", "olivenoel", "oregano"]
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
 const MAX_ITEMS := 40
@@ -38,6 +37,7 @@ var held_label: Label3D
 var items := {}
 var next_uid := 1
 var done := {}
+var recipe_i := 0
 var my_id := 1
 var online_role := ""        # "", "host", "client"
 var room_code := ""
@@ -72,46 +72,86 @@ func _ready() -> void:
 	net.failed.connect(_on_net_failed)
 
 	hud = Hud.new()
-	hud.recipe = RECIPE
 	add_child(hud)
 	hud.play_solo.connect(_start_playing)
 	hud.host_room.connect(host_online)
 	hud.join_room.connect(join_online)
+	hud.recipe_pick.connect(func(i: int): request("recipe", i))
 	touch = TouchControls.new()
 	add_child(touch)
+	touch.blockers = hud.touch_blockers
 	player.touch = touch
 	touch.interact.connect(_touch_interact)
 	touch.put_down.connect(_touch_put_down)
 	touch.wave.connect(func(): request("wave"))
 	touch.restart.connect(func(): if online_role != "client": reset())
 	touch.set_restart_visible(true)
-	hud.refresh(done)
+	_set_recipe(0)
 	if Net.relay_url() == "":
-		hud.menu_status.text = "Online play is not set up yet."
+		hud.menu_status.text = "Το παιχνίδι με την τάξη δεν είναι ακόμα έτοιμο."
 	if OS.has_feature("web"):
 		var code = JavaScriptBridge.eval("new URLSearchParams(location.search).get('room')||''", true)
 		hud.code_edit.text = str(code).to_upper().left(6)
 
 
+## Wo alles liegt. Aus jeder Quelle kann man beliebig oft nehmen.
 func _build_sources() -> void:
+	# Kühlschrank: Milchprodukte, Wurst, Teig
 	var fx := World.FRIDGE_POS.x
 	var fz := World.FRIDGE_POS.z
 	var shelf_ys: Array[float] = [0.24, 0.90, 1.52]
-	var layout := [["tomate", "gurke", "paprika", "zwiebel"], ["karotte", "salat", "milch", "ei"], ["huhn", "feta", "oliven"]]
+	var layout := [["zymi"], ["salami", "tyri", "elies"], ["feta", "giaourti"]]
 	for shelf in layout.size():
-		for col in layout[shelf].size():
-			_add_source(layout[shelf][col], Vector3(fx - 0.48 + col * 0.32, shelf_ys[shelf], fz + 0.27), 1.35)
-	_add_source("olivenoel", Vector3(1.9, World.COUNTER_Y, -3.3), 1.0)
-	_add_source("oregano", Vector3(2.4, World.COUNTER_Y, -3.3), 1.0)
+		var row: Array = layout[shelf]
+		for col in row.size():
+			_add_source(row[col], Vector3(fx + (col - (row.size() - 1) / 2.0) * 0.32, shelf_ys[shelf], fz + 0.27), 1.3)
+	# Arbeitsplatte: Brot, Öl, Essig, Salz, Pfeffer
+	_add_source("psomi", Vector3(-1.0, World.COUNTER_Y, -3.35), 1.0, self, 1, -0.3)
+	var spices := ["ladi", "ksidi", "alati", "piperi"]
+	for i in spices.size():
+		_add_source(spices[i], Vector3(1.68 + i * 0.25, World.COUNTER_Y, -3.68), 1.0)
+	# Oberschränke: Teller und Schüssel links, Tomatensoße und Oregano rechts
+	_add_source("piato", Vector3(-0.22, 1.6, -3.74), 1.25, self, 3)
+	_add_source("bol", Vector3(0.22, 1.6, -3.74), 1.3, self, 2)
+	_add_source("saltsa", Vector3(1.98, 1.6, -3.74), 1.25)
+	_add_source("rigani", Vector3(2.42, 1.6, -3.74), 1.25)
+	# Schubladen: Besteck
+	var tools := ["maxairi", "pirouni", "koutali"]
+	for i in tools.size():
+		_add_source(tools[i], Vector3(0, -0.085, 0.06), 1.35, world.drawers[i], 3)
+	# Kisten: Obst und Gemüse
+	var crates := [[World.FRUIT_CRATE, ["milo", "karpouzi", "fraoula", "banana", "kerasi", "portokali"]],
+		[World.VEG_CRATE, ["ntomata", "angouri", "kremmydi", "patata", "skordo", "piperia"]]]
+	for c in crates:
+		var ids: Array = c[1]
+		for i in ids.size():
+			var copies := 1 if ids[i] == "karpouzi" else 2
+			_add_source(ids[i], c[0] + Vector3(-0.17 + (i % 2) * 0.34, 0.0, -0.25 + (i / 2) * 0.25), 1.3, self, copies, PI / 2.0)
 
 
-func _add_source(id: String, pos: Vector3, scl: float) -> void:
-	var visual := Items.visual(id, false)
-	visual.position = pos
-	visual.scale = Vector3.ONE * scl
-	add_child(visual)
-	var size := (Items.bounds(visual, Transform3D()).size).max(Vector3.ONE * 0.14)
-	var body := World.solid(self, size, pos + Vector3(0, size.y / 2.0, 0), "source", 2)
+## Eine Quelle: `copies` gleiche Dinge nebeneinander, ein gemeinsamer Klickbereich.
+func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, copies := 1, yaw := 0.0) -> void:
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.scale = Vector3.ONE * scl
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+	var step: float = Ing.ITEMS[id]["size"] * (0.8 if copies > 2 else 0.6)
+	for i in copies:
+		var visual := Items.visual(id, false)
+		var off := (i - (copies - 1) / 2.0) * step
+		if id in ["piato", "bol"]:
+			visual.position = Vector3(0, i * 0.022, 0)   # gestapelt
+		elif copies > 2:
+			visual.position = Vector3(off, 0, 0)
+			visual.rotation.y = PI / 2.0
+		else:
+			visual.position = Vector3(off * 0.9, 0, -off * 0.5)
+			visual.rotation.y = 0.6 * i
+		holder.add_child(visual)
+	var b := Items.bounds(holder, Transform3D())
+	var size := b.size.max(Vector3.ONE * 0.14)
+	var body := World.solid(parent, size, b.get_center(), "source", 2)
 	body.set_meta("id", id)
 	body.set_meta("label", Ing.ITEMS[id]["gr"])
 
@@ -133,17 +173,17 @@ func host_online() -> void:
 	for i in 6:
 		room_code += CODE_CHARS[randi() % CODE_CHARS.length()]
 	online_role = "host"
-	hud.menu_status.text = "Connecting…"
+	hud.menu_status.text = "Σύνδεση…"
 	net.open(room_code, true)
 
 
 func join_online(code: String) -> void:
 	if code.length() != 6:
-		hud.menu_status.text = "The code has 6 characters."
+		hud.menu_status.text = "Ο κωδικός έχει 6 χαρακτήρες."
 		return
 	room_code = code
 	online_role = "client"
-	hud.menu_status.text = "Connecting…"
+	hud.menu_status.text = "Σύνδεση…"
 	net.open(code, false)
 
 
@@ -154,14 +194,16 @@ func _on_joined(id: int) -> void:
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
 		net.send({"hello": true}, 1)
 	player.set_skin(Color(SKINS[(id - 1) % SKINS.size()]))
+	hud.set_host(online_role != "client")
 	hud.menu_status.text = ""
 	hud.show_room(room_code, peers.size() + 1)
 	_start_playing()
 
 
 func _on_net_failed(reason: String) -> void:
-	var text: String = {"no room": "No room with this code.", "full": "The room is full.", "host left": "The teacher left the room.",
-		"no relay": "Online play is not set up yet."}.get(reason, "Connection lost.")
+	var text: String = {"no room": "Δεν υπάρχει τάξη με αυτόν τον κωδικό.", "full": "Η τάξη είναι γεμάτη.",
+		"host left": "Ο εκπαιδευτικός έφυγε από την τάξη.",
+		"no relay": "Το παιχνίδι με την τάξη δεν είναι ακόμα έτοιμο."}.get(reason, "Η σύνδεση χάθηκε.")
 	for id in peers.keys():
 		_remove_peer(id)
 	if online_role == "client":
@@ -169,6 +211,7 @@ func _on_net_failed(reason: String) -> void:
 	online_role = ""
 	my_id = 1
 	hud.show_room("", 0)
+	hud.set_host(true)
 	hud.menu_status.text = text
 	hud.menu.visible = true
 	touch.enabled = false
@@ -198,7 +241,7 @@ func _on_message(from: int, data: Dictionary) -> void:
 	elif online_role == "client" and from == 1:
 		if data.has("s"):
 			_apply_snapshot(data["s"])
-		elif data.has("say"):
+		elif data.has("say") and data["say"] is Array and data["say"].size() == 2:
 			hud.say(str(data["say"][0]), str(data["say"][1]))
 		elif data.has("reach"):
 			_show_reach(int(data["reach"][0]), _vec(data["reach"], 1))
@@ -217,6 +260,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			reset()
 		elif key.physical_keycode == KEY_F:
 			request("wave")
+		elif key.physical_keycode == KEY_TAB:
+			request("recipe", (recipe_i + 1) % Ing.RECIPES.size())
+		elif key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + Ing.RECIPES.size():
+			request("recipe", key.physical_keycode - KEY_1)
 		return
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed:
@@ -296,15 +343,22 @@ func perform(who: int, action: String, value: Variant) -> void:
 				world.set_door(i, not world.doors[i]["is_open"])
 				var node: Node3D = world.doors[i]["nodes"][0]["node"]
 				_reach_fx(who, node.global_position)
+				_tell(who, world.phrase(i))
+		"recipe":
+			# Nur wer die Küche leitet (Host bzw. beim Alleinspielen man selbst), wählt das Rezept
+			if who == my_id and typeof(value) in [TYPE_INT, TYPE_FLOAT] and int(value) >= 0 and int(value) < Ing.RECIPES.size():
+				_set_recipe(int(value))
+				_tell(0, recipe()["name"], "Νέα συνταγή!")
 		"take":
 			_take(who, str(value))
 		"pick":
 			var other := int(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else 0
 			if uid:
-				_tell(who, "Κρατάς ήδη κάτι.", "Right click to put it down first.")
+				_tell(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
 			elif items.has(other) and items[other]["holder"] == 0 and not items[other]["busy"]:
 				_reach_fx(who, items[other]["node"].global_position)
 				_hold(who, other)
+				_tell(who, "Παίρνω %s." % Ing.ITEMS[items[other]["id"]]["acc"])
 		"place":
 			if value is Array and value.size() == 3:
 				_place(who, uid, _vec(value, 0))
@@ -314,6 +368,18 @@ func perform(who: int, action: String, value: Variant) -> void:
 			_to_bowl(who, uid)
 		"wave":
 			_reach_fx(who, _player_pos(who) + Vector3(0, 1.9, 0))
+
+
+func recipe() -> Dictionary:
+	return Ing.RECIPES[recipe_i]
+
+
+func _set_recipe(i: int) -> void:
+	recipe_i = i
+	done.clear()
+	world.set_dish(recipe()["dish"])
+	hud.set_recipe(i, recipe())
+	_refresh_bowl()
 
 
 func held_by(who: int) -> int:
@@ -327,7 +393,7 @@ func _take(who: int, id: String) -> void:
 	if not Ing.ITEMS.has(id):
 		return
 	if held_by(who):
-		_tell(who, "Κρατάς ήδη κάτι.", "Right click to put it down first.")
+		_tell(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
 		return
 	if items.size() >= MAX_ITEMS:
 		# ältestes liegengebliebenes Ding wegräumen
@@ -340,6 +406,7 @@ func _take(who: int, id: String) -> void:
 	_create_item(uid, id, false)
 	items[uid]["node"].global_position = _hand_anchor(who)
 	_hold(who, uid)
+	_tell(who, "Παίρνω %s." % Ing.ITEMS[id]["acc"])
 
 
 func _hold(who: int, uid: int) -> void:
@@ -350,7 +417,7 @@ func _hold(who: int, uid: int) -> void:
 
 func _place(who: int, uid: int, point: Vector3) -> void:
 	if not uid:
-		_tell(who, "Δεν κρατάς τίποτα.", "Your hands are empty.")
+		_tell(who, "Δεν κρατάς τίποτα.")
 		return
 	var it: Dictionary = items[uid]
 	if it["busy"] or not point.is_finite() or absf(point.x) > 4.1 or absf(point.z) > 4.1 \
@@ -360,6 +427,7 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 	node.global_position = _hand_anchor(who)
 	it["busy"] = true
 	_reach_fx(who, point)
+	_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
 	# Die Hand trägt das Ding bis knapp über die Stelle, dann übernimmt die Schwerkraft
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, point + Vector3(0, 0.07, 0), 0.45, 0.12)
@@ -372,18 +440,19 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 
 func _cut(who: int, uid: int) -> void:
 	if not uid:
-		_tell(who, "Πρώτα πάρε ένα υλικό.", "Pick up an ingredient first.")
+		_tell(who, "Πρώτα πάρε ένα υλικό.")
 		return
 	var it: Dictionary = items[uid]
 	var d: Dictionary = Ing.ITEMS[it["id"]]
 	if it["busy"]:
 		return
-	if not d["cut"]:
-		_tell(who, "Αυτό δεν το κόβουμε.", "No need to cut the %s." % d["en"])
+	if not Ing.needs_cut(it["id"]):
+		_tell(who, "Αυτό δεν το κόβουμε.")
 		return
 	if it["cut"]:
-		_tell(who, "Είναι ήδη κομμένο!", "Already cut!")
+		_tell(who, "Είναι ήδη %s!" % Ing.cut_word(it["id"]))
 		return
+	_tell(who, "Κόβω %s." % d["acc"])
 	var node: RigidBody3D = it["node"]
 	node.global_position = _hand_anchor(who)
 	node.global_rotation = Vector3.ZERO
@@ -398,7 +467,9 @@ func _cut(who: int, uid: int) -> void:
 	tw.tween_callback(func():
 		_set_cut(it, true)
 		it["busy"] = false
-		_tell(who, "Μπράβο!", "Now put it in the bowl."))
+		var dish: Dictionary = Ing.DISH[recipe()["dish"]]
+		var wanted: bool = recipe()["items"].has(it["id"]) and not done.has(it["id"])
+		_tell(who, "Μπράβο!", ("Βάλε %s %s." % [d["acc"], dish["in"]]) if wanted else ""))
 
 
 func _chop() -> void:
@@ -412,22 +483,25 @@ func _chop() -> void:
 
 func _to_bowl(who: int, uid: int) -> void:
 	if not uid:
-		_tell(who, "Πρώτα πάρε ένα υλικό.", "Pick up an ingredient first (left click).")
+		_tell(who, "Πρώτα πάρε ένα υλικό.")
 		return
 	var it: Dictionary = items[uid]
 	if it["busy"]:
 		return
 	var id: String = it["id"]
 	var d: Dictionary = Ing.ITEMS[id]
-	if not RECIPE.has(id):
-		_tell(who, "Αυτό δεν πάει στη σαλάτα.", "The %s does not go in our salad." % d["en"])
+	var rec := recipe()
+	var items_needed: Array = rec["items"]
+	if not items_needed.has(id):
+		_tell(who, "%s δεν είναι στη συνταγή." % _cap(d["gr"]), rec["name"])
 		return
 	if done.has(id) or _on_the_way(id):
-		_tell(who, "Το έχουμε ήδη βάλει!", "We already added the %s." % d["en"])
+		_tell(who, "Αυτό το έχουμε ήδη!")
 		return
-	if d["cut"] and not it["cut"]:
-		_tell(who, "Πρώτα κόψε το!", "Cut it on the board first!")
+	if Ing.needs_cut(id) and not it["cut"]:
+		_tell(who, "Πρώτα κόψε %s!" % d["acc"], "Πήγαινε στη σανίδα κοπής.")
 		return
+	_tell(who, "Βάζω %s %s." % [d["acc"], Ing.DISH[rec["dish"]]["in"]])
 	var node: RigidBody3D = it["node"]
 	node.global_position = _hand_anchor(who)
 	it["busy"] = true
@@ -437,15 +511,19 @@ func _to_bowl(who: int, uid: int) -> void:
 	_arc(tw, node, node.global_position, World.BOWL_POS + Vector3(0, 0.03, 0), 0.5, 0.3)
 	tw.tween_callback(func():
 		_remove_item(uid)
+		# Rezept könnte inzwischen gewechselt haben
+		if not recipe()["items"].has(id):
+			return
 		done[id] = true
 		_refresh_bowl()
-		if done.size() == RECIPE.size():
-			_tell(0, "Καλή όρεξη!", "All done! Enjoy your meal!")
+		var left: int = recipe()["items"].size() - done.size()
+		if left == 0:
+			_tell(0, recipe()["done"], "Καλή όρεξη!")
 			_confetti()
 			if online_role == "host":
 				net.send({"party": true})
 		else:
-			_tell(who, "Μπράβο! %s" % d["gr"], "You added the %s. %d to go!" % [d["en"], RECIPE.size() - done.size()]))
+			_tell(who, "Μπράβο! %s" % _cap(d["gr"]), ("Λείπει ακόμα 1." if left == 1 else "Λείπουν ακόμα %d." % left)))
 
 
 func _on_the_way(id: String) -> bool:
@@ -460,6 +538,10 @@ func _arc(tw: Tween, node: Node3D, from: Vector3, to: Vector3, seconds: float, h
 	tw.tween_method(func(t: float):
 		node.global_position = from.lerp(to, t) + Vector3(0, sin(t * PI) * height, 0), 0.0, 1.0, seconds) \
 		.set_trans(Tween.TRANS_SINE)
+
+
+func _cap(text: String) -> String:
+	return text.left(1).to_upper() + text.substr(1)
 
 
 func reset() -> void:
@@ -479,11 +561,12 @@ func _drop_items_of(who: int) -> void:
 			_set_loose(it, true)
 
 
-func _tell(who: int, greek: String, english: String) -> void:
+## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
+func _tell(who: int, text: String, sub := "") -> void:
 	if who == my_id or who == 0:
-		hud.say(greek, english)
+		hud.say(text, sub)
 	if online_role == "host" and who != my_id:
-		net.send({"say": [greek, english]}, who)
+		net.send({"say": [text, sub]}, who)
 
 
 func _reach_fx(who: int, point: Vector3) -> void:
@@ -560,12 +643,21 @@ func _refresh_bowl() -> void:
 	for child in bowl_contents.get_children():
 		bowl_contents.remove_child(child)
 		child.queue_free()
-	for id in done:
-		var piece := Items.visual(id, Ing.ITEMS[id]["cut"])
-		var angle := TAU * bowl_contents.get_child_count() / RECIPE.size()
-		piece.scale = Vector3.ONE * 0.7
-		piece.position = Vector3(cos(angle) * 0.12, 0.0, sin(angle) * 0.12)
-		bowl_contents.add_child(piece)
+	var rec := recipe()
+	var on_plate: bool = rec["dish"] == "plate"
+	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.03 if on_plate else 0.0, 0)
+	var result: String = rec["result"]
+	if result != "" and done.size() == rec["items"].size():
+		# fertig: das ganze Gericht statt der einzelnen Zutaten
+		bowl_contents.add_child(Items.model(result, 0.42 if result == "tzatziki" else 0.36))
+	else:
+		var n: int = rec["items"].size()
+		for id in done:
+			var piece := Items.visual(id, Ing.needs_cut(id))
+			var angle := TAU * bowl_contents.get_child_count() / n
+			piece.scale = Vector3.ONE * 0.7
+			piece.position = Vector3(cos(angle) * 0.13, 0.0, sin(angle) * 0.13)
+			bowl_contents.add_child(piece)
 	hud.refresh(done)
 
 
@@ -714,10 +806,13 @@ func _snapshot() -> Dictionary:
 	for id in peers:
 		var p: Dictionary = peers[id]
 		people.append([id, _r(p["pos"].x), _r(p["pos"].y), _r(p["pos"].z), _r(p["yaw"])])
-	return {"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done.keys(), "p": people}
+	return {"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done.keys(), "p": people, "r": recipe_i}
 
 
 func _apply_snapshot(s: Dictionary) -> void:
+	var r := int(s.get("r", 0))
+	if r != recipe_i and r >= 0 and r < Ing.RECIPES.size():
+		_set_recipe(r)
 	for i in mini(s["d"].size(), world.doors.size()):
 		if world.doors[i]["is_open"] != s["d"][i]:
 			world.set_door(i, s["d"][i])
@@ -763,7 +858,8 @@ func _apply_snapshot(s: Dictionary) -> void:
 	if s["done"] != done.keys():
 		done.clear()
 		for id in s["done"]:
-			done[str(id)] = true
+			if Ing.ITEMS.has(str(id)):
+				done[str(id)] = true
 		_refresh_bowl()
 
 

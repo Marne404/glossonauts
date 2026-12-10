@@ -20,7 +20,7 @@ func _process(_delta: float) -> bool:
 		ws.outbound_buffer_size = 1 << 18
 		ws.accept_stream(server.take_connection())
 		pending.append(ws)
-	for ws in pending.duplicate():
+	for ws: WebSocketPeer in pending.duplicate():
 		ws.poll()
 		if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 			pending.erase(ws)

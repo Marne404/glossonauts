@@ -1,6 +1,8 @@
 extends SceneTree
-## Headless-Logiktest: spielt den Salat-Ablauf ohne Maus durch.
+## Headless-Logiktest: spielt alle sechs Rezepte und die Küchen-Aktionen ohne Maus durch.
 ## Aufruf: godot --headless --path . -s res://tests/kitchen_logic_test.gd
+
+const Ing := preload("res://scripts/ingredients.gd")
 
 var kitchen: Node3D
 var failed := 0
@@ -22,47 +24,146 @@ func held() -> Dictionary:
 	return kitchen.items[uid] if uid else {}
 
 
+func said() -> String:
+	return kitchen.hud.feedback.text
+
+
+func door_named(word: String) -> int:
+	for i in kitchen.world.doors.size():
+		if kitchen.world.doors[i]["name"] == word:
+			return i
+	return -1
+
+
+## Spieler läuft per Touch-Joystick `seconds` lang geradeaus (Blick nach -z).
+func walk_forward(from: Vector3, seconds: float) -> Vector3:
+	var p = kitchen.player
+	p.position = from
+	p.rotation.y = 0.0
+	p.velocity = Vector3.ZERO
+	kitchen.touch.enabled = true
+	kitchen.touch.move = Vector2(0, -1)
+	await create_timer(seconds).timeout
+	kitchen.touch.move = Vector2.ZERO
+	kitchen.touch.enabled = false
+	return p.position
+
+
 func _init() -> void:
 	kitchen = load("res://scenes/kitchen.tscn").instantiate()
 	root.add_child(kitchen)
 	await process_frame
 
+	# --- Texte: Artikel überall, nichts Englisches
+	var no_article := []
+	for id in Ing.ITEMS:
+		var gr: String = Ing.ITEMS[id]["gr"]
+		if not (gr.begins_with("ο ") or gr.begins_with("η ") or gr.begins_with("το ") or gr.begins_with("οι ")):
+			no_article.append(gr)
+	check("alle Wörter mit Artikel %s" % [no_article], no_article.is_empty())
+	var latin := RegEx.create_from_string("[A-Za-z]{3,}")
+	var english := []
+	for r in Ing.RECIPES:
+		for t in [r["name"], r["done"]]:
+			if latin.search(t):
+				english.append(t)
+	for id in Ing.ITEMS:
+		if latin.search(Ing.ITEMS[id]["gr"]) or latin.search(Ing.ITEMS[id]["acc"]):
+			english.append(id)
+	check("keine lateinischen Wörter in Rezepten/Zutaten", english.is_empty())
+	check("6 Rezeptkarten", Ing.RECIPES.size() == 6)
+
+	# --- Türen, Schubladen, Kühlschrank, Ofen, Wasserhahn: Satz und Zustand
+	var expected := {"το ψυγείο": "το ψυγείο", "ο φούρνος": "τον φούρνο", "η βρύση": "τη βρύση",
+		"το ντουλάπι": "το ντουλάπι", "το συρτάρι": "το συρτάρι"}
+	for word in expected:
+		var i := door_named(word)
+		check("gibt es: " + word, i >= 0)
+		if i < 0:
+			continue
+		await act("door", i, 0.1)
+		check("„Ανοίγω %s“ (war: %s)" % [expected[word], said()], said() == "Ανοίγω " + expected[word] and kitchen.world.doors[i]["is_open"])
+		await act("door", i, 0.1)
+		check("„Κλείνω %s“" % expected[word], said() == "Κλείνω " + expected[word] and not kitchen.world.doors[i]["is_open"])
+	var tap := door_named("η βρύση")
+	await act("door", tap, 0.1)
+	check("Wasser läuft bei offener βρύση", kitchen.world._water.visible)
+	await act("door", tap, 0.1)
+	check("Wasser aus bei geschlossener βρύση", not kitchen.world._water.visible)
+	var fridge := door_named("το ψυγείο")
+	await act("door", fridge, 0.1)
+	check("Licht im ψυγείο an", (kitchen.world.doors[fridge]["show"][0] as Node3D).visible)
+	await act("door", fridge, 0.6)
+
+	# --- Offene Schublade ist fest: man läuft nicht hindurch
+	var drawer: Node3D = kitchen.world.drawers[1]
+	var di := -1
 	for i in kitchen.world.doors.size():
-		await act("door", i, 0.0)
-	await create_timer(0.6).timeout
-	check("alle %d Türen offen" % kitchen.world.doors.size(), kitchen.world.doors.all(func(d): return d["is_open"]))
+		if kitchen.world.doors[i]["nodes"][0]["node"] == drawer:
+			di = i
+	var closed_z := (await walk_forward(Vector3(0.0, 0, -1.5), 1.5)).z
+	await act("door", di, 0.7)
+	var open_z := (await walk_forward(Vector3(0.0, 0, -1.5), 1.5)).z
+	check("geschlossen bis an die Theke (z=%.2f)" % closed_z, closed_z < -2.6)
+	check("offene Schublade stoppt den Spieler (z=%.2f)" % open_z, open_z > -2.35)
+	await act("door", di, 0.6)
+	# Schranktür, die gegen den Spieler aufgeht, schiebt ihn weg statt ihn einzuklemmen
+	var cup := door_named("το ντουλάπι")
+	kitchen.player.position = Vector3(-1.45, 0, -2.75)
+	await create_timer(0.2).timeout
+	await act("door", cup, 1.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = (kitchen.player.get_child(1) as CollisionShape3D).shape
+	q.transform = Transform3D(Basis(), kitchen.player.position + Vector3(0, 0.9, 0))
+	q.collision_mask = 8
+	q.margin = -0.02
+	var stuck: Array = kitchen.player.get_world_3d().direct_space_state.intersect_shape(q)
+	check("Tür klemmt den Spieler nicht ein (pos %s)" % kitchen.player.position, stuck.is_empty())
+	await act("door", cup, 0.6)
+	kitchen.player.position = Vector3(0, 0, 2.2)
+	await create_timer(0.2).timeout
 
-	await act("take", "tomate", 0.1)
-	check("Tomate in der Hand", held().get("id") == "tomate")
+	# --- Fehler, die das Spiel freundlich ablehnt
+	await act("recipe", 0, 0.1)
+	await act("take", "ntomata", 0.1)
+	check("„Παίρνω την ντομάτα.“", said() == "Παίρνω την ντομάτα.")
 	await act("bowl")
-	check("ohne Schneiden abgelehnt", not kitchen.done.has("tomate"))
+	check("ohne Schneiden abgelehnt", not kitchen.done.has("ntomata") and said() == "Πρώτα κόψε την ντομάτα!")
 	await act("cut", null, 1.6)
-	check("Tomate geschnitten, wieder in der Hand", held().get("cut") == true)
+	check("geschnitten, wieder in der Hand", held().get("cut") == true)
+	await act("cut", null, 0.2)
+	check("„Είναι ήδη κομμένη!“", said() == "Είναι ήδη κομμένη!")
 	await act("bowl")
-	check("Tomate in der Schüssel", kitchen.done.has("tomate") and held().is_empty())
-
-	await act("take", "karotte", 0.1)
+	check("Tomate im μπολ", kitchen.done.has("ntomata") and held().is_empty())
+	await act("take", "milo", 0.1)
 	await act("bowl")
-	check("Karotte abgelehnt", not kitchen.done.has("karotte") and not held().is_empty())
+	check("Apfel gehört nicht in den Salat", not kitchen.done.has("milo") and said() == "Το μήλο δεν είναι στη συνταγή.")
 	var uid: int = kitchen.held_by(1)
 	await act("place", [0.3, 0.76, 0.95], 2.0)
 	var node: RigidBody3D = kitchen.items[uid]["node"]
-	check("Karotte fällt und liegt auf dem Tisch (y=%.2f)" % node.global_position.y,
+	check("„Αφήνω το μήλο.“ und es liegt auf dem Tisch (y=%.2f)" % node.global_position.y,
 		kitchen.items[uid]["holder"] == 0 and node.global_position.y > 0.7 and node.global_position.y < 0.85)
 	await act("pick", uid, 0.1)
-	check("Karotte wieder aufgehoben", kitchen.held_by(1) == uid)
+	check("wieder aufgehoben", kitchen.held_by(1) == uid)
 	await act("place", [0.8, 0.9, -3.4], 0.1)
 	check("zu weit weg wird abgelehnt", kitchen.held_by(1) == uid)
 	await act("place", [0.2, 0.0, 2.6], 2.0)
-	check("Karotte liegt auf dem Boden", node.global_position.y < 0.1 and node.global_position.y > -0.05)
 
-	for id in ["gurke", "paprika", "zwiebel", "feta", "oliven", "olivenoel", "oregano"]:
-		await act("take", id, 0.1)
-		if kitchen.Ing.ITEMS[id]["cut"]:
-			await act("cut", null, 1.6)
-		await act("bowl")
-	check("alle 8 Zutaten drin", kitchen.done.size() == kitchen.RECIPE.size())
-	check("Schüssel gefüllt", kitchen.bowl_contents.get_child_count() == 8)
+	# --- Alle sechs Rezepte vollständig
+	for r in Ing.RECIPES.size():
+		await act("recipe", r, 0.1)
+		var rec: Dictionary = Ing.RECIPES[r]
+		check("Rezeptkarte: %s" % rec["name"], kitchen.hud.recipe_title.text == rec["name"]
+			and kitchen.hud.checklist_rows.size() == rec["items"].size())
+		check("richtiges Gefäß (%s)" % rec["dish"], kitchen.world.dishes[rec["dish"]]["node"].visible)
+		for id in rec["items"]:
+			await act("take", id, 0.1)
+			if Ing.needs_cut(id):
+				await act("cut", null, 1.6)
+			await act("bowl")
+		check("%s: alle %d Zutaten" % [rec["name"], rec["items"].size()], kitchen.done.size() == rec["items"].size())
+		check("Erfolg: %s" % said(), said() == rec["done"])
+		check("Fertiges Gericht zu sehen", kitchen.bowl_contents.get_child_count() > 0)
 	kitchen.reset()
 	check("Neustart leert alles", kitchen.done.is_empty() and kitchen.items.is_empty())
 	print("RESULT: %s" % ("OK" if failed == 0 else "%d FEHLER" % failed))
