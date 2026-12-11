@@ -42,9 +42,11 @@ func walk_forward(from: Vector3, seconds: float) -> Vector3:
 	p.rotation.y = 0.0
 	p.velocity = Vector3.ZERO
 	kitchen.touch.enabled = true
+	kitchen.touch.shown = true
 	kitchen.touch.move = Vector2(0, -1)
 	await create_timer(seconds).timeout
 	kitchen.touch.move = Vector2.ZERO
+	kitchen.touch.shown = false
 	kitchen.touch.enabled = false
 	return p.position
 
@@ -160,10 +162,15 @@ func _init() -> void:
 			await act("take", id, 0.1)
 			if Ing.needs_cut(id):
 				await act("cut", null, 1.6)
-			await act("bowl")
+			# Gießen und Streuen dauert länger als Hineinlegen
+			await act("bowl", null, 2.2 if Ing.style(id) != "" else 0.8)
 		check("%s: alle %d Zutaten" % [rec["name"], rec["items"].size()], kitchen.done.size() == rec["items"].size())
 		check("Erfolg: %s" % said(), said() == rec["done"])
-		check("Fertiges Gericht zu sehen", kitchen.bowl_contents.get_child_count() > 0)
+		check("Fertiges Gericht zu sehen", kitchen.bowl_contents.get_child_count() > 0
+			and kitchen.bowl_contents.get_child(0).get_child_count() > 0)
+		await create_timer(0.8).timeout
+		var leftover: Array = kitchen.items.values().filter(func(it): return it.get("to_bowl", false))
+		check("Flaschen und Streuer zurückgestellt", leftover.is_empty())
 	kitchen.reset()
 	check("Neustart leert alles", kitchen.done.is_empty() and kitchen.items.is_empty())
 	print("RESULT: %s" % ("OK" if failed == 0 else "%d FEHLER" % failed))

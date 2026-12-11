@@ -2,16 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bnfg804yhh0x0"
-path="res://.godot/imported/kaykit_texture_A.png-6697f240085aefb77f6c0cb1d86e5a81.ctex"
+uid="uid://go7uhlsm23rq"
+path="res://.godot/imported/cucumber_Sushi_Atlas.png-866565da659ea0a450c1a476d83e9ddd.ctex"
 metadata={
 "vram_texture": false
+}
+generator_parameters={
+"md5": "deb4136320a09128a91dae0c35c66c97"
 }
 
 [deps]
 
-source_file="res://assets/extra/kaykit_texture_A.png"
-dest_files=["res://.godot/imported/kaykit_texture_A.png-6697f240085aefb77f6c0cb1d86e5a81.ctex"]
+source_file="res://assets/extra/cucumber_Sushi_Atlas.png"
+dest_files=["res://.godot/imported/cucumber_Sushi_Atlas.png-866565da659ea0a450c1a476d83e9ddd.ctex"]
 
 [params]
 
@@ -23,7 +26,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

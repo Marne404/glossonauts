@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://dh5wpxk14i42w"
-path="res://.godot/imported/sandwich.glb-e12fa1776798c4b6c256b9a1aef455dc.scn"
+uid="uid://c85uqcavj0ywk"
+path="res://.godot/imported/carton-small.glb-5d14a0f0fc40a0bab154d24253242a22.scn"
 
 [deps]
 
-source_file="res://assets/kenney/sandwich.glb"
-dest_files=["res://.godot/imported/sandwich.glb-e12fa1776798c4b6c256b9a1aef455dc.scn"]
+source_file="res://assets/kenney/carton-small.glb"
+dest_files=["res://.godot/imported/carton-small.glb-5d14a0f0fc40a0bab154d24253242a22.scn"]
 
 [params]
 

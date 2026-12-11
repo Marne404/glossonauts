@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://bd2elp13s7j5b"
-path="res://.godot/imported/sausage-half.glb-2df7861cfbd00dd7e62d70d4ddc95ea1.scn"
+uid="uid://bwcr4i6hwax0d"
+path="res://.godot/imported/ice-cream-cup.glb-27f7f358e8fe47025137eacbc4b29223.scn"
 
 [deps]
 
-source_file="res://assets/kenney/sausage-half.glb"
-dest_files=["res://.godot/imported/sausage-half.glb-2df7861cfbd00dd7e62d70d4ddc95ea1.scn"]
+source_file="res://assets/kenney/ice-cream-cup.glb"
+dest_files=["res://.godot/imported/ice-cream-cup.glb-27f7f358e8fe47025137eacbc4b29223.scn"]
 
 [params]
 

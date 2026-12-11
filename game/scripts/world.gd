@@ -6,9 +6,11 @@ extends Node3D
 const Items := preload("res://scripts/items.gd")
 const FONT := preload("res://fonts/ComicRelief-Bold.ttf")
 const R := "res://assets/restaurant/"
+const K := "res://assets/kenney/"
 const F := "res://assets/furniture/"
 
 const FRIDGE_POS := Vector3(-2.7, 0.0, -3.35)
+const FRIDGE_SCALE := 0.9
 const COUNTER_Y := 0.9
 const BOARD_POS := Vector3(0.1, 0.94, -3.3)
 const TABLE_POS := Vector3(0.0, 0.0, 0.5)
@@ -164,23 +166,96 @@ func _build_room() -> void:
 
 
 func _build_fridge() -> void:
-	var fridge := _model(R + "fridge_A.gltf", FRIDGE_POS, 0.0, Vector3.ONE * 0.9)
+	var fridge := _model(R + "fridge_A.gltf", FRIDGE_POS, 0.0, Vector3.ONE * FRIDGE_SCALE)
 	var fx := FRIDGE_POS.x
 	var fz := FRIDGE_POS.z
 	solid(self, Vector3(1.8, 2.25, 0.2), Vector3(fx, 1.12, fz - 0.8))
 	for side in [-1.0, 1.0]:
 		solid(self, Vector3(0.1, 2.25, 1.2), Vector3(fx + side * 0.85, 1.12, fz - 0.2))
+	_build_fridge_inside()
 	for door in fridge.find_children("*door*", "MeshInstance3D", true, false):
 		var aabb: AABB = (door as MeshInstance3D).get_aabb()
 		solid(door, aabb.size, aabb.get_center(), "door", DOOR_LAYERS)
+		var top := str(door.name).contains("top")
 		var light := OmniLight3D.new()
-		light.position = Vector3(fx, 1.1, fz + 0.15)
-		light.omni_range = 1.1
-		light.light_energy = 0.9
+		light.position = _fridge_pt(Vector3(0, 2.1 if top else 1.35, 0.1))
+		light.omni_range = 0.9 if top else 1.2
+		light.light_energy = 0.7 if top else 1.0
 		light.light_color = Color(0.85, 0.93, 1.0)
 		add_child(light)
+		_door_bins(door as Node3D, top)
 		_add_door("hinge", "το ψυγείο", "το ψυγείο", [{"node": door, "closed": 0.0, "open": 1.9}], [light])
 	label(self, "το ψυγείο", Vector3(fx, 2.5, fz + 0.5), 0.003)
+
+
+## Punkt im Kühlschrank: Modellkoordinaten von fridge_A (Innenraum x ±0.74, z -0.89…0.5,
+## unteres Fach y 0.26…1.45, Gefrierfach y 1.55…2.24) → Welt.
+func _fridge_pt(m: Vector3) -> Vector3:
+	return FRIDGE_POS + m * FRIDGE_SCALE
+
+
+func _fridge_box(a: Vector3, b: Vector3, color: Color) -> MeshInstance3D:
+	return Items.box(self, (b - a) * FRIDGE_SCALE, _fridge_pt((a + b) / 2.0), color)
+
+
+## Innen: helle Wände (das Modell ist innen grau mit Gitter), Glasböden, Gemüsefach.
+func _build_fridge_inside() -> void:
+	var liner := Color(0.94, 0.97, 0.99)
+	var frost := Color(0.84, 0.92, 0.98)
+	for part in [[0.265, 1.445, liner], [1.555, 2.235, frost]]:
+		var y0: float = part[0]
+		var y1: float = part[1]
+		var c: Color = part[2]
+		_fridge_box(Vector3(-0.735, y0, -0.68), Vector3(0.735, y1, -0.665), c)        # Rückwand (davor liegt im Modell noch eine Fläche)
+		_fridge_box(Vector3(-0.735, y0, -0.885), Vector3(-0.72, y1, 0.49), c)        # links
+		_fridge_box(Vector3(0.72, y0, -0.885), Vector3(0.735, y1, 0.49), c)          # rechts
+		# Boden: etwas dicker, damit die Stufen im Modell verschwinden
+		_fridge_box(Vector3(-0.735, y0, -0.885), Vector3(0.735, y0 + (0.11 if y0 > 1.0 else 0.05), 0.49), c)
+		_fridge_box(Vector3(-0.735, y1 - 0.012, -0.885), Vector3(0.735, y1, 0.49), c)  # Decke
+	# Oberer Boden (deckt das Gitter des Modells ab) und ein Glasboden darunter, je mit Chromleiste
+	var glass := Color(0.82, 0.93, 0.98, 0.45)
+	var trim := METAL.lightened(0.45)
+	_fridge_box(Vector3(-0.72, 0.895, -0.87), Vector3(0.72, 1.005, 0.32), Color(0.9, 0.95, 0.98))
+	_fridge_box(Vector3(-0.72, 0.895, 0.32), Vector3(0.72, 1.005, 0.34), trim)
+	_fridge_box(Vector3(-0.72, 0.585, -0.87), Vector3(0.72, 0.6, 0.32), glass)
+	_fridge_box(Vector3(-0.72, 0.575, 0.32), Vector3(0.72, 0.605, 0.34), trim)
+	# Gemüsefach unten rechts: durchsichtige Schublade mit Salat und Karotten
+	var crisper := Color(0.78, 0.92, 0.85, 0.35)
+	_fridge_box(Vector3(0.02, 0.315, -0.65), Vector3(0.7, 0.325, 0.3), crisper)
+	_fridge_box(Vector3(0.02, 0.325, 0.28), Vector3(0.7, 0.53, 0.3), crisper)
+	_fridge_box(Vector3(0.02, 0.325, -0.65), Vector3(0.035, 0.53, 0.3), crisper)
+	_fridge_box(Vector3(0.02, 0.51, 0.27), Vector3(0.7, 0.53, 0.31), trim)
+	_stock(R + "food_ingredient_lettuce.gltf", _fridge_pt(Vector3(0.38, 0.325, -0.3)), 0.2, "το μαρούλι")
+	_stock(R + "food_ingredient_carrot.gltf", _fridge_pt(Vector3(0.4, 0.325, 0.1)), 0.13, "το καρότο")
+	# Gefrierfach: Eis
+	for i in 2:
+		_stock(K + "ice-cream-cup.glb", _fridge_pt(Vector3(-0.35 + i * 0.25, 1.665, -0.1 + i * 0.1)), 0.11, "το παγωτό")
+
+
+## Türfächer innen an der Kühlschranktür, mit Milch, Saft und Eiern. Bewegen sich mit der Tür.
+func _door_bins(door: Node3D, top: bool) -> void:
+	# In Weltmaßen arbeiten: die Tür sitzt im mit 0.9 skalierten Modell, Ursprung am Scharnier (x = +0.85).
+	var inner := Node3D.new()
+	inner.scale = Vector3.ONE / FRIDGE_SCALE
+	door.add_child(inner)
+	var plastic := Color(0.86, 0.94, 0.98, 0.5)
+	# Innenverkleidung der Tür
+	var y0 := -0.3 if top else -0.66
+	var y1 := 0.48 if top else 0.58
+	Items.box(inner, Vector3(1.42, y1 - y0, 0.01), Vector3(-0.78, (y0 + y1) / 2.0, -0.006), Color(0.94, 0.97, 0.99))
+	var ys: Array = [-0.05] if top else [-0.5, -0.05, 0.38]
+	for y in ys:
+		var yw: float = y * FRIDGE_SCALE
+		Items.box(inner, Vector3(1.36, 0.015, 0.13), Vector3(-0.77, yw, -0.075), plastic)
+		Items.box(inner, Vector3(1.36, 0.1, 0.012), Vector3(-0.77, yw + 0.05, -0.14), plastic)
+	if top:
+		return
+	_stock(K + "carton.glb", Vector3(-1.2, -0.5 * FRIDGE_SCALE + 0.008, -0.07), 0.22, "το γάλα", inner)
+	_stock(K + "soda-bottle.glb", Vector3(-0.92, -0.5 * FRIDGE_SCALE + 0.008, -0.07), 0.26, "ο χυμός", inner)
+	_stock(K + "carton-small.glb", Vector3(-0.6, -0.5 * FRIDGE_SCALE + 0.008, -0.07), 0.15, "ο χυμός", inner)
+	for i in 5:
+		_stock(K + "egg.glb", Vector3(-1.25 + i * 0.1, -0.05 * FRIDGE_SCALE + 0.008, -0.07), 0.065, "τα αυγά", inner)
+	_stock(K + "bottle-ketchup.glb", Vector3(-0.45, -0.05 * FRIDGE_SCALE + 0.008, -0.07), 0.17, "η κέτσαπ", inner)
 
 
 func _build_counter() -> void:
@@ -308,10 +383,10 @@ func _carcass_color(pos: Vector3, size: Vector3, color: Color) -> void:
 
 
 ## Etwas im Schrank (nicht nehmbar, aber mit Wort beim Anschauen).
-func _stock(path: String, pos: Vector3, size: float, word: String) -> void:
+func _stock(path: String, pos: Vector3, size: float, word: String, parent: Node3D = self) -> void:
 	var holder := Node3D.new()
 	holder.position = pos
-	add_child(holder)
+	parent.add_child(holder)
 	Items.fit(holder, path, size)
 	var h := Items.bounds(holder.get_child(0), Transform3D()).size.y
 	solid(holder, Vector3(size, maxf(h, 0.12), size * 0.8), Vector3(0, maxf(h, 0.12) / 2.0, 0), "thing", 2).set_meta("label", word)
@@ -333,15 +408,15 @@ func _build_table() -> void:
 		_model(R + "chair_A.gltf", pos, -side * PI / 2.0, Vector3.ONE * 0.7)
 		solid(self, Vector3(0.5, 0.8, 0.5), pos + Vector3(0, 0.4, 0))
 		_model(R + "plate.gltf", TABLE_POS + Vector3(side * 0.52, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.3)
-	var bowl := _model(R + "bowl.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.6)
-	var bowl_body := solid(bowl, Vector3(0.95, 0.4, 0.95), Vector3(0, 0.2, 0), "bowl")
+	var bowl := _model(R + "bowl.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.38)
+	var bowl_body := solid(bowl, Vector3(1.3, 0.8, 1.3), Vector3(0, 0.4, 0), "bowl")
 	bowl_body.set_meta("label", "το μπολ")
 	dishes["bowl"] = {"node": bowl, "body": bowl_body}
-	var plate := _model(R + "plate.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3(0.62, 0.5, 0.62))
-	var plate_body := solid(plate, Vector3(0.95, 0.3, 0.95), Vector3(0, 0.1, 0), "bowl")
+	var plate := _model(R + "plate.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3(0.4, 0.4, 0.4))
+	var plate_body := solid(plate, Vector3(1.3, 0.6, 1.3), Vector3(0, 0.3, 0), "bowl")
 	plate_body.set_meta("label", "το πιάτο")
 	dishes["plate"] = {"node": plate, "body": plate_body}
-	dish_label = label(self, "το μπολ", BOWL_POS + Vector3(0, 0.34, 0), 0.0016)
+	dish_label = label(self, "το μπολ", BOWL_POS + Vector3(0, 0.24, 0), 0.0016)
 	set_dish("bowl")
 
 
@@ -352,7 +427,7 @@ func set_dish(kind: String) -> void:
 		dishes[k]["node"].visible = on
 		dishes[k]["body"].collision_layer = 1 if on else 0
 	dish_label.text = dishes[kind]["body"].get_meta("label")
-	dish_label.position.y = BOWL_POS.y + (0.34 if kind == "bowl" else 0.22)
+	dish_label.position.y = BOWL_POS.y + (0.24 if kind == "bowl" else 0.18)
 
 
 ## Η βρύση: Hebel dreht sich, Wasser läuft.

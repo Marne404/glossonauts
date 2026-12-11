@@ -1,5 +1,8 @@
 extends CanvasLayer
 ## Touch-Steuerung für Tablet/Handy (Web).
+## Geräte mit Touchscreen UND Tastatur/Maus/Gamepad (z. B. ROG Ally, Laptops mit Touch):
+## Die Knöpfe erscheinen erst, wenn wirklich der Bildschirm berührt wird, und verschwinden wieder,
+## sobald Tastatur, Maus oder Gamepad benutzt werden. Tastatur und Maus funktionieren immer.
 ##   Linke Bildschirmhälfte: Joystick (gehen)
 ##   Rechte Bildschirmhälfte: ziehen = umschauen, kurz tippen = Aktion (wie Linksklick)
 ##   Buttons: Ablegen (wie Rechtsklick), Winken, Nochmal (nur Host)
@@ -8,6 +11,7 @@ signal interact            # kurzes Tippen / Aktions-Button (Linksklick)
 signal put_down            # Ablegen (Rechtsklick)
 signal wave
 signal restart
+signal mode_changed(touch: bool)   # Touch-Knöpfe ein-/ausgeblendet
 
 const INK := Color(0.12, 0.17, 0.32)
 const BLUE := Color(0.05, 0.34, 0.69)
@@ -24,12 +28,22 @@ var move := Vector2.ZERO
 var look_delta := Vector2.ZERO
 ## Andere Bedienelemente (z. B. Pfeile der Rezeptkarte): Berührungen dort sind kein Gehen/Umschauen
 var blockers: Array[Control] = []
+## Das Gerät hat einen Touchscreen und das Spiel läuft (Menü zu)
 var enabled := false:
 	set(v):
 		enabled = v
-		_root.visible = v
-		if not v:
-			_reset()
+		_update_visible()
+## Zuletzt wurde der Bildschirm berührt (nicht Tastatur/Maus/Gamepad)
+var shown := false:
+	set(v):
+		if v == shown:
+			return
+		shown = v
+		_update_visible()
+		mode_changed.emit(v)
+## Auch vor dem Spielstart mitzählen: womit wurde zuletzt bedient?
+var last_was_touch := false
+var _last_touch_ms := -100000
 
 var _root: Control
 var _stick_base: Panel
@@ -79,6 +93,18 @@ func _ready() -> void:
 	_root.visible = false
 
 
+## Touch-Steuerung gerade in Benutzung?
+func active() -> bool:
+	return enabled and shown
+
+
+func _update_visible() -> void:
+	if _root:
+		_root.visible = enabled and shown
+	if not (enabled and shown):
+		_reset()
+
+
 func set_restart_visible(v: bool) -> void:
 	_restart_button.visible = v
 
@@ -90,8 +116,19 @@ func take_look() -> Vector2:
 
 
 func _input(event: InputEvent) -> void:
+	var touching := event is InputEventScreenTouch or event is InputEventScreenDrag
+	if touching:
+		last_was_touch = true
+		_last_touch_ms = Time.get_ticks_msec()
+	elif _is_other_device(event):
+		last_was_touch = false
+		if shown:
+			shown = false
+		return
 	if not enabled:
 		return
+	if touching and not shown:
+		shown = true
 	if event is InputEventScreenTouch:
 		var t := event as InputEventScreenTouch
 		if t.pressed:
@@ -101,6 +138,23 @@ func _input(event: InputEvent) -> void:
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
 		_touch_drag(d.index, d.position, d.relative)
+
+
+## Tastatur, echte Maus oder Gamepad (Maus-Ereignisse, die Godot aus Berührungen nachbildet, zählen nicht).
+func _is_other_device(event: InputEvent) -> bool:
+	if event is InputEventKey:
+		return (event as InputEventKey).pressed
+	if event is InputEventJoypadButton:
+		return (event as InputEventJoypadButton).pressed
+	if event is InputEventJoypadMotion:
+		return absf((event as InputEventJoypadMotion).axis_value) > 0.5
+	if event is InputEventMouse:
+		if event.device == InputEvent.DEVICE_ID_EMULATION or Time.get_ticks_msec() - _last_touch_ms < 700:
+			return false
+		if event is InputEventMouseMotion:
+			return (event as InputEventMouseMotion).relative.length() > 3.0
+		return (event as InputEventMouseButton).pressed
+	return false
 
 
 func _process(delta: float) -> void:

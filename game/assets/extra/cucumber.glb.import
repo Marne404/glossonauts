@@ -3,13 +3,13 @@
 importer="scene"
 importer_version=1
 type="PackedScene"
-uid="uid://6r4c43hwgdwl"
-path="res://.godot/imported/pickle.gltf-5f646eb986a55f38abf53b8182f8f14a.scn"
+uid="uid://cf0yfohhm5qyq"
+path="res://.godot/imported/cucumber.glb-98a0221413046e5700407ceaff1dc173.scn"
 
 [deps]
 
-source_file="res://assets/extra/pickle.gltf"
-dest_files=["res://.godot/imported/pickle.gltf-5f646eb986a55f38abf53b8182f8f14a.scn"]
+source_file="res://assets/extra/cucumber.glb"
+dest_files=["res://.godot/imported/cucumber.glb-98a0221413046e5700407ceaff1dc173.scn"]
 
 [params]
 

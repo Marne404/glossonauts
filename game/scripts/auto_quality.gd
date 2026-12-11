@@ -44,7 +44,10 @@ func _apply() -> void:
 		0:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.scaling_3d_scale = 0.8
-	var we := get_tree().current_scene.find_children("*", "WorldEnvironment", true, false)
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var we := scene.find_children("*", "WorldEnvironment", true, false)
 	for w in we:
 		var e: Environment = w.environment
 		if e:

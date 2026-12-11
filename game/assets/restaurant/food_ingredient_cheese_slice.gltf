@@ -15,12 +15,12 @@
     "nodes" : [
         {
             "mesh" : 0,
-            "name" : "pickle"
+            "name" : "food_ingredient_cheese_slice"
         }
     ],
     "materials" : [
         {
-            "name" : "KayKit_Texture_A",
+            "name" : "restaurant",
             "pbrMetallicRoughness" : {
                 "baseColorTexture" : {
                     "index" : 0
@@ -32,7 +32,7 @@
     ],
     "meshes" : [
         {
-            "name" : "pickle",
+            "name" : "Cube.010",
             "primitives" : [
                 {
                     "attributes" : {
@@ -55,69 +55,69 @@
     "images" : [
         {
             "mimeType" : "image/png",
-            "name" : "kaykit_texture_A",
-            "uri" : "kaykit_texture_A.png"
+            "name" : "restaurantbits_texture",
+            "uri" : "restaurantbits_texture.png"
         }
     ],
     "accessors" : [
         {
             "bufferView" : 0,
             "componentType" : 5126,
-            "count" : 308,
+            "count" : 53,
             "max" : [
-                0.08204706013202667,
-                0.21641060709953308,
-                0.07872940599918365
+                0.41216716170310974,
+                0.018073558807373047,
+                0.41216835379600525
             ],
             "min" : [
-                -0.06165631115436554,
-                -0.2164105474948883,
-                -0.07806850969791412
+                -0.4121692478656769,
+                -0.08741988241672516,
+                -0.41216835379600525
             ],
             "type" : "VEC3"
         },
         {
             "bufferView" : 1,
             "componentType" : 5126,
-            "count" : 308,
+            "count" : 53,
             "type" : "VEC2"
         },
         {
             "bufferView" : 2,
             "componentType" : 5126,
-            "count" : 308,
+            "count" : 53,
             "type" : "VEC3"
         },
         {
             "bufferView" : 3,
             "componentType" : 5123,
-            "count" : 1056,
+            "count" : 162,
             "type" : "SCALAR"
         }
     ],
     "bufferViews" : [
         {
             "buffer" : 0,
-            "byteLength" : 3696,
+            "byteLength" : 636,
             "byteOffset" : 0,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 2464,
-            "byteOffset" : 3696,
+            "byteLength" : 424,
+            "byteOffset" : 636,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 3696,
-            "byteOffset" : 6160,
+            "byteLength" : 636,
+            "byteOffset" : 1060,
             "target" : 34962
         },
         {
             "buffer" : 0,
-            "byteLength" : 2112,
-            "byteOffset" : 9856,
+            "byteLength" : 324,
+            "byteOffset" : 1696,
             "target" : 34963
         }
     ],
@@ -129,8 +129,8 @@
     ],
     "buffers" : [
         {
-            "byteLength" : 11968,
-            "uri" : "pickle.bin"
+            "byteLength" : 2020,
+            "uri" : "food_ingredient_cheese_slice.bin"
         }
     ]
 }

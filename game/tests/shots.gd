@@ -1,0 +1,161 @@
+extends SceneTree
+## Screenshots zum Anschauen (nicht headless starten):
+## godot --path . -s res://tests/shots.gd -- /pfad/zum/ordner/
+
+var k
+var svp: SubViewport
+var out := ""
+
+
+func look(pos: Vector3, at: Vector3) -> void:
+	k.player.position = pos
+	var d := at - (pos + Vector3(0, 1.6, 0))
+	k.player.rotation.y = atan2(-d.x, -d.z)
+	k.player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	k.player.camera.rotation.x = k.player.pitch
+
+
+func snap(name: String, wait := 0.6) -> void:
+	await create_timer(wait).timeout
+	svp.get_texture().get_image().save_png(out + name + ".png")
+
+
+## Ein Rezept komplett zubereiten (wie ein Spieler: nehmen, schneiden, hineingeben).
+func cook(r: int, upto := 99) -> void:
+	k.request("recipe", r)
+	var n := 0
+	for id in k.recipe()["items"]:
+		if n >= upto:
+			break
+		n += 1
+		k.request("take", id)
+		await create_timer(0.1).timeout
+		if k.Ing.needs_cut(id):
+			k.request("cut")
+			await create_timer(1.6).timeout
+		k.request("bowl")
+		await create_timer(2.6).timeout
+
+
+func _init() -> void:
+	var args := OS.get_cmdline_user_args()
+	out = args[0] if args.size() > 0 else "user://"
+	var only := args[1] if args.size() > 1 else ""
+	await process_frame
+	# Eigener Viewport mit fester Größe (das Fenster kann vom Fenstermanager anders groß gemacht werden)
+	svp = SubViewport.new()
+	svp.size = Vector2i(1280, 720)
+	svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(svp)
+	k = load("res://scenes/kitchen.tscn").instantiate()
+	svp.add_child(k)
+	await create_timer(0.5).timeout
+	k.hud.menu.visible = false
+	if only in ["", "hands"]:
+		look(Vector3(0, 0, 1.7), Vector3(0, 0.8, 0.5))
+		await snap("hands_empty")
+		k.request("take", "ntomata")
+		await snap("hands_tomato")
+		k.request("door", 0)
+		look(Vector3(-2.7, 0, -1.6), Vector3(-2.7, 1.0, -3.35))
+		await snap("hands_reach", 0.15)
+		_drop()
+	if only in ["", "fridge"]:
+		for i in k.world.doors.size():
+			k.world.set_door(i, false, true)
+		for i in k.world.doors.size():
+			if k.world.doors[i]["name"] == "το ψυγείο":
+				k.world.set_door(i, true, true)
+		look(Vector3(-2.6, 0, -1.6), Vector3(-2.7, 1.0, -3.35))
+		await snap("fridge_open")
+		var fcam := Camera3D.new()
+		k.add_child(fcam)
+		k.hud.visible = false
+		look(Vector3(0, 0, 3.0), Vector3(0, 3.0, 3.5))
+		for v in [["fridge_cam_mid", Vector3(-2.7, 1.05, -1.75), Vector3(-2.7, 0.7, -3.6)],
+				["fridge_cam_low", Vector3(-2.75, 0.55, -1.9), Vector3(-2.7, 0.35, -3.6)],
+				["fridge_cam_door", Vector3(-2.2, 1.0, -1.9), Vector3(-1.6, 0.55, -2.5)]]:
+			fcam.position = v[1]
+			fcam.look_at(v[2])
+			fcam.fov = 60
+			fcam.current = true
+			await snap(v[0], 0.4)
+		k.player.camera.current = true
+		k.hud.visible = true
+		for i in k.world.doors.size():
+			k.world.set_door(i, false, true)
+	if only in ["", "dishes"] or only.begins_with("r"):
+		var list := range(6) if not only.begins_with("r") else [int(only.substr(1))]
+		var cam := Camera3D.new()
+		k.add_child(cam)
+		for r in list:
+			k.reset()
+			k.request("recipe", r)
+			var ids: Array = k.recipe()["items"]
+			for i in ids.size():
+				await add(ids[i], i == ids.size() - 1, r, cam)
+				if i == ids.size() / 2:
+					await closeup(cam, "dish%d_half" % r)
+			await closeup(cam, "dish%d_done" % r)
+		k.player.camera.current = true
+	quit()
+
+
+## Nah von schräg oben auf das Gefäß schauen, ohne HUD.
+func closeup(cam: Camera3D, name: String) -> void:
+	k.hud.visible = false
+	k.world.dish_label.visible = false
+	look(Vector3(0, 0, 3.0), Vector3(0, 3.0, 3.5))
+	cam.position = Vector3(0.0, 1.15, 0.85)
+	cam.look_at(Vector3(0, 0.79, 0.5))
+	cam.fov = 38
+	cam.current = true
+	await snap(name, 0.3)
+	k.player.camera.current = true
+	k.hud.visible = true
+	k.world.dish_label.visible = true
+
+
+func add(id: String, last: bool, r: int, cam: Camera3D) -> void:
+	k.request("take", id)
+	await create_timer(0.1).timeout
+	if k.Ing.needs_cut(id):
+		k.request("cut")
+		await create_timer(1.6).timeout
+	look(Vector3(0, 0, 1.4), Vector3(0, 0.8, 0.5))
+	k.request("bowl")
+	if k.Ing.style(id) != "" and (last or id in ["ladi", "saltsa", "elies"]):
+		cam.position = Vector3(0.55, 1.2, 0.9)
+		cam.look_at(Vector3(0.05, 0.95, 0.5))
+		cam.fov = 45
+		await create_timer(0.9).timeout
+		cam.current = true
+		k.hud.visible = false
+		k.world.dish_label.visible = false
+		await snap("dish%d_pour_%s" % [r, id], 0.05)
+		k.hud.visible = true
+		k.world.dish_label.visible = true
+		k.player.camera.current = true
+	await create_timer(2.2 if k.Ing.style(id) != "" else 0.8).timeout
+
+
+func cook_rest(r: int) -> void:
+	var ids: Array = k.recipe()["items"]
+	for i in range(2, ids.size()):
+		var id: String = ids[i]
+		k.request("take", id)
+		await create_timer(0.1).timeout
+		if k.Ing.needs_cut(id):
+			k.request("cut")
+			await create_timer(1.6).timeout
+		look(Vector3(0, 0, 1.3), Vector3(0, 0.8, 0.5))
+		k.request("bowl")
+		if i == ids.size() - 1:
+			await snap("dish%d_adding" % r, 0.55)
+		await create_timer(2.6).timeout
+
+
+func _drop() -> void:
+	var uid: int = k.held_by(k.my_id)
+	if uid:
+		k._remove_item(uid)

@@ -12,6 +12,7 @@ extends Node3D
 
 const Ing := preload("res://scripts/ingredients.gd")
 const Items := preload("res://scripts/items.gd")
+const Dish := preload("res://scripts/dish.gd")
 const World := preload("res://scripts/world.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const Net := preload("res://scripts/net.gd")
@@ -36,6 +37,8 @@ var held_label: Label3D
 ## uid -> {"node": RigidBody3D, "id": String, "cut": bool, "holder": int, "busy": bool, "visual": Node3D}
 var items := {}
 var next_uid := 1
+## id -> StaticBody3D der Quelle (dorthin kommen Flaschen und Streuer nach dem Benutzen zurück)
+var sources := {}
 var done := {}
 var recipe_i := 0
 var my_id := 1
@@ -86,6 +89,7 @@ func _ready() -> void:
 	touch.wave.connect(func(): request("wave"))
 	touch.restart.connect(func(): if online_role != "client": reset())
 	touch.set_restart_visible(true)
+	touch.mode_changed.connect(_on_touch_mode)
 	_set_recipe(0)
 	if Net.relay_url() == "":
 		hud.menu_status.text = "Το παιχνίδι με την τάξη δεν είναι ακόμα έτοιμο."
@@ -96,15 +100,15 @@ func _ready() -> void:
 
 ## Wo alles liegt. Aus jeder Quelle kann man beliebig oft nehmen.
 func _build_sources() -> void:
-	# Kühlschrank: Milchprodukte, Wurst, Teig
+	# Kühlschrank: oben Joghurt und Feta, auf dem Glasboden Salami, Käse und Oliven, unten der Teig
+	var fz := World.FRIDGE_POS.z + 0.08
 	var fx := World.FRIDGE_POS.x
-	var fz := World.FRIDGE_POS.z
-	var shelf_ys: Array[float] = [0.24, 0.90, 1.52]
-	var layout := [["zymi"], ["salami", "tyri", "elies"], ["feta", "giaourti"]]
-	for shelf in layout.size():
-		var row: Array = layout[shelf]
-		for col in row.size():
-			_add_source(row[col], Vector3(fx + (col - (row.size() - 1) / 2.0) * 0.32, shelf_ys[shelf], fz + 0.27), 1.3)
+	_add_source("giaourti", Vector3(fx - 0.3, 0.905, fz), 1.35, self, 2)
+	_add_source("feta", Vector3(fx + 0.3, 0.905, fz), 1.3)
+	_add_source("salami", Vector3(fx - 0.38, 0.543, fz), 1.2, self, 1, 0.4)
+	_add_source("tyri", Vector3(fx + 0.0, 0.543, fz), 1.25)
+	_add_source("elies", Vector3(fx + 0.38, 0.543, fz), 1.25)
+	_add_source("zymi", Vector3(fx - 0.3, 0.285, fz), 1.4)
 	# Arbeitsplatte: Brot, Öl, Essig, Salz, Pfeffer
 	_add_source("psomi", Vector3(-1.0, World.COUNTER_Y, -3.35), 1.0, self, 1, -0.3)
 	var spices := ["ladi", "ksidi", "alati", "piperi"]
@@ -121,7 +125,7 @@ func _build_sources() -> void:
 		_add_source(tools[i], Vector3(0, -0.085, 0.06), 1.35, world.drawers[i], 3)
 	# Kisten: Obst und Gemüse
 	var crates := [[World.FRUIT_CRATE, ["milo", "karpouzi", "fraoula", "banana", "kerasi", "portokali"]],
-		[World.VEG_CRATE, ["ntomata", "angouri", "kremmydi", "patata", "skordo", "piperia"]]]
+		[World.VEG_CRATE, ["angouri", "ntomata", "kremmydi", "patata", "skordo", "piperia"]]]
 	for c in crates:
 		var ids: Array = c[1]
 		for i in ids.size():
@@ -152,6 +156,7 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, co
 	var b := Items.bounds(holder, Transform3D())
 	var size := b.size.max(Vector3.ONE * 0.14)
 	var body := World.solid(parent, size, b.get_center(), "source", 2)
+	sources[id] = body
 	body.set_meta("id", id)
 	body.set_meta("label", Ing.ITEMS[id]["gr"])
 
@@ -160,11 +165,20 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, co
 
 func _start_playing() -> void:
 	hud.menu.visible = false
-	if TouchControls.is_touch_device():
-		touch.enabled = true
-		touch.set_restart_visible(online_role != "client")
-		hud.set_touch_mode(true)
-	else:
+	touch.set_restart_visible(online_role != "client")
+	# Touch-Knöpfe nur, wenn zuletzt der Bildschirm berührt wurde. Geräte mit Touchscreen und
+	# Tastatur (ROG Ally, Laptops) werden sonst wie ein Computer bedient.
+	touch.enabled = TouchControls.is_touch_device()
+	touch.shown = touch.enabled and touch.last_was_touch
+	_on_touch_mode(touch.active())
+
+
+## Wechsel zwischen Touch und Tastatur/Maus/Gamepad.
+func _on_touch_mode(on: bool) -> void:
+	hud.set_touch_mode(on)
+	if on:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not hud.menu.visible:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -247,12 +261,28 @@ func _on_message(from: int, data: Dictionary) -> void:
 			_show_reach(int(data["reach"][0]), _vec(data["reach"], 1))
 		elif data.has("party"):
 			_confetti()
+		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 4:
+			_pour_fx(str(data["fx"][0]), _vec(data["fx"], 1))
 
 
 # ---------------------------------------------------------------- Eingabe
 
 func _unhandled_input(event: InputEvent) -> void:
 	if hud.menu.visible:
+		return
+	var pad := event as InputEventJoypadButton
+	if pad != null and pad.pressed:
+		match pad.button_index:
+			JOY_BUTTON_A:
+				_touch_interact()
+			JOY_BUTTON_B:
+				_touch_put_down()
+			JOY_BUTTON_X:
+				request("wave")
+			JOY_BUTTON_RIGHT_SHOULDER:
+				request("recipe", (recipe_i + 1) % Ing.RECIPES.size())
+			JOY_BUTTON_LEFT_SHOULDER:
+				request("recipe", (recipe_i + Ing.RECIPES.size() - 1) % Ing.RECIPES.size())
 		return
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo:
@@ -267,6 +297,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed:
+		return
+	# Aus Berührungen nachgebildete Klicks erledigt die Touch-Steuerung
+	if mb.device == InputEvent.DEVICE_ID_EMULATION or touch.active():
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -503,27 +536,123 @@ func _to_bowl(who: int, uid: int) -> void:
 		return
 	_tell(who, "Βάζω %s %s." % [d["acc"], Ing.DISH[rec["dish"]]["in"]])
 	var node: RigidBody3D = it["node"]
-	node.global_position = _hand_anchor(who)
+	node.global_position = _hand_anchor(who) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
 	it["busy"] = true
 	it["to_bowl"] = true
 	_reach_fx(who, World.BOWL_POS + Vector3(0, 0.2, 0))
+	if Ing.style(id) != "":
+		_pour(who, uid, id)
+		return
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, World.BOWL_POS + Vector3(0, 0.03, 0), 0.5, 0.3)
+	# Im Gefäß wird das Ding zu den Stücken des Gerichts (dish.gd)
 	tw.tween_callback(func():
 		_remove_item(uid)
-		# Rezept könnte inzwischen gewechselt haben
-		if not recipe()["items"].has(id):
-			return
-		done[id] = true
-		_refresh_bowl()
-		var left: int = recipe()["items"].size() - done.size()
-		if left == 0:
-			_tell(0, recipe()["done"], "Καλή όρεξη!")
-			_confetti()
-			if online_role == "host":
-				net.send({"party": true})
-		else:
-			_tell(who, "Μπράβο! %s" % _cap(d["gr"]), ("Λείπει ακόμα 1." if left == 1 else "Λείπουν ακόμα %d." % left)))
+		_added(who, id))
+
+
+## Flasche, Streuer oder Glas: über das Gefäß halten, kippen und gießen bzw. schütteln, dann zurückstellen.
+func _pour(who: int, uid: int, id: String) -> void:
+	var it: Dictionary = items[uid]
+	var node: RigidBody3D = it["node"]
+	var style := Ing.style(id)
+	var h: float = it.get("h", 0.15)
+	# Die Hand lässt los (man kann schon das Nächste nehmen), die Flasche erledigt den Rest.
+	it["holder"] = 0
+	var above := World.BOWL_POS + Vector3(0.08, 0.1 + h * 0.5, 0.0)
+	var tilt: float = {"pour": 2.0, "shake": 2.7, "scoop": 2.3}[style]
+	var tw := node.create_tween()
+	_arc(tw, node, node.global_position, above, 0.45, 0.12)
+	tw.tween_property(node, "rotation", Vector3(0, 0, tilt), 0.3).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func(): _pour_fx_all(id, node, h))
+	if style == "pour":
+		tw.tween_interval(0.9)
+	else:
+		for i in 4:
+			tw.tween_property(node, "global_position:y", above.y + 0.05, 0.11)
+			tw.tween_property(node, "global_position:y", above.y, 0.11)
+	tw.tween_callback(func(): _added(who, id))
+	tw.tween_property(node, "rotation", Vector3.ZERO, 0.25).set_trans(Tween.TRANS_SINE)
+	var home: Vector3 = above
+	if sources.has(id):
+		home = (sources[id] as Node3D).global_position - Vector3(0, h * 0.5, 0)
+	tw.tween_method(func(t: float):
+		node.global_position = above.lerp(home, t) + Vector3(0, sin(t * PI) * 0.25, 0), 0.0, 1.0, 0.55) \
+		.set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		if items.has(uid):
+			_remove_item(uid))
+
+
+## Gießen/Streuen sichtbar machen – hier und bei allen Mitspielenden.
+func _pour_fx_all(id: String, node: Node3D, h: float) -> void:
+	var spout := node.global_transform * Vector3(0, h, 0)
+	_pour_fx(id, spout)
+	if online_role == "host":
+		net.send({"fx": [id, spout.x, spout.y, spout.z]})
+
+
+## Strahl bzw. Krümel aus der Öffnung nach unten.
+func _pour_fx(id: String, at: Vector3) -> void:
+	if not Ing.ITEMS.has(id):
+		return
+	var style := Ing.style(id)
+	var color: Color = {"ladi": Color(0.92, 0.75, 0.15), "ksidi": Color(0.45, 0.08, 0.12), "saltsa": Color(0.72, 0.12, 0.07),
+		"alati": Color(0.98, 0.98, 0.98), "piperi": Color(0.12, 0.1, 0.09), "rigani": Color(0.27, 0.45, 0.16),
+		"giaourti": Color(0.98, 0.98, 0.96), "elies": Items.OLIVE}.get(id, Color.WHITE)
+	var p := CPUParticles3D.new()
+	var m: PrimitiveMesh
+	if style == "shake":
+		var b := BoxMesh.new()
+		b.size = Vector3.ONE * 0.006
+		m = b
+		p.amount = 60
+		p.spread = 14.0
+		p.lifetime = 0.35
+	else:
+		var sp := SphereMesh.new()
+		var big := id in ["elies", "giaourti"]
+		sp.radius = 0.012 if big else 0.007
+		sp.height = sp.radius * (2.6 if id == "elies" else 2.0)
+		sp.radial_segments = 8
+		sp.rings = 4
+		m = sp
+		p.amount = 8 if big else 70
+		p.spread = 6.0 if big else 2.0
+		p.lifetime = 0.3
+	var mat := Items.mat(color)
+	mat.roughness = 0.3 if style == "pour" else 0.8
+	m.material = mat
+	p.mesh = m
+	p.direction = Vector3.DOWN
+	p.initial_velocity_min = 0.3
+	p.initial_velocity_max = 0.6
+	p.gravity = Vector3(0, -9.0, 0)
+	p.local_coords = false
+	p.position = at
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(0.85).timeout.connect(func():
+		if is_instance_valid(p):
+			p.emitting = false
+			get_tree().create_timer(0.6).timeout.connect(p.queue_free))
+
+
+## Zutat ist im Gericht angekommen.
+func _added(who: int, id: String) -> void:
+	# Rezept könnte inzwischen gewechselt haben
+	if not recipe()["items"].has(id) or done.has(id):
+		return
+	done[id] = true
+	_refresh_bowl()
+	var left: int = recipe()["items"].size() - done.size()
+	if left == 0:
+		_tell(0, recipe()["done"], "Καλή όρεξη!")
+		_confetti()
+		if online_role == "host":
+			net.send({"party": true})
+	else:
+		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), ("Λείπει ακόμα 1." if left == 1 else "Λείπουν ακόμα %d." % left))
 
 
 func _on_the_way(id: String) -> bool:
@@ -612,7 +741,7 @@ func _create_item(uid: int, id: String, cut: bool) -> void:
 	cs.position.y = size.y / 2.0
 	body.add_child(cs)
 	add_child(body)
-	items[uid] = {"node": body, "id": id, "cut": cut, "holder": 0, "busy": false, "visual": visual}
+	items[uid] = {"node": body, "id": id, "cut": cut, "holder": 0, "busy": false, "visual": visual, "h": size.y}
 
 
 func _set_cut(it: Dictionary, cut: bool) -> void:
@@ -645,19 +774,8 @@ func _refresh_bowl() -> void:
 		child.queue_free()
 	var rec := recipe()
 	var on_plate: bool = rec["dish"] == "plate"
-	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.03 if on_plate else 0.0, 0)
-	var result: String = rec["result"]
-	if result != "" and done.size() == rec["items"].size():
-		# fertig: das ganze Gericht statt der einzelnen Zutaten
-		bowl_contents.add_child(Items.model(result, 0.42 if result == "tzatziki" else 0.36))
-	else:
-		var n: int = rec["items"].size()
-		for id in done:
-			var piece := Items.visual(id, Ing.needs_cut(id))
-			var angle := TAU * bowl_contents.get_child_count() / n
-			piece.scale = Vector3.ONE * 0.7
-			piece.position = Vector3(cos(angle) * 0.13, 0.0, sin(angle) * 0.13)
-			bowl_contents.add_child(piece)
+	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
+	bowl_contents.add_child(Dish.build(rec, done, done.size() == rec["items"].size()))
 	hud.refresh(done)
 
 
@@ -713,12 +831,13 @@ func _player_pos(who: int) -> Vector3:
 ## Wo die rechte Hand eines Spielers gerade ist.
 func _hand_anchor(who: int) -> Vector3:
 	if who == my_id or not peers.has(who):
-		return player.hands[1].global_position + Vector3(0, -0.04, 0)
+		return player.grip_point()
 	var scout: Scout = peers[who]["scout"]
 	return (scout._arms[1][2] as Node3D).global_position + Vector3(0, -0.1, 0)
 
 
 func _process(delta: float) -> void:
+	player.controls_enabled = not hud.menu.visible
 	for id in peers:
 		var p: Dictionary = peers[id]
 		var scout: Scout = p["scout"]
@@ -735,11 +854,13 @@ func _process(delta: float) -> void:
 			scout.hand_goal[1] = {}
 
 	held_label.visible = false
+	player.holding = held_by(my_id) != 0
 	for uid in items:
 		var it: Dictionary = items[uid]
 		if it["holder"] != 0 and not it["busy"]:
 			var node: RigidBody3D = it["node"]
-			node.global_position = _hand_anchor(it["holder"])
+			# Mitte des Dings in der Hand, nicht seine Unterseite
+			node.global_position = _hand_anchor(it["holder"]) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
 			node.global_rotation = Vector3(0, _yaw_of(it["holder"]), 0)
 			if it["holder"] == my_id:
 				held_label.text = Ing.ITEMS[it["id"]]["gr"]
