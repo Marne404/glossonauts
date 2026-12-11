@@ -52,14 +52,22 @@ func _init() -> void:
 	await create_timer(0.5).timeout
 	k.hud.menu.visible = false
 	if only in ["", "hands"]:
+		k.hud.visible = false
 		look(Vector3(0, 0, 1.7), Vector3(0, 0.8, 0.5))
 		await snap("hands_empty")
+		look(Vector3(0, 0, 2.2), Vector3(0, 1.3, -1.0))
+		await snap("hands_level")
 		k.request("take", "ntomata")
 		await snap("hands_tomato")
+		_drop()
+		k.request("take", "ladi")
+		await snap("hands_ladi")
+		_drop()
 		k.request("door", 0)
 		look(Vector3(-2.7, 0, -1.6), Vector3(-2.7, 1.0, -3.35))
 		await snap("hands_reach", 0.15)
 		_drop()
+		k.hud.visible = true
 	if only in ["", "fridge"]:
 		for i in k.world.doors.size():
 			k.world.set_door(i, false, true)

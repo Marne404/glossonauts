@@ -2,18 +2,17 @@ extends CharacterBody3D
 ## Ego-Perspektive: WASD gehen, Maus umschauen, Esc gibt die Maus frei. Sichtbare Arme und Hände.
 
 const Items := preload("res://scripts/items.gd")
-const HAND_MODEL := preload("res://assets/extra/hand.glb")
-const HAND_SCALE := 0.14
-## Drehung der Hand (Neigung, Gieren, Rollen um den Unterarm): ruhig mit dem Handrücken nach oben,
-## beim Halten mit der Handfläche nach oben, damit das Ding in der Hand liegt
-var pose_idle := Vector3(0.2, 0.2, 1.6)
-var pose_hold := Vector3(0.3, 0.0, 3.0)
-const SLEEVE_COLOR := Color(0.96, 0.95, 0.92)
+const SCOUT_SHADER := preload("res://shaders/scout.gdshader")
+## Drehung der Hand (Neigen, Gieren, Rollen um den Unterarm): in Ruhe Handrücken oben, Daumen innen;
+## beim Halten zur Seite gedreht, das Ding liegt an der Handinnenseite
+var pose_idle := Vector3(0.38, 0.25, 0.12)
+var pose_hold := Vector3(0.3, 0.2, -1.3)
+var pose_reach := Vector3(0.1, 0.05, -0.3)
 const SPEED := 2.4
 const MOUSE_SENS := 0.002
 const GRAVITY := 9.8
 ## Ruhelage der Hände relativ zur Kamera (links, rechts)
-const REST := [Vector3(-0.3, -0.25, -0.5), Vector3(0.27, -0.23, -0.52)]
+const REST := [Vector3(-0.26, -0.24, -0.46), Vector3(0.24, -0.22, -0.47)]
 
 var camera: Camera3D
 var pitch := 0.0
@@ -27,7 +26,9 @@ var hand_goal := Vector3.INF   # Weltpunkt, nach dem die rechte Hand greift
 var hand_time := 0.0
 ## Hält die rechte Hand gerade etwas? (setzt kitchen.gd)
 var holding := false
-var _skin_mat := StandardMaterial3D.new()
+## Haut- und Ärmelfarbe wie bei der eigenen Spielfigur (Scout, siehe kitchen.gd)
+var _skin_mat := ShaderMaterial.new()
+var _sleeve_mat := ShaderMaterial.new()
 var _hand_parts: Array[Dictionary] = []
 
 
@@ -37,10 +38,10 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	camera.near = 0.03
-	_skin_mat.albedo_color = Color("f1c9a0")
-	_skin_mat.roughness = 0.55
-	_skin_mat.rim_enabled = true
-	_skin_mat.rim = 0.25
+	for m in [_skin_mat, _sleeve_mat]:
+		m.shader = SCOUT_SHADER
+	_sleeve_mat.set_shader_parameter("cloth", 1.0)
+	set_look(Scout.SKIN_COLORS[10], Scout.OUTFIT_COLORS[2])
 	# 1 = Wände und Möbel, 8 = offene Türen und Schubladen
 	collision_mask = 1 | 8
 	var cs := CollisionShape3D.new()
@@ -54,8 +55,9 @@ func _ready() -> void:
 		_build_hand(i)
 
 
-## Hand aus dem Modell (Rigged Hand, J-Toastie, CC BY): Fingerknochen lassen sich beugen.
-## Aufbau: hand (Position vor der Kamera) -> mirror (links gespiegelt) -> pivot (Drehung) -> Modell
+## Hände im Stil der Spielfiguren: Fäustling mit Daumen am Unterarm (wie Scout._build_arm).
+## Aufbau: hand (Position vor der Kamera) -> mirror (links gespiegelt) -> pivot (Drehung am Handgelenk)
+## Achsen im Pivot: Finger nach vorn (-Z), Handrücken nach oben (+Y), Daumen nach innen (-X bei der rechten Hand)
 func _build_hand(i: int) -> void:
 	var hand := Node3D.new()
 	hand.position = REST[i]
@@ -65,76 +67,52 @@ func _build_hand(i: int) -> void:
 	hand.add_child(mirror)
 	var pivot := Node3D.new()
 	mirror.add_child(pivot)
-	# Im Modell zeigen die Finger nach -X und die Handfläche nach unten: so drehen, dass die Finger nach vorn (-Z) zeigen
-	var align := Node3D.new()
-	align.rotation.y = -PI / 2.0
-	pivot.add_child(align)
-	var model: Node3D = HAND_MODEL.instantiate()
-	model.scale = Vector3.ONE * HAND_SCALE
-	align.add_child(model)
-	var skel: Skeleton3D = model.find_children("*", "Skeleton3D", true, false)[0]
-	for ap in model.find_children("*", "AnimationPlayer", true, false):
-		ap.queue_free()
-	for m in model.find_children("*", "MeshInstance3D", true, false):
-		var mi := m as MeshInstance3D
-		mi.material_override = _skin_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Skinned Mesh: Sichtbarkeit nicht nach der Ruhe-AABB abschneiden
-		mi.extra_cull_margin = 1.0
-	# Handfläche in den Ursprung des Pivots schieben
-	var palm := _bone_pos(align, skel, "MiddleF_lower").lerp(_bone_pos(align, skel, "HandMain"), 0.45)
-	model.position -= palm
-	# Ärmel der Kochjacke über dem Unterarm (Kollegen tragen dieselbe)
-	var wrist := Vector3(0, 0.0, 0.075)   # hinter der Handfläche
-	var sleeve := CylinderMesh.new()
-	sleeve.top_radius = 0.036
-	sleeve.bottom_radius = 0.046
-	sleeve.height = 0.34
-	sleeve.radial_segments = 16
-	var cuff := Items.mesh(pivot, sleeve, wrist + Vector3(0, 0.004, 0.17), SLEEVE_COLOR)
-	cuff.rotation.x = -PI / 2.0
-	cuff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var hem := TorusMesh.new()
-	hem.inner_radius = 0.033
-	hem.outer_radius = 0.043
-	var ring := Items.mesh(pivot, hem, wrist + Vector3(0, 0.004, 0.003), SLEEVE_COLOR.darkened(0.08))
-	ring.rotation.x = PI / 2.0
-	# Griffpunkt: unter der Handfläche, etwas Richtung Finger
+	# Unterarm (Haut, die Figuren tragen kurze Ärmel) vom Handgelenk zur Kamera hin
+	var arm := _part(pivot, Mesh3.capsule(0.045, 0.05, 0.3), _skin_mat)
+	arm.rotation.x = -PI / 2.0
+	arm.position = Vector3(0, 0, 0.02)
+	# Ärmelsaum ganz unten im Bild
+	var sleeve := _part(pivot, Mesh3.capsule(0.068, 0.07, 0.12), _sleeve_mat)
+	sleeve.rotation.x = -PI / 2.0
+	sleeve.position = Vector3(0, 0, 0.3)
+	# Fäustling: breit, flach, nach vorn gerundet
+	var mitten := _part(pivot, Mesh3.blob(Vector3(0.066, 0.042, 0.074), 2.1, 10, 14), _skin_mat)
+	mitten.position = Vector3(0, 0, -0.058)
+	# Daumen innen, etwas unter dem Handrücken
+	var thumb_root := Node3D.new()
+	thumb_root.position = Vector3(-0.052, -0.01, -0.03)
+	pivot.add_child(thumb_root)
+	var thumb := _part(thumb_root, Mesh3.blob(Vector3(0.024, 0.022, 0.038), 2.0, 6, 10), _skin_mat)
+	thumb.position = Vector3(-0.006, 0, -0.022)
+	# Griffpunkt: an der Handinnenseite
 	var grip := Node3D.new()
 	grip.name = "Grip"
-	grip.position = Vector3(0.0, -0.06, -0.03)
+	grip.position = Vector3(0.0, -0.068, -0.062)
 	pivot.add_child(grip)
-	var rest := {}
-	for b in skel.get_bone_count():
-		rest[b] = skel.get_bone_pose_rotation(b)
 	hands.append(hand)
-	_hand_parts.append({"pivot": pivot, "skel": skel, "rest": rest, "grip": grip, "curl": 0.3})
+	_hand_parts.append({"pivot": pivot, "mitten": mitten, "thumb": thumb_root, "grip": grip, "curl": 0.3})
 
 
-func _bone_pos(space: Node3D, skel: Skeleton3D, bone: String) -> Vector3:
-	var b := skel.find_bone(bone)
-	return space.to_local(skel.global_transform * skel.get_bone_global_pose(b).origin) if b >= 0 else Vector3.ZERO
+func _part(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+	return mi
 
 
-## Finger beugen: 0 = gestreckt, 1 = Faust.
+## Greifen: 0 = offen (Daumen abgespreizt, Hand flach), 1 = zu (Daumen anliegend, Hand gewölbt).
 func _apply_curl(part: Dictionary, curl: float) -> void:
-	var skel: Skeleton3D = part["skel"]
-	var rest: Dictionary = part["rest"]
-	for b in skel.get_bone_count():
-		var bone := skel.get_bone_name(b)
-		var k := 0.0
-		if bone.begins_with("Thumb"):
-			k = 0.0 if bone == "ThumbRoot" else 0.55
-		elif bone.contains("_lower"):
-			k = 1.25
-		elif bone.contains("_middle") or (bone.contains("_tip") and not bone.ends_with("_end")):
-			k = 1.0
-		if k > 0.0:
-			skel.set_bone_pose_rotation(b, rest[b] * Quaternion(Vector3.BACK, curl * k))
+	var thumb: Node3D = part["thumb"]
+	thumb.rotation = Vector3(lerpf(0.0, -0.5, curl), lerpf(0.55, -0.15, curl), 0.0)
+	var mitten: Node3D = part["mitten"]
+	mitten.scale = Vector3(1.0, lerpf(0.85, 1.2, curl), lerpf(1.08, 0.88, curl))
 
 
-func set_skin(color: Color) -> void:
-	_skin_mat.albedo_color = color
+func set_look(skin: Color, outfit: Color) -> void:
+	_skin_mat.set_shader_parameter("color", skin)
+	_sleeve_mat.set_shader_parameter("color", outfit)
 
 
 ## Punkt, an dem ein gehaltenes Ding sitzt (zwischen den Fingern der rechten Hand).
@@ -174,7 +152,7 @@ func _process(delta: float) -> void:
 		part["curl"] = lerpf(part["curl"], curl_goal, 1.0 - exp(-12.0 * delta))
 		_apply_curl(part, part["curl"])
 		var pivot: Node3D = part["pivot"]
-		var pose: Vector3 = pose_hold if hold else pose_idle
+		var pose: Vector3 = pose_reach if reaching else (pose_hold if hold else pose_idle)
 		pivot.quaternion = pivot.quaternion.slerp(Quaternion.from_euler(pose), 1.0 - exp(-12.0 * delta))
 
 

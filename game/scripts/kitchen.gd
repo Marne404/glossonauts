@@ -22,7 +22,9 @@ const TouchControls := preload("res://scripts/touch_controls.gd")
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
 const MAX_ITEMS := 40
-const SKINS := ["f1c9a0", "c98e63", "8d5a3c", "f5c518", "4aa3e8", "4cc25a", "f07ab8", "8f6ad8"]
+## Hautfarbe der Figur je Spieler-Nummer (Index in Scout.SKIN_COLORS); Kochjacke immer OUTFIT_COLORS[2]
+const SKINS := [10, 1, 9, 0, 5, 7, 3, 4]
+const OUTFIT := 2
 const NAMES := ["Σεφ", "Γάτα", "Δελφίνι", "Λιοντάρι", "Κουκουβάγια", "Χελώνα", "Αλεπού", "Πάντα"]
 
 var world: Node3D
@@ -207,7 +209,7 @@ func _on_joined(id: int) -> void:
 		_clear_items()
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
 		net.send({"hello": true}, 1)
-	player.set_skin(Color(SKINS[(id - 1) % SKINS.size()]))
+	player.set_look(Scout.SKIN_COLORS[SKINS[(id - 1) % SKINS.size()]], Scout.OUTFIT_COLORS[OUTFIT])
 	hud.set_host(online_role != "client")
 	hud.menu_status.text = ""
 	hud.show_room(room_code, peers.size() + 1)
@@ -806,8 +808,8 @@ func _confetti() -> void:
 func _peer(id: int) -> Dictionary:
 	if not peers.has(id):
 		var i := (id - 1) % SKINS.size()
-		var scout := Scout.new({"hat": 1, "outfit": 2, "pants": [1, 6, 4, 0][id % 4], "sash": 7 if id == 1 else (id * 5) % 12,
-			"scarf": 2, "skin": [10, 1, 9, 0, 5, 7, 3, 4][i], "extra": 1 if id == 1 else 0, "face": id % 3})
+		var scout := Scout.new({"hat": 1, "outfit": OUTFIT, "pants": [1, 6, 4, 0][id % 4], "sash": 7 if id == 1 else (id * 5) % 12,
+			"scarf": 2, "skin": SKINS[i], "extra": 1 if id == 1 else 0, "face": id % 3})
 		add_child(scout)
 		var name_tag := World.label(scout, NAMES[i], Vector3(0, 2.05, 0), 0.0022)
 		name_tag.name = "NameTag"
