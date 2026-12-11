@@ -5,14 +5,14 @@ const Items := preload("res://scripts/items.gd")
 const SCOUT_SHADER := preload("res://shaders/scout.gdshader")
 ## Drehung der Hand (Neigen, Gieren, Rollen um den Unterarm): in Ruhe Handrücken oben, Daumen innen;
 ## beim Halten zur Seite gedreht, das Ding liegt an der Handinnenseite
-var pose_idle := Vector3(0.38, 0.25, 0.12)
-var pose_hold := Vector3(0.3, 0.2, -1.3)
-var pose_reach := Vector3(0.1, 0.05, -0.3)
+var pose_idle := Vector3(0.42, 0.42, -0.35)
+var pose_hold := Vector3(0.35, 0.3, -1.25)
+var pose_reach := Vector3(0.15, 0.1, -0.5)
 const SPEED := 2.4
 const MOUSE_SENS := 0.002
 const GRAVITY := 9.8
 ## Ruhelage der Hände relativ zur Kamera (links, rechts)
-const REST := [Vector3(-0.26, -0.24, -0.46), Vector3(0.24, -0.22, -0.47)]
+const REST := [Vector3(-0.25, -0.25, -0.44), Vector3(0.24, -0.24, -0.45)]
 
 var camera: Camera3D
 var pitch := 0.0
@@ -29,6 +29,9 @@ var holding := false
 ## Haut- und Ärmelfarbe wie bei der eigenen Spielfigur (Scout, siehe kitchen.gd)
 var _skin_mat := ShaderMaterial.new()
 var _sleeve_mat := ShaderMaterial.new()
+var _bob := 0.0      # Schrittphase
+var _bob_w := 0.0    # wie stark gerade gegangen wird
+var _t := 0.0
 var _hand_parts: Array[Dictionary] = []
 
 
@@ -41,6 +44,11 @@ func _ready() -> void:
 	for m in [_skin_mat, _sleeve_mat]:
 		m.shader = SCOUT_SHADER
 	_sleeve_mat.set_shader_parameter("cloth", 1.0)
+	# Die Hände sind dicht vor der Kamera und oft im eigenen Schatten: etwas Eigenleuchten,
+	# damit die Hautfarbe überall wie bei der Figur aussieht (im Browser sonst grau)
+	var glow := 0.5 if OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK") else 0.18
+	for m in [_skin_mat, _sleeve_mat]:
+		m.set_shader_parameter("emission", glow)
 	set_look(Scout.SKIN_COLORS[10], Scout.OUTFIT_COLORS[2])
 	# 1 = Wände und Möbel, 8 = offene Türen und Schubladen
 	collision_mask = 1 | 8
@@ -67,23 +75,24 @@ func _build_hand(i: int) -> void:
 	hand.add_child(mirror)
 	var pivot := Node3D.new()
 	mirror.add_child(pivot)
-	# Unterarm (Haut, die Figuren tragen kurze Ärmel) vom Handgelenk zur Kamera hin
-	var arm := _part(pivot, Mesh3.capsule(0.045, 0.05, 0.3), _skin_mat)
-	arm.rotation.x = -PI / 2.0
-	arm.position = Vector3(0, 0, 0.02)
-	# Ärmelsaum ganz unten im Bild
-	var sleeve := _part(pivot, Mesh3.capsule(0.068, 0.07, 0.12), _sleeve_mat)
-	sleeve.rotation.x = -PI / 2.0
-	sleeve.position = Vector3(0, 0, 0.3)
-	# Fäustling: breit, flach, nach vorn gerundet
-	var mitten := _part(pivot, Mesh3.blob(Vector3(0.066, 0.042, 0.074), 2.1, 10, 14), _skin_mat)
-	mitten.position = Vector3(0, 0, -0.058)
-	# Daumen innen, etwas unter dem Handrücken
+	# Unterarm wie bei den Figuren (kurze Ärmel): vom Ellbogen (hinten unten) zum Handgelenk schmaler
+	var arm := _part(pivot, Mesh3.capsule(0.052, 0.038, 0.34, 20), _skin_mat)
+	arm.rotation.x = PI / 2.0
+	arm.position = Vector3(0, -0.004, 0.34)
+	# Ärmel der Kochjacke am Ellbogen (meist schon außerhalb des Bildes)
+	var sleeve := _part(pivot, Mesh3.capsule(0.075, 0.072, 0.08, 20), _sleeve_mat)
+	sleeve.rotation.x = PI / 2.0
+	sleeve.position = Vector3(0, 0, 0.42)
+	# Fäustling wie bei den Figuren: rund, etwas flach, die Finger leicht nach unten gekrümmt
+	var mitten := _part(pivot, Mesh3.blob(Vector3(0.058, 0.044, 0.064), 2.2, 12, 18), _skin_mat)
+	mitten.position = Vector3(0, -0.002, -0.052)
+	mitten.rotation.x = -0.12
+	# Daumen: eigener runder Finger an der Innenseite, schräg nach vorn
 	var thumb_root := Node3D.new()
-	thumb_root.position = Vector3(-0.052, -0.01, -0.03)
+	thumb_root.position = Vector3(-0.047, -0.012, -0.022)
 	pivot.add_child(thumb_root)
-	var thumb := _part(thumb_root, Mesh3.blob(Vector3(0.024, 0.022, 0.038), 2.0, 6, 10), _skin_mat)
-	thumb.position = Vector3(-0.006, 0, -0.022)
+	var thumb := _part(thumb_root, Mesh3.blob(Vector3(0.021, 0.02, 0.034), 2.0, 8, 12), _skin_mat)
+	thumb.position = Vector3(0, 0, -0.026)
 	# Griffpunkt: an der Handinnenseite
 	var grip := Node3D.new()
 	grip.name = "Grip"
@@ -105,9 +114,10 @@ func _part(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
 ## Greifen: 0 = offen (Daumen abgespreizt, Hand flach), 1 = zu (Daumen anliegend, Hand gewölbt).
 func _apply_curl(part: Dictionary, curl: float) -> void:
 	var thumb: Node3D = part["thumb"]
-	thumb.rotation = Vector3(lerpf(0.0, -0.5, curl), lerpf(0.55, -0.15, curl), 0.0)
+	thumb.rotation = Vector3(lerpf(0.05, -0.35, curl), lerpf(0.75, 0.15, curl), 0.0)
 	var mitten: Node3D = part["mitten"]
-	mitten.scale = Vector3(1.0, lerpf(0.85, 1.2, curl), lerpf(1.08, 0.88, curl))
+	mitten.rotation.x = lerpf(0.0, -0.4, curl)
+	mitten.scale = Vector3(1.0, 1.0, lerpf(1.06, 0.92, curl))
 
 
 func set_look(skin: Color, outfit: Color) -> void:
@@ -138,8 +148,16 @@ func _process(delta: float) -> void:
 		pitch = clampf(pitch - look.y, -1.2, 1.2)
 		camera.rotation.x = pitch
 	hand_time -= delta
+	# leichtes Atmen und Mitschwingen beim Gehen
+	_t += delta
+	var walk := clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
+	_bob_w = lerpf(_bob_w, walk, 1.0 - exp(-6.0 * delta))
+	_bob += delta * 9.0 * _bob_w
 	for i in 2:
-		var target: Vector3 = REST[i]
+		var side := -1.0 if i == 0 else 1.0
+		var sway := Vector3(sin(_t * 1.1 + i) * 0.003, sin(_t * 2.2 + i * 0.7) * 0.004, 0.0)
+		sway += Vector3(cos(_bob + i * PI) * 0.008 * side, -absf(sin(_bob + i * PI)) * 0.016, sin(_bob + i * PI) * 0.01) * _bob_w
+		var target: Vector3 = REST[i] + sway
 		if i == 1 and hand_time > 0.0:
 			var local := camera.to_local(hand_goal)
 			# Armlänge begrenzen, damit die Hand am Arm bleibt

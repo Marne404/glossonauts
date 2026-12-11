@@ -150,6 +150,22 @@ func _init() -> void:
 	await act("place", [0.8, 0.9, -3.4], 0.1)
 	check("zu weit weg wird abgelehnt", kitchen.held_by(1) == uid)
 	await act("place", [0.2, 0.0, 2.6], 2.0)
+	check("auf dem Boden (y=%.2f)" % node.global_position.y, absf(node.global_position.y) < 0.02)
+	var still := node.global_position
+	await create_timer(1.0).timeout
+	check("liegt still, kein Zittern", node.global_position.is_equal_approx(still))
+	# Auf den Teller am Tisch: liegt darauf, nicht darin
+	await act("pick", uid, 0.4)
+	kitchen.player.position = Vector3(0.5, 0, 1.6)
+	await act("place", [0.52, 0.78, 0.5], 1.0)
+	check("auf dem Teller (y=%.3f)" % node.global_position.y, node.global_position.y > 0.775 and node.global_position.y < 0.8)
+	# gegen die Wand: wird davor auf den Boden gestellt, nicht in die Wand
+	await act("pick", uid, 0.4)
+	kitchen.player.position = Vector3(0, 0, 2.8)
+	await act("place", [0.0, 1.0, 4.0], 1.0)
+	check("vor der Wand abgestellt (z=%.2f, y=%.2f)" % [node.global_position.z, node.global_position.y],
+		node.global_position.z < 3.98 and absf(node.global_position.y) < 0.02)
+	kitchen.player.position = Vector3(0, 0, 2.2)
 
 	# --- Alle sechs Rezepte vollständig
 	for r in Ing.RECIPES.size():

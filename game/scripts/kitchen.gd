@@ -128,15 +128,18 @@ func _build_sources() -> void:
 	# Kisten: Obst und Gemüse
 	var crates := [[World.FRUIT_CRATE, ["milo", "karpouzi", "fraoula", "banana", "kerasi", "portokali"]],
 		[World.VEG_CRATE, ["angouri", "ntomata", "kremmydi", "patata", "skordo", "piperia"]]]
+	# Jede Sorte hat ihr eigenes Fach (2 × 3) und wird so klein skaliert, dass sie nicht in die Wände ragt
 	for c in crates:
 		var ids: Array = c[1]
 		for i in ids.size():
-			var copies := 1 if ids[i] == "karpouzi" else 2
-			_add_source(ids[i], c[0] + Vector3(-0.17 + (i % 2) * 0.34, 0.0, -0.25 + (i / 2) * 0.25), 1.3, self, copies, PI / 2.0)
+			var copies := 1 if ids[i] == "karpouzi" else 4
+			var cell: Vector3 = c[0] + Vector3(-0.17 + (i % 2) * 0.34, 0.0, -0.23 + (i / 2) * 0.23)
+			_add_source(ids[i], cell, 1.3, self, copies, 0.0, Vector2(0.27, 0.19))
 
 
 ## Eine Quelle: `copies` gleiche Dinge nebeneinander, ein gemeinsamer Klickbereich.
-func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, copies := 1, yaw := 0.0) -> void:
+## fit: Grundfläche (x, z), in die alles passen muss (Fächer der Kisten); dann wird kleiner skaliert und mittig gesetzt.
+func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, copies := 1, yaw := 0.0, fit := Vector2.ZERO) -> void:
 	var holder := Node3D.new()
 	holder.position = pos
 	holder.scale = Vector3.ONE * scl
@@ -146,7 +149,14 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, co
 	for i in copies:
 		var visual := Items.visual(id, false)
 		var off := (i - (copies - 1) / 2.0) * step
-		if id in ["piato", "bol"]:
+		if fit != Vector2.ZERO:
+			# nebeneinander im Fach, leicht verdreht wie hineingelegt
+			# 2 × 2 dicht nebeneinander, leicht verdreht wie hineingelegt
+			var w := Items.bounds(visual, Transform3D()).size
+			var d := maxf(w.x, w.z) * 0.95
+			visual.position = Vector3(((i % 2) - 0.5) * d * 1.1 + (i / 2) * d * 0.12, 0, ((i / 2) - 0.5) * d) if copies > 1 else Vector3.ZERO
+			visual.rotation.y = 0.5 + 1.3 * i
+		elif id in ["piato", "bol"]:
 			visual.position = Vector3(0, i * 0.022, 0)   # gestapelt
 		elif copies > 2:
 			visual.position = Vector3(off, 0, 0)
@@ -155,6 +165,12 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, co
 			visual.position = Vector3(off * 0.9, 0, -off * 0.5)
 			visual.rotation.y = 0.6 * i
 		holder.add_child(visual)
+	if fit != Vector2.ZERO:
+		var inner := Items.bounds(holder, holder.transform.affine_inverse())
+		var k := minf(scl, minf(fit.x / inner.size.x, fit.y / inner.size.z))
+		holder.scale = Vector3.ONE * k
+		var c := inner.get_center()
+		holder.position = pos - Vector3(c.x * k, inner.position.y * k, c.z * k)
 	var b := Items.bounds(holder, Transform3D())
 	var size := b.size.max(Vector3.ONE * 0.14)
 	var body := World.solid(parent, size, b.get_center(), "source", 2)
@@ -448,6 +464,10 @@ func _hold(who: int, uid: int) -> void:
 	var it: Dictionary = items[uid]
 	it["holder"] = who
 	_set_loose(it, false)
+	# was darauf lag, rutscht nach unten
+	for other in items:
+		if items[other].get("on", 0) == uid and items[other]["holder"] == 0 and not items[other]["busy"]:
+			_settle(other, items[other]["node"].global_position)
 
 
 func _place(who: int, uid: int, point: Vector3) -> void:
@@ -459,18 +479,85 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 			or point.distance_to(_player_pos(who) + Vector3(0, 1.4, 0)) > 3.6:
 		return
 	var node: RigidBody3D = it["node"]
-	node.global_position = _hand_anchor(who)
+	node.global_position = _hand_anchor(who) - Vector3(0, it["h"] * 0.5, 0)
 	it["busy"] = true
 	_reach_fx(who, point)
 	_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
-	# Die Hand trägt das Ding bis knapp über die Stelle, dann übernimmt die Schwerkraft
+	var rest := _rest_point(uid, _player_pos(who) + Vector3(0, 1.6, 0), point)
+	_set_down(uid, rest, 0.4, 0.1)
+
+
+## Wo ein Ding liegen bleibt, wenn man es bei `point` ablegt: auf der Fläche darunter, nicht in Wänden.
+## Kein Physik-Fallen: das Ding wird sanft hingesetzt und liegt dann still (ruckelt nicht, fällt nirgends hinein).
+func _rest_point(uid: int, eye: Vector3, point: Vector3) -> Dictionary:
+	var it: Dictionary = items[uid]
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = [(it["node"] as RigidBody3D).get_rid()]
+	var half := maxf(it.get("w", 0.08), 0.04) * 0.5
+	var start := point + Vector3(0, 0.03, 0)
+	# Woran trifft der Blick? Senkrechte Flächen (Wand, Schrankseite): ein Stück davor absetzen
+	var q := PhysicsRayQueryParameters3D.create(eye, point + (point - eye).normalized() * 0.05, 1 | 2 | 4 | 8, exclude)
+	var hit := space.intersect_ray(q)
+	if not hit.is_empty() and hit.normal.y < 0.7:
+		var n: Vector3 = hit.normal
+		n.y = 0.0
+		start = hit.position + n.normalized() * (half + 0.015) + Vector3(0, 0.03, 0)
+	# senkrecht nach unten auf die nächste Fläche (Wände, Möbel, andere Dinge; keine Türen)
+	q = PhysicsRayQueryParameters3D.create(start, start + Vector3(0, -4.0, 0), 1 | 2, exclude)
+	q.hit_from_inside = true
+	hit = space.intersect_ray(q)
+	if not hit.is_empty() and hit.normal == Vector3.ZERO:
+		# Start steckt in etwas: von oben auf dessen Oberseite
+		q.from = start + Vector3(0, 1.2, 0)
+		q.hit_from_inside = false
+		hit = space.intersect_ray(q)
+	var pos := Vector3(start.x, 0.0, start.z)
+	var on := 0
+	if not hit.is_empty():
+		pos = hit.position
+		on = int(hit.collider.get_meta("uid", 0)) if str(hit.collider.get_meta("kind", "")) == "loose" else 0
+	pos.x = clampf(pos.x, -3.9, 3.9)
+	pos.z = clampf(pos.z, -3.9, 3.9)
+	return {"pos": pos, "on": on}
+
+
+## Sanft absetzen (Bogen, am Ende ein kleines Nachfedern), danach liegt das Ding still.
+func _set_down(uid: int, rest: Dictionary, seconds: float, height: float) -> void:
+	var it: Dictionary = items[uid]
+	var node: RigidBody3D = it["node"]
+	it["busy"] = true
+	it["on"] = rest["on"]
+	var from := node.global_position
+	var target: Vector3 = rest["pos"]
+	var q0 := node.global_basis.get_rotation_quaternion()
+	var q1 := Quaternion(Vector3.UP, node.global_rotation.y)
 	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, point + Vector3(0, 0.07, 0), 0.45, 0.12)
+	tw.tween_method(func(t: float):
+		node.global_position = from.lerp(target, t) + Vector3(0, sin(t * PI) * height, 0)
+		node.quaternion = q0.slerp(q1, t), 0.0, 1.0, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_callback(func():
+		node.global_position = target
 		it["holder"] = 0
 		it["busy"] = false
 		_set_loose(it, true)
-		node.angular_velocity = Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)))
+		_squash(it))
+
+
+## Kleines Nachfedern beim Aufsetzen (nur das Aussehen, nicht der Klickbereich).
+func _squash(it: Dictionary) -> void:
+	var v: Node3D = it["visual"]
+	if not is_instance_valid(v):
+		return
+	var tw := v.create_tween()
+	tw.tween_property(v, "scale", Vector3(1.07, 0.9, 1.07), 0.07).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(v, "scale", Vector3.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Nach unten nachrutschen, wenn das, worauf etwas lag, weggenommen wurde.
+func _settle(uid: int, from: Vector3) -> void:
+	var rest := _rest_point(uid, from + Vector3(0, 0.5, 0), from + Vector3(0, 0.02, 0))
+	if absf(rest["pos"].y - from.y) > 0.005:
+		_set_down(uid, rest, 0.25, 0.0)
 
 
 func _cut(who: int, uid: int) -> void:
@@ -687,9 +774,11 @@ func _drop_items_of(who: int) -> void:
 	var uid := held_by(who)
 	if uid:
 		var it: Dictionary = items[uid]
-		it["holder"] = 0
 		if not it["busy"]:
-			_set_loose(it, true)
+			var at: Vector3 = it["node"].global_position
+			_set_down(uid, _rest_point(uid, at + Vector3(0, 0.5, 0), at), 0.35, 0.0)
+		else:
+			it["holder"] = 0
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -743,7 +832,8 @@ func _create_item(uid: int, id: String, cut: bool) -> void:
 	cs.position.y = size.y / 2.0
 	body.add_child(cs)
 	add_child(body)
-	items[uid] = {"node": body, "id": id, "cut": cut, "holder": 0, "busy": false, "visual": visual, "h": size.y}
+	items[uid] = {"node": body, "id": id, "cut": cut, "holder": 0, "busy": false, "visual": visual, "h": size.y,
+		"w": maxf(size.x, size.z), "on": 0, "grab": 1.0, "was_held": false}
 
 
 func _set_cut(it: Dictionary, cut: bool) -> void:
@@ -753,11 +843,11 @@ func _set_cut(it: Dictionary, cut: bool) -> void:
 	it["node"].add_child(it["visual"])
 
 
+## Liegt das Ding frei herum (anklickbar)? Es bleibt immer eingefroren: keine Physik, kein Zittern.
 func _set_loose(it: Dictionary, loose: bool) -> void:
 	var node: RigidBody3D = it["node"]
-	node.freeze = not loose or online_role == "client"
+	node.freeze = true
 	node.collision_layer = 2 if loose else 0
-	node.sleeping = false
 
 
 func _remove_item(uid: int) -> void:
@@ -859,14 +949,27 @@ func _process(delta: float) -> void:
 	player.holding = held_by(my_id) != 0
 	for uid in items:
 		var it: Dictionary = items[uid]
-		if it["holder"] != 0 and not it["busy"]:
+		var held: bool = it["holder"] != 0 and not it["busy"]
+		if held and not it["was_held"]:
+			# gerade aufgehoben: sanft in die Hand statt springen
+			it["grab"] = 0.0
+			it["grab_from"] = it["node"].global_transform
+		it["was_held"] = held
+		if held:
 			var node: RigidBody3D = it["node"]
 			# Mitte des Dings in der Hand, nicht seine Unterseite
-			node.global_position = _hand_anchor(it["holder"]) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
-			node.global_rotation = Vector3(0, _yaw_of(it["holder"]), 0)
+			var goal := Transform3D(Basis(Vector3.UP, _yaw_of(it["holder"])),
+				_hand_anchor(it["holder"]) - Vector3(0, it.get("h", 0.1) * 0.5, 0))
+			if it["grab"] < 1.0:
+				it["grab"] = minf(it["grab"] + delta / 0.22, 1.0)
+				var from: Transform3D = it["grab_from"]
+				var k := ease(it["grab"], -2.0)
+				goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), k)),
+					from.origin.lerp(goal.origin, k) + Vector3(0, sin(k * PI) * 0.05, 0))
+			node.global_transform = goal
 			if it["holder"] == my_id:
 				held_label.text = Ing.ITEMS[it["id"]]["gr"]
-				held_label.position = node.global_position + Vector3(0, 0.2, 0)
+				held_label.position = node.global_position - Vector3(0, 0.035, 0)   # unter dem Ding, nicht über dem Schild der Schüssel
 				held_label.visible = true
 
 	_sync(delta)
@@ -880,7 +983,8 @@ func _yaw_of(who: int) -> float:
 func _physics_process(_delta: float) -> void:
 	var hit: Dictionary = player.look_hit()
 	var word := ""
-	if not hit.is_empty():
+	# Schüssel/Teller haben schon ein festes Schild darüber
+	if not hit.is_empty() and str(hit.collider.get_meta("kind", "")) != "bowl":
 		word = str(hit.collider.get_meta("label", ""))
 	hover_label.visible = word != ""
 	if word != "":
