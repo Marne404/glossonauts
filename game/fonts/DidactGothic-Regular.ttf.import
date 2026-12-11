@@ -2,13 +2,13 @@
 
 importer="font_data_dynamic"
 type="FontFile"
-uid="uid://yewyyeg0k6i8"
-path="res://.godot/imported/ComicRelief-Bold.ttf-d00f74af11c8c56be293c1c75f02a523.fontdata"
+uid="uid://be24bbw6mjy7a"
+path="res://.godot/imported/DidactGothic-Regular.ttf-24e20ced1a57e5143026eba1b7641338.fontdata"
 
 [deps]
 
-source_file="res://fonts/ComicRelief-Bold.ttf"
-dest_files=["res://.godot/imported/ComicRelief-Bold.ttf-d00f74af11c8c56be293c1c75f02a523.fontdata"]
+source_file="res://fonts/DidactGothic-Regular.ttf"
+dest_files=["res://.godot/imported/DidactGothic-Regular.ttf-24e20ced1a57e5143026eba1b7641338.fontdata"]
 
 [params]
 

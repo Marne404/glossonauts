@@ -4,10 +4,11 @@ extends Node3D
 ## 8 = blockiert nur den Spieler (offene Türen und Schubladen, damit man nicht hindurchläuft).
 
 const Items := preload("res://scripts/items.gd")
-const FONT := preload("res://fonts/ComicRelief-Bold.ttf")
+const UI := preload("res://scripts/ui_theme.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const F := "res://assets/furniture/"
+const KF := "res://assets/kfurn/"
 
 const FRIDGE_POS := Vector3(-2.7, 0.0, -3.35)
 const FRIDGE_SCALE := 0.9
@@ -119,9 +120,9 @@ func _build_room() -> void:
 	e.adjustment_contrast = 1.04
 	env.environment = e
 	add_child(env)
-	# warmes Deckenlicht mit weichen Schatten
+	# warmes Licht aus der Hängelampe über dem Tisch, mit weichen Schatten
 	var lamp := OmniLight3D.new()
-	lamp.position = Vector3(0, 2.8, -0.5)
+	lamp.position = TABLE_POS + Vector3(0, 2.25, 0)
 	lamp.omni_range = 9.0
 	lamp.light_energy = 0.6
 	lamp.light_color = Color(1.0, 0.86, 0.68)
@@ -162,9 +163,51 @@ func _build_room() -> void:
 			Items.box(self, Vector3(0.5, 4.0, 0.5), Vector3(x, 2.0, z), Color(0.1, 0.5, 0.4))
 	_model(F + "rug_oval_A.gltf", TABLE_POS + Vector3(0, 0.005, 0), 0.0, Vector3(1.0, 0.3, 1.0))
 	_model(F + "cactus_medium_A.gltf", Vector3(-3.5, 0, 3.5), 0.6, Vector3.ONE * 0.9)
+	_build_ceiling()
 	_model(F + "pictureframe_large_A.gltf", Vector3(-3.98, 1.8, 0.2), PI / 2.0, Vector3.ONE * 0.8)
 	_model(F + "pictureframe_medium.gltf", Vector3(3.98, 1.8, 0.95), -PI / 2.0)
 	_model(F + "shelf_B_large_decorated.gltf", Vector3(-1.45, 1.75, -3.95), 0.0, Vector3.ONE * 0.55)
+
+
+## Decke (die Wände sind 4 m hoch, die Küche wirkt mit 3 m gemütlicher), Abschlussleiste
+## und eine Hängelampe über dem Tisch. Die Decke wirft keinen Schatten, damit die Sonne weiter hereinscheint.
+const CEILING_Y := 3.0
+func _build_ceiling() -> void:
+	var ceiling := Items.box(self, Vector3(8.0, 0.08, 8.0), Vector3(0, CEILING_Y + 0.04, 0), Color(0.97, 0.94, 0.88))
+	ceiling.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# bekommt nur Umgebungslicht: etwas Eigenleuchten, sonst wirkt sie bräunlich
+	var cm := ceiling.material_override as StandardMaterial3D
+	cm.emission_enabled = true
+	cm.emission = Color(1.0, 0.96, 0.9)
+	cm.emission_energy_multiplier = 0.25
+	for side in [-1.0, 1.0]:
+		for strip in [Items.box(self, Vector3(8.0, 0.1, 0.07), Vector3(0, CEILING_Y - 0.05, side * 3.965), WHITE),
+				Items.box(self, Vector3(0.07, 0.1, 8.0), Vector3(side * 3.965, CEILING_Y - 0.05, 0), WHITE)]:
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Hängelampe: Kabel, Schirm (Kenney Furniture Kit), Schirm leuchtet warm
+	var cord := Items.disc(self, 0.008, CEILING_Y - 2.55, TABLE_POS + Vector3(0, (CEILING_Y + 2.55) / 2.0, 0), Color(0.15, 0.15, 0.17))
+	cord.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var holder := Node3D.new()
+	holder.position = TABLE_POS + Vector3(0, 2.3, 0)
+	add_child(holder)
+	var shade := Items.fit(holder, KF + "lampSquareCeiling.glb", 0.5)
+	for m in shade.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			var mat := (src.duplicate() if src else StandardMaterial3D.new()) as BaseMaterial3D
+			mat.albedo_color = Color(1.0, 0.93, 0.78)
+			mat.emission_enabled = true
+			mat.emission = Color(1.0, 0.82, 0.55)
+			mat.emission_energy_multiplier = 0.7
+			mi.set_surface_override_material(i, mat)
+	# Pflanzen in den leeren Ecken
+	_model(KF + "pottedPlant.glb", Vector3(3.55, 0, 3.55), 0.4, Vector3.ONE * 1.6)
+	var sill := Node3D.new()
+	sill.position = Vector3(3.55, 0, 2.95)
+	add_child(sill)
+	Items.fit(sill, KF + "plantSmall2.glb", 0.55)
 
 
 func _build_fridge() -> void:
@@ -552,7 +595,7 @@ static func label(parent: Node, text: String, pos: Vector3, px: float) -> Label3
 	l.text = text
 	l.position = pos
 	l.pixel_size = px
-	l.font = FONT
+	l.font = UI.title_font()
 	l.font_size = 56
 	l.outline_size = 16
 	l.outline_modulate = Color(0.12, 0.17, 0.32)

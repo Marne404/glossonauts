@@ -16,7 +16,7 @@ signal mode_changed(touch: bool)   # Touch-Knöpfe ein-/ausgeblendet
 const INK := Color(0.12, 0.17, 0.32)
 const BLUE := Color(0.05, 0.34, 0.69)
 const CREAM := Color(1.0, 0.97, 0.9)
-const FONT_GREEK := preload("res://fonts/ComicRelief-Bold.ttf")
+const UI := preload("res://scripts/ui_theme.gd")
 const STICK_RADIUS := 90.0
 const LOOK_SENS := 0.005
 const TAP_MAX_TIME := 0.25
@@ -84,7 +84,7 @@ func _ready() -> void:
 	# Buttons unten rechts
 	var put := _round_button("Αφήνω", 150.0, func(): put_down.emit())
 	_place(put, Vector2(1, 1), Vector2(-190, -190))
-	var act := _round_button("Αγγίζω", 150.0, func(): interact.emit())
+	var act := _round_button("Αγγίζω", 150.0, func(): interact.emit(), true)
 	_place(act, Vector2(1, 1), Vector2(-360, -170))
 	var hi := _round_button("👋", 90.0, func(): wave.emit())
 	_place(hi, Vector2(1, 1), Vector2(-120, -330))
@@ -257,22 +257,23 @@ func _circle(diameter: float, fill: Color, border: Color) -> Panel:
 	return p
 
 
-func _round_button(text: String, diameter: float, action: Callable) -> Button:
+func _round_button(text: String, diameter: float, action: Callable, primary := false) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.custom_minimum_size = Vector2(diameter, diameter)
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_override("font", FONT_GREEK)
+	b.add_theme_font_override("font", UI.title_font())
 	b.add_theme_font_size_override("font_size", 20 if diameter > 100.0 else 36)
-	b.add_theme_color_override("font_color", INK)
-	b.add_theme_color_override("font_pressed_color", INK)
-	b.add_theme_color_override("font_hover_color", INK)
+	var text_color := UI.WHITE if primary else UI.BLUE
+	for c in ["font_color", "font_pressed_color", "font_hover_color", "font_focus_color"]:
+		b.add_theme_color_override(c, text_color)
+	var fill := Color(UI.BLUE, 0.82) if primary else Color(UI.WHITE, 0.78)
 	for state in ["normal", "hover", "pressed", "focus"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(CREAM, 0.55) if state != "pressed" else Color(BLUE, 0.6)
-		sb.set_corner_radius_all(int(diameter / 2.0))
-		sb.set_border_width_all(4)
-		sb.border_color = Color(BLUE, 0.85)
+		var sb := UI.box(fill.darkened(0.15) if state == "pressed" else fill, int(diameter / 2.0))
+		sb.border_width_bottom = 2 if state == "pressed" else 6
+		sb.border_color = Color(UI.BLUE_DARK if primary else Color("b9c3d6"), 0.9)
+		sb.shadow_color = Color(0.05, 0.1, 0.25, 0.2)
+		sb.shadow_size = 8
 		b.add_theme_stylebox_override(state, sb)
 	b.pressed.connect(action)
 	_root.add_child(b)

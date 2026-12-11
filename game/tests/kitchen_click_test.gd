@@ -52,6 +52,10 @@ func _init() -> void:
 	for body in kitchen.find_children("*", "StaticBody3D", true, false):
 		if body.get_meta("kind", "") == "source":
 			var c: Vector3 = body.global_position
+			if c.x > 3.0:
+				# Kisten: von oben auf den sichtbaren Haufen zielen (wie ein Spieler), nicht in seine Mitte
+				var box: BoxShape3D = (body.get_child(0) as CollisionShape3D).shape
+				c.y += box.size.y * 0.4
 			# Die offene Kühlschranktür ist fest: nur für Kühlschrank-Zutaten offen lassen
 			for i in kitchen.world.doors.size():
 				if kitchen.world.doors[i]["name"] == "το ψυγείο":

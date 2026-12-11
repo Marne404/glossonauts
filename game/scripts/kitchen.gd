@@ -125,19 +125,82 @@ func _build_sources() -> void:
 	var tools := ["maxairi", "pirouni", "koutali"]
 	for i in tools.size():
 		_add_source(tools[i], Vector3(0, -0.085, 0.06), 1.35, world.drawers[i], 3)
-	# Kisten: Obst und Gemüse
-	var crates := [[World.FRUIT_CRATE, ["milo", "karpouzi", "fraoula", "banana", "kerasi", "portokali"]],
-		[World.VEG_CRATE, ["angouri", "ntomata", "kremmydi", "patata", "skordo", "piperia"]]]
-	# Jede Sorte hat ihr eigenes Fach (2 × 3) und wird so klein skaliert, dass sie nicht in die Wände ragt
-	for c in crates:
-		var ids: Array = c[1]
-		for i in ids.size():
-			var copies := 1 if ids[i] == "karpouzi" else 4
-			var cell: Vector3 = c[0] + Vector3(-0.17 + (i % 2) * 0.34, 0.0, -0.23 + (i / 2) * 0.23)
-			_add_source(ids[i], cell, 1.3, self, copies, 0.0, Vector2(0.27, 0.19))
+	# Kisten: Obst und Gemüse als natürliche Haufen. Bereich in der Kiste (x: vorn −/hinten +, z), Größe in m, Anzahl.
+	# Größen untereinander stimmig (Wassermelone groß, Kirschen klein). Vorn nebeneinander das Kleine, hinten das Große.
+	var piles := [
+		[World.FRUIT_CRATE, [
+			["karpouzi", Rect2(0.0, -0.33, 0.33, 0.33), 0.27, 1],
+			["banana", Rect2(0.0, 0.0, 0.33, 0.33), 0.19, 4],
+			["milo", Rect2(-0.33, -0.33, 0.32, 0.165), 0.085, 6],
+			["portokali", Rect2(-0.33, -0.165, 0.32, 0.165), 0.085, 6],
+			["fraoula", Rect2(-0.33, 0.0, 0.32, 0.165), 0.045, 14],
+			["kerasi", Rect2(-0.33, 0.165, 0.32, 0.165), 0.06, 9]]],
+		[World.VEG_CRATE, [
+			["angouri", Rect2(0.0, -0.33, 0.33, 0.33), 0.21, 6],
+			["patata", Rect2(0.0, 0.0, 0.33, 0.33), 0.085, 9],
+			["ntomata", Rect2(-0.33, -0.33, 0.32, 0.165), 0.08, 7],
+			["piperia", Rect2(-0.33, -0.165, 0.32, 0.165), 0.095, 5],
+			["kremmydi", Rect2(-0.33, 0.0, 0.32, 0.165), 0.08, 6],
+			["skordo", Rect2(-0.33, 0.165, 0.32, 0.165), 0.06, 7]]]]
+	for c in piles:
+		for p in c[1]:
+			_add_pile(p[0], c[0], p[1], p[2], p[3])
 
 
 ## Eine Quelle: `copies` gleiche Dinge nebeneinander, ein gemeinsamer Klickbereich.
+## Ein Haufen in der Kiste: zufällig (aber bei allen gleich) verteilt, gedreht und leicht gekippt,
+## ohne Überschneidungen; was unten keinen Platz mehr hat, liegt obendrauf.
+func _add_pile(id: String, crate: Vector3, area: Rect2, size: float, count: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(id)
+	var holder := Node3D.new()
+	holder.position = crate
+	add_child(holder)
+	var k := size / float(Ing.ITEMS[id]["size"])
+	var placed: Array[Rect2] = []   # belegte Grundflächen
+	# lange Sachen (Gurken, Bananen) liegen längs in z, runde brauchen einen Kreis
+	var long := id in ["angouri", "banana"]
+	var half := Vector2(size * 0.2, size * 0.5) if long else Vector2(size * 0.46, size * 0.46)
+	for n in count:
+		var visual := Items.visual(id, false)
+		visual.scale = Vector3.ONE * k
+		var pos := Vector3.INF
+		for attempt in 60:
+			var x := rng.randf_range(area.position.x + half.x, area.end.x - half.x)
+			var z := rng.randf_range(area.position.y + half.y, area.end.y - half.y)
+			if count == 1:
+				x = area.get_center().x
+				z = area.get_center().y
+			var foot := Rect2(x - half.x, z - half.y, half.x * 2.0, half.y * 2.0)
+			var ok := true
+			for q in placed:
+				if q.grow(-0.004).intersects(foot):
+					ok = false
+					break
+			if ok:
+				pos = Vector3(x, 0.0, z)
+				placed.append(foot)
+				break
+		if pos == Vector3.INF:
+			# kein Platz mehr unten: obendrauf, zwischen zwei unteren
+			var a1: Rect2 = placed[rng.randi() % placed.size()]
+			var a2: Rect2 = placed[rng.randi() % placed.size()]
+			var c := (a1.get_center() + a2.get_center()) / 2.0
+			pos = Vector3(c.x, size * (0.16 if long else 0.4), c.y)
+		visual.position = pos
+		var yaw := (rng.randf_range(-0.12, 0.12) + PI / 2.0 if id == "angouri" else rng.randf_range(-0.2, 0.2)) if long \
+			else rng.randf_range(0.0, TAU)
+		var tilt := 0.0 if count == 1 else rng.randf_range(-0.25, 0.25)
+		visual.rotation = Vector3(tilt, yaw, 0.0 if long else rng.randf_range(-0.2, 0.2))
+		holder.add_child(visual)
+	var b := Items.bounds(holder, Transform3D())
+	var body := World.solid(self, Vector3(area.size.x, maxf(b.size.y, 0.1), area.size.y),
+		crate + Vector3(area.get_center().x, maxf(b.size.y, 0.1) / 2.0, area.get_center().y), "source", 2)
+	sources[id] = body
+	body.set_meta("id", id)
+	body.set_meta("label", Ing.ITEMS[id]["gr"])
+
+
 ## fit: Grundfläche (x, z), in die alles passen muss (Fächer der Kisten); dann wird kleiner skaliert und mittig gesetzt.
 func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, copies := 1, yaw := 0.0, fit := Vector2.ZERO) -> void:
 	var holder := Node3D.new()
@@ -872,6 +935,7 @@ func _refresh_bowl() -> void:
 
 
 func _confetti() -> void:
+	hud.celebrate(recipe()["done"], "Καλή όρεξη!", str(recipe().get("key", "")))
 	for color in [Color(0.9, 0.2, 0.2), Color(0.1, 0.45, 0.85), Color(1.0, 0.8, 0.1), Color(0.2, 0.7, 0.3)]:
 		var p := CPUParticles3D.new()
 		var quad := BoxMesh.new()
@@ -947,6 +1011,7 @@ func _process(delta: float) -> void:
 
 	held_label.visible = false
 	player.holding = held_by(my_id) != 0
+	var my_held := ""
 	for uid in items:
 		var it: Dictionary = items[uid]
 		var held: bool = it["holder"] != 0 and not it["busy"]
@@ -968,10 +1033,9 @@ func _process(delta: float) -> void:
 					from.origin.lerp(goal.origin, k) + Vector3(0, sin(k * PI) * 0.05, 0))
 			node.global_transform = goal
 			if it["holder"] == my_id:
-				held_label.text = Ing.ITEMS[it["id"]]["gr"]
-				held_label.position = node.global_position - Vector3(0, 0.035, 0)   # unter dem Ding, nicht über dem Schild der Schüssel
-				held_label.visible = true
+				my_held = it["id"]
 
+	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	_sync(delta)
 
 
@@ -987,6 +1051,7 @@ func _physics_process(_delta: float) -> void:
 	if not hit.is_empty() and str(hit.collider.get_meta("kind", "")) != "bowl":
 		word = str(hit.collider.get_meta("label", ""))
 	hover_label.visible = word != ""
+	hud.set_aim(not hit.is_empty() and str(hit.collider.get_meta("kind", "")) in ["door", "source", "loose", "cutboard", "bowl"])
 	if word != "":
 		hover_label.text = word
 		hover_label.position = hit.position + Vector3(0, 0.14, 0)
