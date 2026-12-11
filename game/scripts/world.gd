@@ -5,12 +5,13 @@ extends Node3D
 
 const Items := preload("res://scripts/items.gd")
 const UI := preload("res://scripts/ui_theme.gd")
+const Ing := preload("res://scripts/ingredients.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const F := "res://assets/furniture/"
 const KF := "res://assets/kfurn/"
 
-const FRIDGE_POS := Vector3(-2.7, 0.0, -3.35)
+const FRIDGE_POS := Vector3(-2.58, 0.0, -3.35)
 const FRIDGE_SCALE := 0.9
 const COUNTER_Y := 0.9
 const BOARD_POS := Vector3(0.1, 0.94, -3.3)
@@ -93,93 +94,126 @@ func _add_door(type: String, label: String, acc: String, entries: Array, show: A
 
 
 func _build_room() -> void:
-	var env := WorldEnvironment.new()
-	var e := Environment.new()
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.42, 0.66, 0.92)
-	sky_mat.sky_horizon_color = Color(0.86, 0.9, 0.95)
-	sky_mat.ground_horizon_color = Color(0.86, 0.9, 0.95)
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-	e.background_mode = Environment.BG_SKY
-	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	e.ambient_light_sky_contribution = 0.6
-	e.ambient_light_color = Color(1.0, 0.93, 0.84)
-	e.ambient_light_energy = 0.7
-	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.tonemap_exposure = 1.05
-	e.glow_enabled = true
-	e.glow_intensity = 0.4
-	e.glow_bloom = 0.05
-	e.ssao_enabled = true
-	e.ssao_radius = 0.6
-	e.ssao_intensity = 1.4
-	e.adjustment_enabled = true
-	e.adjustment_saturation = 1.08
-	e.adjustment_contrast = 1.04
-	env.environment = e
-	add_child(env)
-	# warmes Licht aus der Hängelampe über dem Tisch, mit weichen Schatten
-	var lamp := OmniLight3D.new()
-	lamp.position = TABLE_POS + Vector3(0, 2.25, 0)
-	lamp.omni_range = 9.0
-	lamp.light_energy = 0.6
-	lamp.light_color = Color(1.0, 0.86, 0.68)
-	lamp.shadow_enabled = true
-	lamp.shadow_blur = 2.0
-	add_child(lamp)
-	# Sonne durchs Fenster: warm, weiche Schatten
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-42, 35, 0)
-	sun.light_energy = 0.9
-	sun.light_color = Color(1.0, 0.92, 0.8)
-	sun.shadow_enabled = true
-	sun.shadow_blur = 1.5
-	sun.light_angular_distance = 1.5
-	sun.directional_shadow_max_distance = 25.0
-	add_child(sun)
-	# Der Browser-Renderer (Compatibility) leuchtet heller und kennt kein SSAO
-	# (GLOSSO_WEB_LOOK=1 zeigt diese Einstellung auch am Rechner, für Screenshots)
-	if OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK"):
-		e.ambient_light_energy = 0.45
-		lamp.light_energy = 0.3
-		lamp.shadow_enabled = false
-		sun.light_energy = 0.5
-
+	_build_light()
+	# Boden und Wände aus dem KayKit-Paket, umgefärbt: weißer Putz, ägäisblauer Sockel, Terrakotta-Fliesen
+	var room_tex: Texture2D = load(R + "room_texture.png")
 	solid(self, Vector3(8, 0.2, 8), Vector3(0, -0.1, 0))
 	for side in [-1.0, 1.0]:
 		solid(self, Vector3(8, 4, 0.2), Vector3(0, 2, side * 4.1))
 		solid(self, Vector3(0.2, 4, 8), Vector3(side * 4.1, 2, 0))
 	for x in [-2.0, 2.0]:
 		for z in [-2.0, 2.0]:
-			_model(R + "floor_kitchen.gltf", Vector3(x, -0.5, z))
-		_model(R + "wall.gltf", Vector3(x, 0, -4.25))
-		_model(R + "wall.gltf", Vector3(x, 0, 4.25), PI)
-		_model(R + ("wall_window_open.gltf" if x < 0 else "wall.gltf"), Vector3(-4.25, 0, x), PI / 2.0)
-		_model(R + ("wall_window_open.gltf" if x > 0 else "wall.gltf"), Vector3(4.25, 0, x), -PI / 2.0)
+			_retex(_model(R + "floor_kitchen.gltf", Vector3(x, -0.5, z)), room_tex)
+		_retex(_model(R + "wall.gltf", Vector3(x, 0, -4.25)), room_tex)
+		_retex(_model(R + ("wall.gltf" if x < 0 else "wall_doorway.gltf"), Vector3(x, 0, 4.25), PI), room_tex)
+		_retex(_model(R + ("wall_window_open.gltf" if x < 0 else "wall.gltf"), Vector3(-4.25, 0, x), PI / 2.0), room_tex)
+		_retex(_model(R + ("wall_window_open.gltf" if x > 0 else "wall.gltf"), Vector3(4.25, 0, x), -PI / 2.0), room_tex)
 	for x in [-4.25, 4.25]:
 		for z in [-4.25, 4.25]:
-			Items.box(self, Vector3(0.5, 4.0, 0.5), Vector3(x, 2.0, z), Color(0.1, 0.5, 0.4))
-	_model(F + "rug_oval_A.gltf", TABLE_POS + Vector3(0, 0.005, 0), 0.0, Vector3(1.0, 0.3, 1.0))
-	_model(F + "cactus_medium_A.gltf", Vector3(-3.5, 0, 3.5), 0.6, Vector3.ONE * 0.9)
+			Items.box(self, Vector3(0.5, 4.0, 0.5), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91))
+	# Haustür (geschlossen) in der vorderen Wand
+	_deco(R + "door_A.gltf", Vector3(1.95, 0, 4.06), PI, 2.66).scale.x = 1.1
 	_build_ceiling()
-	_model(F + "pictureframe_large_A.gltf", Vector3(-3.98, 1.8, 0.2), PI / 2.0, Vector3.ONE * 0.8)
-	_model(F + "pictureframe_medium.gltf", Vector3(3.98, 1.8, 0.95), -PI / 2.0)
-	_model(F + "shelf_B_large_decorated.gltf", Vector3(-1.45, 1.75, -3.95), 0.0, Vector3.ONE * 0.55)
+	_build_garden()
+	_build_decor()
 
 
-## Decke (die Wände sind 4 m hoch, die Küche wirkt mit 3 m gemütlicher), Abschlussleiste
-## und eine Hängelampe über dem Tisch. Die Decke wirft keinen Schatten, damit die Sonne weiter hereinscheint.
+## Helles, warmes Sonnenlicht wie in „Fern“: Sonne durchs Fenster, viel warmes Umgebungslicht,
+## kräftige Farben. Im Browser (Compatibility-Renderer) eigene Werte, weil er anders rechnet
+## (GLOSSO_WEB_LOOK=1 zeigt diese Einstellung auch am Rechner, für Screenshots).
+func _build_light() -> void:
+	var web := OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK")
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.22, 0.52, 0.95)
+	sky_mat.sky_horizon_color = Color(0.72, 0.86, 1.0)
+	sky_mat.sky_curve = 0.12
+	sky_mat.ground_horizon_color = Color(0.72, 0.86, 1.0)
+	sky_mat.ground_bottom_color = Color(0.36, 0.55, 0.28)
+	sky_mat.sun_angle_max = 20.0
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	e.background_mode = Environment.BG_SKY
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(1.0, 0.94, 0.85)
+	e.ambient_light_energy = 0.85
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	e.tonemap_exposure = 1.0
+	e.glow_enabled = true
+	e.glow_intensity = 0.3
+	e.glow_strength = 0.8
+	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	e.glow_hdr_threshold = 0.9
+	e.ssao_enabled = true
+	e.ssao_radius = 0.5
+	e.ssao_intensity = 1.0
+	e.ssao_light_affect = 0.1
+	e.adjustment_enabled = true
+	e.adjustment_saturation = 1.12
+	e.adjustment_contrast = 1.02
+	env.environment = e
+	add_child(env)
+	# warmes Licht aus der Hängelampe über dem Tisch
+	var lamp := OmniLight3D.new()
+	lamp.position = TABLE_POS + Vector3(0, 2.25, 0)
+	lamp.omni_range = 7.0
+	lamp.light_energy = 0.55
+	lamp.light_color = Color(1.0, 0.86, 0.66)
+	lamp.shadow_enabled = not web
+	lamp.shadow_blur = 2.0
+	add_child(lamp)
+	# zwei weiche Aufheller ohne Schatten, damit keine Ecke düster wirkt
+	for pos in [Vector3(-2.2, 2.4, -2.2), Vector3(2.2, 2.4, -2.0)]:
+		var fill := OmniLight3D.new()
+		fill.position = pos
+		fill.omni_range = 5.5
+		fill.light_energy = 0.35
+		fill.light_color = Color(1.0, 0.95, 0.86)
+		add_child(fill)
+	# Sonne: kommt durchs rechte Fenster, warm, weiche Schatten
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-34, 62, 0)
+	sun.light_energy = 1.6
+	sun.light_color = Color(1.0, 0.93, 0.8)
+	sun.shadow_enabled = true
+	sun.shadow_blur = 1.5
+	sun.light_angular_distance = 1.5
+	sun.directional_shadow_max_distance = 30.0
+	add_child(sun)
+	if web:
+		e.ambient_light_energy = 0.62
+		lamp.light_energy = 0.35
+		sun.light_energy = 1.25
+		e.adjustment_saturation = 1.15
+
+
+## Färbt ein KayKit-Modell mit einer anderen Farbtafel ein (gleiche Anordnung wie das Original).
+func _retex(node: Node, tex: Texture2D) -> void:
+	for m in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			var dup := (src.duplicate() if src else StandardMaterial3D.new()) as BaseMaterial3D
+			dup.albedo_texture = tex
+			mi.set_surface_override_material(i, dup)
+
+
+## Decke (die Wände sind 4 m hoch, die Küche wirkt mit 3 m gemütlicher) mit Holzbalken,
+## Abschlussleiste, Hängelampe und Wimpelketten. Die Sonne fällt nur durch die Fenster herein (helle Flecken am Boden).
 const CEILING_Y := 3.0
+const WOOD := Color(0.78, 0.55, 0.34)
 func _build_ceiling() -> void:
-	var ceiling := Items.box(self, Vector3(8.0, 0.08, 8.0), Vector3(0, CEILING_Y + 0.04, 0), Color(0.97, 0.94, 0.88))
-	ceiling.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# bekommt nur Umgebungslicht: etwas Eigenleuchten, sonst wirkt sie bräunlich
+	var ceiling := Items.box(self, Vector3(8.6, 0.08, 8.6), Vector3(0, CEILING_Y + 0.04, 0), Color(1.0, 0.98, 0.94))
+	# bekommt nur Umgebungslicht: etwas Eigenleuchten, sonst wirkt sie grau
 	var cm := ceiling.material_override as StandardMaterial3D
 	cm.emission_enabled = true
-	cm.emission = Color(1.0, 0.96, 0.9)
-	cm.emission_energy_multiplier = 0.25
+	cm.emission = Color(1.0, 0.97, 0.92)
+	cm.emission_energy_multiplier = 0.45
+	for z in [-3.0, -1.5, 0.0, 1.5, 3.0]:
+		var beam := Items.box(self, Vector3(8.0, 0.16, 0.16), Vector3(0, CEILING_Y - 0.08, z), WOOD)
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for side in [-1.0, 1.0]:
 		for strip in [Items.box(self, Vector3(8.0, 0.1, 0.07), Vector3(0, CEILING_Y - 0.05, side * 3.965), WHITE),
 				Items.box(self, Vector3(0.07, 0.1, 8.0), Vector3(side * 3.965, CEILING_Y - 0.05, 0), WHITE)]:
@@ -200,14 +234,215 @@ func _build_ceiling() -> void:
 			mat.albedo_color = Color(1.0, 0.93, 0.78)
 			mat.emission_enabled = true
 			mat.emission = Color(1.0, 0.82, 0.55)
-			mat.emission_energy_multiplier = 0.7
+			mat.emission_energy_multiplier = 0.9
 			mi.set_surface_override_material(i, mat)
-	# Pflanzen in den leeren Ecken
-	_model(KF + "pottedPlant.glb", Vector3(3.55, 0, 3.55), 0.4, Vector3.ONE * 1.6)
-	var sill := Node3D.new()
-	sill.position = Vector3(3.55, 0, 2.95)
-	add_child(sill)
-	Items.fit(sill, KF + "plantSmall2.glb", 0.55)
+	# Wimpelketten quer durch den Raum, in Griechenland-Blau und warmen Farben
+	_bunting(Vector3(-3.9, 2.88, -3.9), Vector3(3.9, 2.88, 3.9), 0.32, 22)
+	_bunting(Vector3(-3.9, 2.88, 3.9), Vector3(3.9, 2.88, -3.9), 0.32, 22)
+
+
+## Wimpelkette zwischen a und b, hängt in der Mitte um sag durch.
+func _bunting(a: Vector3, b: Vector3, sag: float, count: int) -> void:
+	var colors := [Color("2f6db5"), Color(0.98, 0.97, 0.94), UI.SUN, UI.CORAL, Color("2f6db5"), Color(0.98, 0.97, 0.94), UI.LEAF, UI.ORANGE]
+	var cord_mat := Items.mat(Color(0.95, 0.93, 0.88))
+	var pts: Array[Vector3] = []
+	var steps := 24
+	for i in steps + 1:
+		var t := float(i) / steps
+		pts.append(a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0))
+	for i in steps:
+		var seg := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = 0.006
+		c.bottom_radius = 0.006
+		c.height = pts[i].distance_to(pts[i + 1])
+		c.radial_segments = 5
+		c.rings = 1
+		seg.mesh = c
+		seg.material_override = cord_mat
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(seg)
+		seg.global_transform = Transform3D(Basis(), (pts[i] + pts[i + 1]) / 2.0)
+		var dir := (pts[i + 1] - pts[i]).normalized()
+		seg.global_basis = Basis(Quaternion(Vector3.UP, dir))
+	# Wimpel: Dreiecke, quer zur Schnur
+	var along := (b - a).normalized()
+	for i in count:
+		var t := (i + 0.5) / count
+		var p := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
+		var w := 0.11
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		st.set_normal(along.cross(Vector3.UP).normalized())
+		st.add_vertex(p - along * w)
+		st.add_vertex(p + along * w)
+		st.add_vertex(p + Vector3(0, -0.22, 0))
+		var flag := MeshInstance3D.new()
+		flag.mesh = st.commit()
+		var fm := Items.mat(colors[i % colors.size()])
+		fm.cull_mode = BaseMaterial3D.CULL_DISABLED
+		fm.roughness = 0.9
+		flag.material_override = fm
+		flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(flag)
+
+
+## Draußen: ein sonniger Garten, den man durch die Fenster sieht (Quaternius Stylized Nature MegaKit, CC0).
+const N := "res://assets/nature/"
+func _build_garden() -> void:
+	var grass := Items.box(self, Vector3(90, 0.1, 90), Vector3(0, -0.12, 0), Color(0.46, 0.7, 0.3))
+	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# unter dem Küchenboden: damit an den Wandfugen kein Gras durchschaut
+	Items.box(self, Vector3(8.6, 0.05, 8.6), Vector3(0, -0.035, 0), Color(0.8, 0.45, 0.28)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	# Bäume im Kreis um das Haus
+	for i in 22:
+		var ang := TAU * i / 22.0 + rng.randf_range(-0.12, 0.12)
+		var dist := rng.randf_range(10.0, 17.0)
+		var tree: String = ["CommonTree_1", "CommonTree_3", "CommonTree_4"][i % 3]
+		_deco(N + tree + ".gltf", Vector3(cos(ang) * dist, -0.07, sin(ang) * dist), rng.randf() * TAU, rng.randf_range(5.5, 8.5))
+	# vor den Fenstern: Blumen, Büsche (der rote sieht aus wie Bougainvillea), Gras
+	for w in [[Vector3(-1, 0, 0), -2.0], [Vector3(1, 0, 0), 2.0]]:
+		var out: Vector3 = w[0]
+		var wz: float = w[1]
+		var plants := [["Bush_Common", 1.6], ["Bush_Common_Flowers", 1.5], ["Flower_4_Group", 1.1], ["Flower_3_Group", 0.9],
+				["Grass_Common_Tall", 0.8], ["Plant_1_Big", 1.1], ["Flower_4_Group", 0.9], ["Bush_Common", 1.3],
+				["Grass_Wispy_Tall", 0.8], ["Flower_3_Group", 1.0], ["Fern_1", 1.2], ["Bush_Common_Flowers", 1.8]]
+		for j in plants.size():
+			var d := rng.randf_range(4.9, 7.5)
+			var z := wz + rng.randf_range(-3.5, 3.5)
+			_deco(N + plants[j][0] + ".gltf", out * d + Vector3(0, -0.07, z), rng.randf() * TAU, plants[j][1] * rng.randf_range(0.85, 1.15))
+	# auch hinter den anderen Wänden etwas Grün (sieht man durch die offene Fensterseite schräg)
+	for i in 16:
+		var ang := TAU * i / 16.0
+		var d := rng.randf_range(5.5, 8.0)
+		_deco(N + ["Grass_Common_Tall", "Flower_3_Group", "Bush_Common_Flowers", "Clover_1"][i % 4] + ".gltf",
+				Vector3(cos(ang) * d, -0.07, sin(ang) * d), rng.randf() * TAU, rng.randf_range(0.7, 1.4))
+
+
+## Modell an pos, um yaw gedreht, auf size (längste Seite) gebracht, mit der Unterseite auf pos.
+func _deco(path: String, pos: Vector3, yaw: float, size: float) -> Node3D:
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	add_child(holder)
+	Items.fit(holder, path, size)
+	return holder
+
+
+## Viel Liebe zum Detail: Regale mit Gläsern und Büchern, Dunstabzug, Abtropfgestell, Bilder der Gerichte,
+## Kommode mit Radio, Pflanzen, Teppich, Fußmatte. Alles nur zum Anschauen (keine Kollision außer bei Möbeln).
+func _build_decor() -> void:
+	# Fliesenspiegel hinter der Arbeitsplatte: weiße Fliesen mit blauem Muster
+	var tiles := Items.box(self, Vector3(5.6, 0.62, 0.02), Vector3(1.0, COUNTER_Y + 0.31, -3.985), Color.WHITE)
+	var tm := tiles.material_override as StandardMaterial3D
+	tm.albedo_texture = _tile_texture()
+	tm.uv1_scale = Vector3(18, 2, 1)
+	tm.roughness = 0.35
+	# Dunstabzug über dem Herd, Gewürzregal mit Küchenrolle über der Spüle
+	_deco(R + "extractorhood.gltf", Vector3(3.32, 1.62, -3.75), 0.0, 1.0)
+	_deco(R + "shelf_papertowel_decorated.gltf", Vector3(1.1, 1.38, -3.86), 0.0, 0.95)
+	# Regal links über der Arbeitsplatte: Gläser und Kochbücher
+	_deco(F + "shelf_A_big.gltf", Vector3(-1.05, 1.62, -3.88), 0.0, 1.0)
+	_deco(R + "jar_A_large.gltf", Vector3(-1.38, 1.71, -3.86), 0.2, 0.2)
+	_deco(R + "jar_D_large.gltf", Vector3(-1.16, 1.71, -3.86), -0.3, 0.2)
+	_deco(R + "jar_B_large.gltf", Vector3(-0.95, 1.71, -3.86), 0.5, 0.18)
+	_deco(F + "book_set.gltf", Vector3(-0.66, 1.71, -3.86), 0.0, 0.36)
+	# Abtropfgestell mit Tellern neben der Spüle, Toaster und Küchenrolle auf der Arbeitsplatte
+	_deco(R + "dishrack_plates.gltf", Vector3(1.75, COUNTER_Y, -3.7), 0.0, 0.42)
+	_deco(KF + "toaster.glb", Vector3(-1.38, COUNTER_Y, -3.72), 0.25, 0.3)
+	_deco(R + "papertowel.gltf", Vector3(2.45, COUNTER_Y, -3.78), 0.0, 0.32)
+	# Topf auf dem Herd mit Deckel daneben, Handtuch am Ofen
+	_deco(R + "towelrail.gltf", Vector3(3.32, 0.66, -3.06), 0.0, 0.62)
+
+	# Bilder der sechs Gerichte an den Wänden, mit Namen (zum Lernen)
+	var walls := [
+		[Vector3(-3.97, 2.2, 0.55), PI / 2.0, "salad"], [Vector3(-3.97, 2.2, 1.45), PI / 2.0, "toast"],
+		[Vector3(-3.97, 2.2, 2.35), PI / 2.0, "pizza"],
+		[Vector3(-1.05, 2.2, 3.97), PI, "fruit"], [Vector3(-1.95, 2.2, 3.97), PI, "fries"],
+		[Vector3(-2.85, 2.2, 3.97), PI, "tzatziki"]]
+	for w in walls:
+		_framed_dish(w[0], w[1], w[2])
+
+	# Kommode an der linken Wand mit Radio und Lampe, Pflanze in der Ecke
+	var dresser := _deco(F + "cabinet_small_decorated.gltf", Vector3(-3.62, 0, 3.0), PI / 2.0, 0.95)
+	solid(self, Vector3(0.65, 1.0, 0.65), Vector3(-3.62, 0.5, 3.0))
+	_deco(KF + "radio.glb", Vector3(-3.7, 0.0, 3.0) + Vector3(0, dresser_top(dresser), 0.18), PI / 2.0, 0.34)
+	_deco(KF + "pottedPlant.glb", Vector3(-3.5, 0, 3.6), 0.6, 1.0)
+	# Bank mit Kissen an der vorderen Wand, Bücherregal
+	_deco(KF + "bookcaseOpen.glb", Vector3(-0.5, 0, 3.78), PI, 1.25)
+	solid(self, Vector3(0.6, 1.3, 0.35), Vector3(-0.5, 0.65, 3.78))
+	for i in 3:
+		_deco(KF + "books.glb", Vector3(-0.5 + (i - 1) * 0.12, 0.33 + i * 0.29, 3.76), PI + (i - 1) * 0.1, 0.2)
+	# Fußmatte an der Haustür
+	_deco(KF + "rugDoormat.glb", Vector3(2.0, 0.005, 3.5), 0.0, 1.1)
+	# Blumenkästen auf den Fensterbänken
+	for w in [[Vector3(-3.92, 1.05, -2.0), PI / 2.0], [Vector3(3.92, 1.05, 2.0), -PI / 2.0]]:
+		var base: Vector3 = w[0]
+		for k in 3:
+			var offs := Vector3(0, 0, (k - 1) * 0.42).rotated(Vector3.UP, 0.0)
+			_deco([F + "cactus_small_B.gltf", F + "cactus_small_A.gltf", N + "Flower_4_Group.gltf"][k],
+					base + offs, w[1] + k, [0.28, 0.26, 0.36][k])
+	# Teppich unter dem Tisch
+	_deco(F + "rug_rectangle_stripes_B.gltf", TABLE_POS + Vector3(0, 0.004, 0), PI / 2.0, 3.0)
+
+
+func dresser_top(holder: Node3D) -> float:
+	return Items.bounds(holder, Transform3D()).size.y * 1.0
+
+
+## Bild eines Gerichts in einem Holzrahmen, darunter sein Name.
+func _framed_dish(pos: Vector3, yaw: float, key: String) -> void:
+	var holder := Node3D.new()
+	holder.position = pos
+	holder.rotation.y = yaw
+	add_child(holder)
+	var frame := Items.fit(holder, F + "pictureframe_small_A.gltf", 0.74)
+	frame.position.y -= 0.37
+	var tex := UI.icon("dish_" + key)
+	if tex:
+		var q := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(0.32, 0.32)
+		q.mesh = qm
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = tex
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		m.roughness = 0.9
+		q.material_override = m
+		q.position = Vector3(0, 0.0, 0.09)
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		holder.add_child(q)
+	for r in Ing.RECIPES:
+		if r["key"] == key:
+			var l := label(holder, str(r["name"]), Vector3(0, -0.5, 0.03), 0.0017)
+			l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+
+
+## Fliesen: weiß mit blauem Rand und kleiner Blume in der Mitte (64×64, wird wiederholt).
+func _tile_texture() -> ImageTexture:
+	var img := Image.create(64, 64, true, Image.FORMAT_RGBA8)
+	var blue := Color("2f6db5")
+	var light := Color("8fb9e6")
+	for y in 64:
+		for x in 64:
+			var c := Color(0.99, 0.98, 0.96)
+			var edge := mini(mini(x, 63 - x), mini(y, 63 - y))
+			if edge < 2:
+				c = Color(0.86, 0.86, 0.84)   # Fuge
+			elif edge < 5:
+				c = blue
+			var d := Vector2(x - 31.5, y - 31.5)
+			var r := d.length()
+			var ang := atan2(d.y, d.x)
+			if r < 13.0 + 4.0 * cos(ang * 4.0):
+				c = light if r > 5.0 else blue
+			if r < 3.0:
+				c = UI.SUN
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
 
 
 func _build_fridge() -> void:
@@ -242,7 +477,7 @@ func _build_fridge() -> void:
 		light.light_color = Color(0.92, 0.96, 1.0)
 		add_child(light)
 		_door_bins(door, top)
-		_add_door("hinge", "το ψυγείο", "το ψυγείο", [{"node": door, "closed": 0.0, "open": -1.9}], [light])
+		_add_door("hinge", "το ψυγείο", "το ψυγείο", [{"node": door, "closed": 0.0, "open": -1.7}], [light])
 	label(self, "το ψυγείο", Vector3(fx, 2.5, fz + 0.5), 0.003)
 
 
@@ -359,7 +594,6 @@ func _build_counter() -> void:
 	blade.rotation.x = -PI / 2.0
 	knife.add_child(blade)
 	label(self, "η σανίδα κοπής", Vector3(BOARD_POS.x, COUNTER_Y + 0.42, -3.5), 0.002)
-	_model(R + "jar_B_medium.gltf", Vector3(-1.4, COUNTER_Y, -3.7), 0.0, Vector3.ONE * 0.4)
 	_model(R + "jar_C_large.gltf", Vector3(-1.05, COUNTER_Y, -3.7), 0.0, Vector3.ONE * 0.4)
 	_model(F + "cactus_small_B.gltf", Vector3(-0.6, COUNTER_Y, -3.8), 0.0, Vector3.ONE * 0.5)
 
@@ -465,7 +699,7 @@ func _build_table() -> void:
 	add_child(top)
 	for side in [-1.0, 1.0]:
 		var pos := TABLE_POS + Vector3(side * 1.05, 0, 0)
-		_model(R + "chair_A.gltf", pos, -side * PI / 2.0, Vector3.ONE * 0.7)
+		_model(F + "chair_A_wood.gltf", pos, -side * PI / 2.0, Vector3.ONE * 0.7)
 		solid(self, Vector3(0.5, 0.8, 0.5), pos + Vector3(0, 0.4, 0))
 		var deco := _model(R + "plate.gltf", TABLE_POS + Vector3(side * 0.52, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.3)
 		solid(deco, Vector3(0.95, 0.1, 0.95), Vector3(0, 0.05, 0))   # Dinge liegen auf dem Teller, nicht darin
@@ -595,10 +829,11 @@ static func label(parent: Node, text: String, pos: Vector3, px: float) -> Label3
 	l.text = text
 	l.position = pos
 	l.pixel_size = px
-	l.font = UI.title_font()
+	l.font = UI.display_font()
 	l.font_size = 56
-	l.outline_size = 16
-	l.outline_modulate = Color(0.12, 0.17, 0.32)
+	l.outline_size = 18
+	l.modulate = UI.CREAM
+	l.outline_modulate = UI.INK
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	parent.add_child(l)
 	return l

@@ -33,6 +33,9 @@ var _bob := 0.0      # Schrittphase
 var _bob_w := 0.0    # wie stark gerade gegangen wird
 var _t := 0.0
 var _hand_parts: Array[Dictionary] = []
+## Wie in „Fern“: leere Hände sind nicht im Bild. Die rechte Hand kommt von unten herein, wenn sie
+## nach etwas greift oder etwas hält, und gleitet danach wieder hinaus (0 = weg, 1 = ganz da).
+var _show: Array[float] = [0.0, 0.0]
 
 
 func _ready() -> void:
@@ -157,7 +160,12 @@ func _process(delta: float) -> void:
 		var side := -1.0 if i == 0 else 1.0
 		var sway := Vector3(sin(_t * 1.1 + i) * 0.003, sin(_t * 2.2 + i * 0.7) * 0.004, 0.0)
 		sway += Vector3(cos(_bob + i * PI) * 0.008 * side, -absf(sin(_bob + i * PI)) * 0.016, sin(_bob + i * PI) * 0.01) * _bob_w
-		var target: Vector3 = REST[i] + sway
+		var want := 1.0 if i == 1 and (holding or hand_time > 0.0) else 0.0
+		_show[i] = move_toward(_show[i], want, delta * (6.0 if want > 0.0 else 3.0))
+		var hide := 1.0 - _show[i]
+		hide = hide * hide * (3.0 - 2.0 * hide)
+		var target: Vector3 = REST[i] + sway + Vector3(0.04 * side, -0.32, 0.06) * hide
+		hands[i].visible = _show[i] > 0.0
 		if i == 1 and hand_time > 0.0:
 			var local := camera.to_local(hand_goal)
 			# Armlänge begrenzen, damit die Hand am Arm bleibt

@@ -13,9 +13,6 @@ signal wave
 signal restart
 signal mode_changed(touch: bool)   # Touch-Knöpfe ein-/ausgeblendet
 
-const INK := Color(0.12, 0.17, 0.32)
-const BLUE := Color(0.05, 0.34, 0.69)
-const CREAM := Color(1.0, 0.97, 0.9)
 const UI := preload("res://scripts/ui_theme.gd")
 const STICK_RADIUS := 90.0
 const LOOK_SENS := 0.005
@@ -74,8 +71,8 @@ func _ready() -> void:
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
 
-	_stick_base = _circle(STICK_RADIUS * 2.0, Color(CREAM, 0.35), Color(BLUE, 0.7))
-	_stick_knob = _circle(STICK_RADIUS, Color(BLUE, 0.6), Color(CREAM, 0.9))
+	_stick_base = _circle(STICK_RADIUS * 2.0, Color(UI.CREAM, 0.3), Color(UI.INK, 0.55))
+	_stick_knob = _circle(STICK_RADIUS, Color(UI.SUN, 0.85), Color(UI.INK, 0.9))
 	_stick_base.visible = false
 	_stick_knob.visible = false
 	_root.add_child(_stick_base)
@@ -262,18 +259,15 @@ func _round_button(text: String, diameter: float, action: Callable, primary := f
 	b.text = text
 	b.custom_minimum_size = Vector2(diameter, diameter)
 	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_override("font", UI.title_font())
-	b.add_theme_font_size_override("font_size", 20 if diameter > 100.0 else 36)
-	var text_color := UI.WHITE if primary else UI.BLUE
+	b.add_theme_font_override("font", UI.display_font())
+	b.add_theme_font_size_override("font_size", 22 if diameter > 100.0 else 36)
 	for c in ["font_color", "font_pressed_color", "font_hover_color", "font_focus_color"]:
-		b.add_theme_color_override(c, text_color)
-	var fill := Color(UI.BLUE, 0.82) if primary else Color(UI.WHITE, 0.78)
+		b.add_theme_color_override(c, UI.INK)
+	# wie die Knöpfe in Fern: Tintenkante, harter Schatten, sinkt beim Drücken ein
+	var fill := Color(UI.SUN, 0.92) if primary else Color(UI.CREAM, 0.85)
 	for state in ["normal", "hover", "pressed", "focus"]:
-		var sb := UI.box(fill.darkened(0.15) if state == "pressed" else fill, int(diameter / 2.0))
-		sb.border_width_bottom = 2 if state == "pressed" else 6
-		sb.border_color = Color(UI.BLUE_DARK if primary else Color("b9c3d6"), 0.9)
-		sb.shadow_color = Color(0.05, 0.1, 0.25, 0.2)
-		sb.shadow_size = 8
+		var down: bool = state == "pressed"
+		var sb := UI.inked(fill.darkened(0.12) if down else fill, int(diameter / 2.0), 1 if down else 6, 3, Vector4.ZERO)
 		b.add_theme_stylebox_override(state, sb)
 	b.pressed.connect(action)
 	_root.add_child(b)

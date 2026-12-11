@@ -92,6 +92,44 @@ func _init() -> void:
 		k.hud.visible = true
 		for i in k.world.doors.size():
 			k.world.set_door(i, false, true)
+	if only in ["", "ui"]:
+		k.hud.visible = true
+		k.hud.menu.visible = true
+		look(Vector3(1.8, 0, 2.6), Vector3(-0.6, 1.2, -3.0))
+		await snap("ui_menu", 0.6)
+		k.hud.menu.visible = false
+		look(Vector3(0.5, 0, 2.2), Vector3(-0.5, 1.0, -3.0))
+		k.request("take", "ntomata")
+		await create_timer(0.3).timeout
+		k.hud.say("Παίρνω την ντομάτα.", "η ντομάτα")
+		await snap("ui_game", 0.6)
+		k.hud.celebrate("Μπράβο! Η πίτσα σου είναι έτοιμη!", "Καλή όρεξη!", "pizza")
+		await snap("ui_done", 1.2)
+		_drop()
+		k.touch.enabled = true
+		k.touch.shown = true
+		k.request("take", "ladi")
+		await snap("ui_touch", 0.8)
+		k.touch.shown = false
+		_drop()
+	if only in ["", "room"]:
+		k.hud.visible = only == "room"
+		for v in [["room_counter", Vector3(1.5, 0, 2.8), Vector3(-0.8, 1.0, -3.5)],
+				["room_left", Vector3(2.5, 0, 1.5), Vector3(-4.0, 1.2, -1.0)],
+				["room_right", Vector3(-2.0, 0, 2.0), Vector3(4.0, 1.0, -1.2)],
+				["room_back", Vector3(0.5, 0, -2.2), Vector3(-0.5, 1.0, 4.0)]]:
+			look(v[1], v[2])
+			await snap(v[0], 0.5)
+		for i in k.world.doors.size():
+			if k.world.doors[i]["name"] == "το ψυγείο":
+				k.world.set_door(i, true, true)
+		look(Vector3(-1.2, 0, -1.5), Vector3(-3.6, 1.0, -3.2))
+		await snap("room_fridge_side", 0.5)
+		look(Vector3(0.6, 0, 0.6), Vector3(-3.6, 1.0, -2.6))
+		await snap("room_fridge_far", 0.3)
+		for i in k.world.doors.size():
+			k.world.set_door(i, false, true)
+		k.hud.visible = true
 	if only in ["", "dishes"] or only.begins_with("r"):
 		var list := range(6) if not only.begins_with("r") else [int(only.substr(1))]
 		var cam := Camera3D.new()
