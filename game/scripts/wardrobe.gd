@@ -9,6 +9,9 @@ signal closed
 const UI := preload("res://scripts/ui_theme.gd")
 const People := preload("res://scripts/people.gd")
 const SWATCH := 30.0
+## Licht der Vorschau im Browser
+const WEB_AMBIENT := 0.42
+const WEB_SUN := 0.62
 
 var look := {}
 var _scout: Scout
@@ -97,6 +100,11 @@ func _build_stage() -> void:
 	sun.light_color = Color(1.0, 0.95, 0.85)
 	sun.shadow_enabled = true
 	_viewport.add_child(sun)
+	# Im Browser (Compatibility-Renderer) wird es sonst überbelichtet: weniger Licht, wie in der Küche
+	if OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK"):
+		e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		e.ambient_light_energy = WEB_AMBIENT
+		sun.light_energy = WEB_SUN
 	var cam := Camera3D.new()
 	var eye := Vector3(0, 1.1, 4.6)
 	cam.transform = Transform3D(Basis.looking_at(Vector3(0, 0.9, 0) - eye), eye)

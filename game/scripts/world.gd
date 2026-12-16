@@ -122,7 +122,7 @@ func _build_room() -> void:
 ## kräftige Farben. Im Browser (Compatibility-Renderer) eigene Werte, weil er anders rechnet
 ## (GLOSSO_WEB_LOOK=1 zeigt diese Einstellung auch am Rechner, für Screenshots).
 func _build_light() -> void:
-	var web := OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK")
+	var web := is_web_look()
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	var sky_mat := ProceduralSkyMaterial.new()
@@ -287,10 +287,19 @@ func _bunting(a: Vector3, b: Vector3, sag: float, count: int) -> void:
 		add_child(flag)
 
 
+## Im Browser rechnet der Compatibility-Renderer das Licht anders (heller, flacher).
+## GLOSSO_WEB_LOOK=1 zeigt diese Einstellung auch am Rechner, für Screenshots.
+static func is_web_look() -> bool:
+	return OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK")
+
+
 ## Draußen: ein sonniger Garten, den man durch die Fenster sieht (Quaternius Stylized Nature MegaKit, CC0).
 const N := "res://assets/nature/"
 func _build_garden() -> void:
-	var grass := Items.box(self, Vector3(90, 0.1, 90), Vector3(0, -0.12, 0), Color(0.46, 0.7, 0.3))
+	# Im Browser steht der Garten in voller Sonne und wird fast weiß: Gras und Pflanzen dort dunkler
+	var web := is_web_look()
+	var grass := Items.box(self, Vector3(90, 0.1, 90), Vector3(0, -0.12, 0),
+		Color(0.46, 0.7, 0.3) * (GRASS_WEB_TINT if web else 1.0))
 	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# unter dem Küchenboden: damit an den Wandfugen kein Gras durchschaut
 	Items.box(self, Vector3(8.6, 0.05, 8.6), Vector3(0, -0.035, 0), Color(0.8, 0.45, 0.28)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -302,6 +311,7 @@ func _build_garden() -> void:
 		var dist := rng.randf_range(10.0, 17.0)
 		var tree: String = ["CommonTree_1", "CommonTree_3", "CommonTree_4"][i % 3]
 		_deco(N + tree + ".gltf", Vector3(cos(ang) * dist, -0.07, sin(ang) * dist), rng.randf() * TAU, rng.randf_range(5.5, 8.5))
+	var first := get_child_count()
 	# vor den Fenstern: Blumen, Büsche (der rote sieht aus wie Bougainvillea), Gras
 	for w in [[Vector3(-1, 0, 0), -2.0], [Vector3(1, 0, 0), 2.0]]:
 		var out: Vector3 = w[0]
@@ -321,6 +331,35 @@ func _build_garden() -> void:
 		var d := rng.randf_range(5.5, 8.0)
 		_deco(N + ["Grass_Common_Tall", "Flower_3_Group", "Bush_Common_Flowers", "Clover_1"][i % 4] + ".gltf",
 				Vector3(dir.x * d, -0.07, dir.y * d), rng.randf() * TAU, rng.randf_range(0.7, 1.4))
+	if web:
+		for i in range(first, get_child_count()):
+			_tint(get_child(i), PLANTS_WEB_TINT)
+
+
+## Abdunkeln im Browser: Gras (große helle Fläche in der Sonne) stark, Pflanzen leicht, Bäume gar nicht
+const GRASS_WEB_TINT := 0.62
+const PLANTS_WEB_TINT := 0.82
+
+
+## Alle Materialien unter node mit k abdunkeln (eigene Kopien, die Vorlagen bleiben unverändert).
+func _tint(node: Node, k: float) -> void:
+	var list := node.find_children("*", "MeshInstance3D", true, false)
+	if node is MeshInstance3D:
+		list.append(node)
+	for m in list:
+		var mi := m as MeshInstance3D
+		if mi.material_override is BaseMaterial3D:
+			var o := (mi.material_override as BaseMaterial3D).duplicate() as BaseMaterial3D
+			o.albedo_color = Color(o.albedo_color * k, o.albedo_color.a)
+			mi.material_override = o
+			continue
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i) as BaseMaterial3D
+			if src == null:
+				continue
+			var dup := src.duplicate() as BaseMaterial3D
+			dup.albedo_color = Color(dup.albedo_color * k, dup.albedo_color.a)
+			mi.set_surface_override_material(i, dup)
 
 
 ## Modell an pos, um yaw gedreht, auf size (längste Seite) gebracht, mit der Unterseite auf pos.
