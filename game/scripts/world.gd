@@ -315,10 +315,12 @@ func _build_garden() -> void:
 			_deco(N + plants[j][0] + ".gltf", out * d + Vector3(0, -0.07, z), rng.randf() * TAU, plants[j][1] * rng.randf_range(0.85, 1.15))
 	# auch hinter den anderen Wänden etwas Grün (sieht man durch die offene Fensterseite schräg)
 	for i in 16:
-		var ang := TAU * i / 16.0
+		# auf einem Quadrat statt einem Kreis: sonst wachsen die Pflanzen auf den Diagonalen durch die Hausecken
+		var dir := Vector2(cos(TAU * i / 16.0), sin(TAU * i / 16.0))
+		dir /= maxf(absf(dir.x), absf(dir.y))
 		var d := rng.randf_range(5.5, 8.0)
 		_deco(N + ["Grass_Common_Tall", "Flower_3_Group", "Bush_Common_Flowers", "Clover_1"][i % 4] + ".gltf",
-				Vector3(cos(ang) * d, -0.07, sin(ang) * d), rng.randf() * TAU, rng.randf_range(0.7, 1.4))
+				Vector3(dir.x * d, -0.07, dir.y * d), rng.randf() * TAU, rng.randf_range(0.7, 1.4))
 
 
 ## Modell an pos, um yaw gedreht, auf size (längste Seite) gebracht, mit der Unterseite auf pos.
@@ -331,7 +333,7 @@ func _deco(path: String, pos: Vector3, yaw: float, size: float) -> Node3D:
 	return holder
 
 
-## Viel Liebe zum Detail: Regale mit Gläsern und Büchern, Dunstabzug, Abtropfgestell, Bilder der Gerichte,
+## Viel Liebe zum Detail: Regale mit Gläsern und Büchern, Dunstabzug, Abtropfgestell,
 ## Kommode mit Radio, Pflanzen, Teppich, Fußmatte. Alles nur zum Anschauen (keine Kollision außer bei Möbeln).
 func _build_decor() -> void:
 	# Fliesenspiegel hinter der Arbeitsplatte: weiße Fliesen mit blauem Muster
@@ -349,21 +351,13 @@ func _build_decor() -> void:
 	_deco(R + "jar_D_large.gltf", Vector3(-1.16, 1.71, -3.86), -0.3, 0.2)
 	_deco(R + "jar_B_large.gltf", Vector3(-0.95, 1.71, -3.86), 0.5, 0.18)
 	_deco(F + "book_set.gltf", Vector3(-0.66, 1.71, -3.86), 0.0, 0.36)
-	# Abtropfgestell mit Tellern neben der Spüle, Toaster und Küchenrolle auf der Arbeitsplatte
-	_deco(R + "dishrack_plates.gltf", Vector3(1.75, COUNTER_Y, -3.7), 0.0, 0.42)
+	# Abtropfgestell mit Tellern links neben der Spüle (rechts stehen Öl, Essig, Salz und Pfeffer frei),
+	# Toaster und Küchenrolle auf der Arbeitsplatte
+	_deco(R + "dishrack_plates.gltf", Vector3(0.5, COUNTER_Y, -3.74), 0.0, 0.42)
 	_deco(KF + "toaster.glb", Vector3(-1.38, COUNTER_Y, -3.72), 0.25, 0.3)
-	_deco(R + "papertowel.gltf", Vector3(2.45, COUNTER_Y, -3.78), 0.0, 0.32)
+	_deco(R + "papertowel.gltf", Vector3(-0.3, COUNTER_Y, -3.8), 0.0, 0.32)
 	# Topf auf dem Herd mit Deckel daneben, Handtuch am Ofen
 	_deco(R + "towelrail.gltf", Vector3(3.32, 0.66, -3.06), 0.0, 0.62)
-
-	# Bilder der sechs Gerichte an den Wänden, mit Namen (zum Lernen)
-	var walls := [
-		[Vector3(-3.97, 2.2, 0.55), PI / 2.0, "salad"], [Vector3(-3.97, 2.2, 1.45), PI / 2.0, "toast"],
-		[Vector3(-3.97, 2.2, 2.35), PI / 2.0, "pizza"],
-		[Vector3(-1.05, 2.2, 3.97), PI, "fruit"], [Vector3(-1.95, 2.2, 3.97), PI, "fries"],
-		[Vector3(-2.85, 2.2, 3.97), PI, "tzatziki"]]
-	for w in walls:
-		_framed_dish(w[0], w[1], w[2])
 
 	# Kommode an der linken Wand mit Radio und Lampe, Pflanze in der Ecke
 	var dresser := _deco(F + "cabinet_small_decorated.gltf", Vector3(-3.62, 0, 3.0), PI / 2.0, 0.95)
@@ -377,47 +371,21 @@ func _build_decor() -> void:
 		_deco(KF + "books.glb", Vector3(-0.5 + (i - 1) * 0.12, 0.33 + i * 0.29, 3.76), PI + (i - 1) * 0.1, 0.2)
 	# Fußmatte an der Haustür
 	_deco(KF + "rugDoormat.glb", Vector3(2.0, 0.005, 3.5), 0.0, 1.1)
-	# Blumenkästen auf den Fensterbänken
-	for w in [[Vector3(-3.92, 1.05, -2.0), PI / 2.0], [Vector3(3.92, 1.05, 2.0), -PI / 2.0]]:
+	# Töpfe auf den Fensterbänken: die Bank liegt in der Wandmitte (x = ±4.25) auf 1,20 m, ist 0,3 tief
+	for w in [[Vector3(-4.25, 1.2, -2.0), PI / 2.0], [Vector3(4.25, 1.2, 2.0), -PI / 2.0]]:
 		var base: Vector3 = w[0]
 		for k in 3:
-			var offs := Vector3(0, 0, (k - 1) * 0.42).rotated(Vector3.UP, 0.0)
+			var offs := Vector3(0, 0, (k - 1) * 0.42)
 			_deco([F + "cactus_small_B.gltf", F + "cactus_small_A.gltf", N + "Flower_4_Group.gltf"][k],
 					base + offs, w[1] + k, [0.28, 0.26, 0.36][k])
 	# Teppich unter dem Tisch
 	_deco(F + "rug_rectangle_stripes_B.gltf", TABLE_POS + Vector3(0, 0.004, 0), PI / 2.0, 3.0)
 
 
+## Höhe der Deckplatte der Kommode. Die Bounds reichen bis zur Spitze der Deko darauf (Bilderrahmen),
+## die Platte selbst liegt bei 1,077 von 1,618 Modelleinheiten.
 func dresser_top(holder: Node3D) -> float:
-	return Items.bounds(holder, Transform3D()).size.y * 1.0
-
-
-## Bild eines Gerichts in einem Holzrahmen, darunter sein Name.
-func _framed_dish(pos: Vector3, yaw: float, key: String) -> void:
-	var holder := Node3D.new()
-	holder.position = pos
-	holder.rotation.y = yaw
-	add_child(holder)
-	var frame := Items.fit(holder, F + "pictureframe_small_A.gltf", 0.74)
-	frame.position.y -= 0.37
-	var tex := UI.icon("dish_" + key)
-	if tex:
-		var q := MeshInstance3D.new()
-		var qm := QuadMesh.new()
-		qm.size = Vector2(0.32, 0.32)
-		q.mesh = qm
-		var m := StandardMaterial3D.new()
-		m.albedo_texture = tex
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		m.roughness = 0.9
-		q.material_override = m
-		q.position = Vector3(0, 0.0, 0.09)
-		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		holder.add_child(q)
-	for r in Ing.RECIPES:
-		if r["key"] == key:
-			var l := label(holder, str(r["name"]), Vector3(0, -0.5, 0.03), 0.0017)
-			l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	return Items.bounds(holder, Transform3D()).size.y * 1.077 / 1.618
 
 
 ## Fliesen: weiß mit blauem Rand und kleiner Blume in der Mitte (64×64, wird wiederholt).

@@ -55,6 +55,9 @@ func _ready() -> void:
 	set_look(Scout.SKIN_COLORS[10], Scout.OUTFIT_COLORS[2])
 	# 1 = Wände und Möbel, 8 = offene Türen und Schubladen
 	collision_mask = 1 | 8
+	# Die Figur selbst auf eine eigene Ebene (16), die kein Strahl der Küche sucht:
+	# sonst landet, was man dicht an einer Wand ablegt, auf dem eigenen Kopf und schwebt dort.
+	collision_layer = 16
 	var cs := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
 	cap.radius = 0.3
@@ -229,6 +232,7 @@ func _pad_stick(ax: JoyAxis, ay: JoyAxis) -> Vector2:
 func look_hit(distance: float = 3.0) -> Dictionary:
 	var from := camera.global_position
 	var to := from - camera.global_transform.basis.z * distance
-	var q := PhysicsRayQueryParameters3D.create(from, to, 7)
+	# 1 Wände/Möbel, 2 Dinge, 4 Türen, 32 andere Figuren (die eigene liegt auf 16)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 4 | 32)
 	q.exclude = [get_rid()]
 	return get_world_3d().direct_space_state.intersect_ray(q)

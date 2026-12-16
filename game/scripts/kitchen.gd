@@ -6,9 +6,11 @@ extends Node3D
 ## Mitspielende schicken nur Wünsche (request) und bekommen den Zustand zurück (_snapshot).
 ##
 ## Bedienung:
-##   Linksklick  – Türen/Schubladen/Wasserhahn auf und zu, Zutat nehmen, schneiden (Brett), in Schüssel/Teller
-##   Rechtsklick – gehaltene Zutat ablegen
-##   1–6 / Tab Rezept wählen (nur Host), F winken, R von vorn (nur Host), WASD / Maus, Esc
+##   Linksklick  – Türen/Schubladen/Wasserhahn auf und zu, Zutat nehmen, schneiden (Brett), in Schüssel/Teller;
+##                 auf eine Figur: ihr das Gehaltene geben, ihr etwas aus der Hand nehmen oder Hallo sagen
+##   Rechtsklick – gehaltene Zutat ablegen (auf eine Figur: geben)
+##   1–6 / Tab Rezept wählen (nur Host), M Wettkampf an/aus (nur Host), E Emotes, F winken, C eigene Figur,
+##   R von vorn (nur Host), WASD / Maus, Esc
 
 const Ing := preload("res://scripts/ingredients.gd")
 const Items := preload("res://scripts/items.gd")
@@ -18,17 +20,24 @@ const PlayerScript := preload("res://scripts/player.gd")
 const Net := preload("res://scripts/net.gd")
 const Hud := preload("res://scripts/hud.gd")
 const TouchControls := preload("res://scripts/touch_controls.gd")
+const People := preload("res://scripts/people.gd")
+const UIIcons := preload("res://scripts/ui_theme.gd")
+const Wardrobe := preload("res://scripts/wardrobe.gd")
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
 const MAX_ITEMS := 40
-## Hautfarbe der Figur je Spieler-Nummer (Index in Scout.SKIN_COLORS); Kochjacke immer OUTFIT_COLORS[2]
-const SKINS := [10, 1, 9, 0, 5, 7, 3, 4]
-const OUTFIT := 2
-const NAMES := ["Σεφ", "Γάτα", "Δελφίνι", "Λιοντάρι", "Κουκουβάγια", "Χελώνα", "Αλεπού", "Πάντα"]
+const EMOTES := People.EMOTES
+## So lange kann einem niemand wegnehmen, was man gerade bekommen hat (ms)
+const STEAL_GUARD_MS := 1500
+## So nah muss man an einer anderen Figur stehen, um ihr etwas zu geben oder zu nehmen (m)
+const PLAYER_REACH := 2.6
+## Kollisionsebene der anderen Figuren (nur zum Anklicken)
+const PEER_LAYER := 32
 
 var world: Node3D
 var player
+var wardrobe: CanvasLayer
 var net: Node
 var hud: CanvasLayer
 var touch: CanvasLayer
@@ -41,7 +50,13 @@ var items := {}
 var next_uid := 1
 ## id -> StaticBody3D der Quelle (dorthin kommen Flaschen und Streuer nach dem Benutzen zurück)
 var sources := {}
+## Zutat im Gericht -> wer sie hineingelegt hat (Spieler-Nummer)
 var done := {}
+## Wettkampf: Wer legt die meisten Zutaten hinein? (stellt der Host ein)
+var competitive := false
+## Aussehen und Name (People) aller Spieler: id -> look
+var looks := {}
+var my_look := {}
 var recipe_i := 0
 var my_id := 1
 var online_role := ""        # "", "host", "client"
@@ -68,6 +83,7 @@ func _ready() -> void:
 	player = PlayerScript.new()
 	player.position = Vector3(0, 0, 2.2)
 	add_child(player)
+	_load_my_look()
 
 	net = Net.new()
 	add_child(net)
@@ -82,13 +98,23 @@ func _ready() -> void:
 	hud.host_room.connect(host_online)
 	hud.join_room.connect(join_online)
 	hud.recipe_pick.connect(func(i: int): request("recipe", i))
+	hud.mode_pick.connect(func(on: bool): request("mode", on))
+	hud.emote_pick.connect(func(id: String):
+		request("emote", id)
+		_recapture())
+	hud.open_wardrobe.connect(open_wardrobe)
+	wardrobe = Wardrobe.new()
+	add_child(wardrobe)
+	wardrobe.saved.connect(_on_look_saved)
+	wardrobe.closed.connect(_recapture)
 	touch = TouchControls.new()
 	add_child(touch)
 	touch.blockers = hud.touch_blockers
+	touch.avoid = hud.recipe_card
 	player.touch = touch
 	touch.interact.connect(_touch_interact)
 	touch.put_down.connect(_touch_put_down)
-	touch.wave.connect(func(): request("wave"))
+	touch.emotes.connect(func(): hud.toggle_emotes())
 	touch.restart.connect(func(): if online_role != "client": reset())
 	touch.set_restart_visible(true)
 	touch.mode_changed.connect(_on_touch_mode)
@@ -284,11 +310,12 @@ func join_online(code: String) -> void:
 
 func _on_joined(id: int) -> void:
 	my_id = id
+	looks.clear()
+	_load_my_look()
 	if online_role == "client":
 		_clear_items()
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
-		net.send({"hello": true}, 1)
-	player.set_look(Scout.SKIN_COLORS[SKINS[(id - 1) % SKINS.size()]], Scout.OUTFIT_COLORS[OUTFIT])
+		net.send({"hello": true, "look": my_look}, 1)
 	hud.set_host(online_role != "client")
 	hud.menu_status.text = ""
 	hud.show_room(room_code, peers.size() + 1)
@@ -305,6 +332,9 @@ func _on_net_failed(reason: String) -> void:
 		_clear_items()
 	online_role = ""
 	my_id = 1
+	looks.clear()
+	competitive = false
+	_load_my_look()
 	hud.show_room("", 0)
 	hud.set_host(true)
 	hud.menu_status.text = text
@@ -316,15 +346,24 @@ func _on_net_failed(reason: String) -> void:
 func _on_peer_left(id: int) -> void:
 	_drop_items_of(id)
 	_remove_peer(id)
+	# das Aussehen bleibt gespeichert: sein Name steht weiter an den Zutaten, die er hineingelegt hat
 	hud.show_room(room_code, peers.size() + 1)
 
 
 func _on_message(from: int, data: Dictionary) -> void:
 	if online_role == "host":
 		if data.has("hello"):
+			looks[from] = People.clean(data.get("look"), from)
 			_peer(from)
+			_apply_peer_look(from)
 			_last_sent = ""
 			hud.show_room(room_code, peers.size() + 1)
+			_send_looks()
+		elif data.has("look") and peers.has(from):
+			looks[from] = People.clean(data["look"], from)
+			_apply_peer_look(from)
+			_send_looks()
+			_refresh_bowl()
 		elif data.has("pose") and peers.has(from):
 			var p = data["pose"]
 			if p is Array and p.size() == 4:
@@ -341,7 +380,16 @@ func _on_message(from: int, data: Dictionary) -> void:
 		elif data.has("reach"):
 			_show_reach(int(data["reach"][0]), _vec(data["reach"], 1))
 		elif data.has("party"):
-			_confetti()
+			_confetti(str(data["party"]) if data["party"] is String else "")
+		elif data.has("looks") and data["looks"] is Dictionary:
+			for k in data["looks"]:
+				var id := int(k)
+				looks[id] = People.clean(data["looks"][k], id)
+				if peers.has(id):
+					_apply_peer_look(id)
+			_refresh_bowl()
+		elif data.has("emote") and data["emote"] is Array and data["emote"].size() == 2:
+			_show_emote(int(data["emote"][0]), str(data["emote"][1]))
 		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 4:
 			_pour_fx(str(data["fx"][0]), _vec(data["fx"], 1))
 
@@ -349,7 +397,7 @@ func _on_message(from: int, data: Dictionary) -> void:
 # ---------------------------------------------------------------- Eingabe
 
 func _unhandled_input(event: InputEvent) -> void:
-	if hud.menu.visible:
+	if hud.menu.visible or wardrobe.visible:
 		return
 	var pad := event as InputEventJoypadButton
 	if pad != null and pad.pressed:
@@ -359,7 +407,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_B:
 				_touch_put_down()
 			JOY_BUTTON_X:
-				request("wave")
+				request("emote", "wave")
+			JOY_BUTTON_Y:
+				hud.toggle_emotes()
 			JOY_BUTTON_RIGHT_SHOULDER:
 				request("recipe", (recipe_i + 1) % Ing.RECIPES.size())
 			JOY_BUTTON_LEFT_SHOULDER:
@@ -370,7 +420,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key.physical_keycode == KEY_R and online_role != "client":
 			reset()
 		elif key.physical_keycode == KEY_F:
-			request("wave")
+			request("emote", "wave")
+		elif key.physical_keycode == KEY_E:
+			hud.toggle_emotes()
+			if hud.emotes_open():
+				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+			else:
+				_recapture()
+		elif key.physical_keycode == KEY_C:
+			open_wardrobe()
+		elif key.physical_keycode == KEY_M and online_role != "client":
+			request("mode", not competitive)
 		elif key.physical_keycode == KEY_TAB:
 			request("recipe", (recipe_i + 1) % Ing.RECIPES.size())
 		elif key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + Ing.RECIPES.size():
@@ -391,11 +451,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if mb.button_index == MOUSE_BUTTON_LEFT:
 		_interact(hit)
 	elif mb.button_index == MOUSE_BUTTON_RIGHT:
-		if str(hit.collider.get_meta("kind", "")) == "bowl":
-			request("bowl")
-		else:
-			player.reach(hit.position)
-			request("place", [hit.position.x, hit.position.y, hit.position.z])
+		_put_down_at(hit)
 
 
 ## Touch: Tippen = Linksklick auf das, was in der Bildschirmmitte anvisiert ist.
@@ -411,19 +467,27 @@ func _touch_put_down() -> void:
 	if hud.menu.visible:
 		return
 	var hit: Dictionary = player.look_hit()
-	if hit.is_empty():
-		return
-	if str(hit.collider.get_meta("kind", "")) == "bowl":
-		request("bowl")
-	else:
-		player.reach(hit.position)
-		request("place", [hit.position.x, hit.position.y, hit.position.z])
+	if not hit.is_empty():
+		_put_down_at(hit)
+
+
+## Rechtsklick / Ablegen-Knopf: in die Schüssel, einer Figur geben oder dort hinlegen.
+func _put_down_at(hit: Dictionary) -> void:
+	match str(hit.collider.get_meta("kind", "")):
+		"bowl":
+			request("bowl")
+		"player":
+			player.reach(hit.position)
+			request("player", hit.collider.get_meta("peer"))
+		_:
+			player.reach(hit.position)
+			request("place", [hit.position.x, hit.position.y, hit.position.z])
 
 
 func _interact(hit: Dictionary) -> void:
 	var body: Object = hit.collider
 	var kind := str(body.get_meta("kind", ""))
-	if kind in ["door", "source", "loose", "cutboard", "bowl"]:
+	if kind in ["door", "source", "loose", "cutboard", "bowl", "player"]:
 		player.reach(hit.position)
 	match kind:
 		"door":
@@ -436,6 +500,8 @@ func _interact(hit: Dictionary) -> void:
 			request("cut")
 		"bowl":
 			request("bowl")
+		"player":
+			request("player", body.get_meta("peer"))
 
 
 ## Mein Wunsch: Als Mitspieler an den Host schicken, sonst selbst ausführen.
@@ -481,7 +547,17 @@ func perform(who: int, action: String, value: Variant) -> void:
 		"bowl":
 			_to_bowl(who, uid)
 		"wave":
-			_reach_fx(who, _player_pos(who) + Vector3(0, 1.9, 0))
+			_emote_all(who, "wave")
+		"emote":
+			if EMOTES.any(func(e): return e[0] == str(value)):
+				_emote_all(who, str(value))
+		"player":
+			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+				_with_player(who, int(value))
+		"mode":
+			# Nur wer die Küche leitet
+			if who == my_id and typeof(value) == TYPE_BOOL and value != competitive:
+				_set_mode(value)
 
 
 func recipe() -> Dictionary:
@@ -526,6 +602,7 @@ func _take(who: int, id: String) -> void:
 func _hold(who: int, uid: int) -> void:
 	var it: Dictionary = items[uid]
 	it["holder"] = who
+	it["got_ms"] = Time.get_ticks_msec()
 	_set_loose(it, false)
 	# was darauf lag, rutscht nach unten
 	for other in items:
@@ -795,14 +872,15 @@ func _added(who: int, id: String) -> void:
 	# Rezept könnte inzwischen gewechselt haben
 	if not recipe()["items"].has(id) or done.has(id):
 		return
-	done[id] = true
+	done[id] = who
 	_refresh_bowl()
 	var left: int = recipe()["items"].size() - done.size()
 	if left == 0:
-		_tell(0, recipe()["done"], "Καλή όρεξη!")
-		_confetti()
+		var result := _result_text()
+		_tell(0, recipe()["done"], result if result != "" else "Καλή όρεξη!")
+		_confetti(result)
 		if online_role == "host":
-			net.send({"party": true})
+			net.send({"party": result if result != "" else true})
 	else:
 		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), ("Λείπει ακόμα 1." if left == 1 else "Λείπουν ακόμα %d." % left))
 
@@ -931,11 +1009,11 @@ func _refresh_bowl() -> void:
 	var on_plate: bool = rec["dish"] == "plate"
 	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
 	bowl_contents.add_child(Dish.build(rec, done, done.size() == rec["items"].size()))
-	hud.refresh(done)
+	hud.refresh(done, _people_info(), competitive)
 
 
-func _confetti() -> void:
-	hud.celebrate(recipe()["done"], "Καλή όρεξη!", str(recipe().get("key", "")))
+func _confetti(result := "") -> void:
+	hud.celebrate(recipe()["done"], result if result != "" else "Καλή όρεξη!", str(recipe().get("key", "")))
 	for color in [Color(0.9, 0.2, 0.2), Color(0.1, 0.45, 0.85), Color(1.0, 0.8, 0.1), Color(0.2, 0.7, 0.3)]:
 		var p := CPUParticles3D.new()
 		var quad := BoxMesh.new()
@@ -961,13 +1039,28 @@ func _confetti() -> void:
 
 func _peer(id: int) -> Dictionary:
 	if not peers.has(id):
-		var i := (id - 1) % SKINS.size()
-		var scout := Scout.new({"hat": 1, "outfit": OUTFIT, "pants": [1, 6, 4, 0][id % 4], "sash": 7 if id == 1 else (id * 5) % 12,
-			"scarf": 2, "skin": SKINS[i], "extra": 1 if id == 1 else 0, "face": id % 3})
+		var look := _look_of(id)
+		var scout := Scout.new(look)
 		add_child(scout)
-		var name_tag := World.label(scout, NAMES[i], Vector3(0, 2.05, 0), 0.0022)
+		var name_tag := World.label(scout, People.word(look["name"]), Vector3(0, 2.05, 0), 0.0022)
 		name_tag.name = "NameTag"
-		peers[id] = {"pos": Vector3(0, 0, 2.2), "yaw": 0.0, "scout": scout, "reach": Vector3.ZERO, "reach_time": 0.0}
+		# zum Anklicken: geben, nehmen, Hallo sagen (blockiert niemanden beim Gehen)
+		var body := StaticBody3D.new()
+		body.collision_layer = PEER_LAYER
+		body.collision_mask = 0
+		body.set_meta("kind", "player")
+		body.set_meta("peer", id)
+		body.set_meta("label", People.word(look["name"]))
+		var cs := CollisionShape3D.new()
+		var cap := CapsuleShape3D.new()
+		cap.radius = 0.36
+		cap.height = 1.75
+		cs.shape = cap
+		cs.position.y = 0.88
+		body.add_child(cs)
+		scout.add_child(body)
+		peers[id] = {"pos": Vector3(0, 0, 2.2), "yaw": 0.0, "scout": scout, "reach": Vector3.ZERO, "reach_time": 0.0,
+			"body": body}
 		scout.position = peers[id]["pos"]
 	return peers[id]
 
@@ -976,6 +1069,228 @@ func _remove_peer(id: int) -> void:
 	if peers.has(id):
 		peers[id]["scout"].queue_free()
 		peers.erase(id)
+
+
+# ---------------------------------------------------------------- Aussehen und Namen
+
+func _load_my_look() -> void:
+	my_look = People.clean(People.load_mine(), my_id)
+	looks[my_id] = my_look
+	player.set_look(People.color_of(my_look), Scout.OUTFIT_COLORS[int(my_look["outfit"]) % Scout.OUTFIT_COLORS.size()])
+
+
+func _look_of(id: int) -> Dictionary:
+	return looks[id] if looks.has(id) else People.default_look(id)
+
+
+func _name_i(id: int) -> int:
+	return int(_look_of(id)["name"])
+
+
+func open_wardrobe() -> void:
+	if wardrobe.visible:
+		return
+	hud.close_emotes()
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	wardrobe.open(my_look)
+
+
+func _on_look_saved(look: Dictionary) -> void:
+	People.save_mine(look)
+	_load_my_look()
+	if online_role == "host":
+		_send_looks()
+	elif online_role == "client":
+		net.send({"look": my_look}, 1)
+	_refresh_bowl()
+
+
+## Maus wieder einfangen (nach Menüs auf dem Bildschirm), außer auf Touch-Geräten.
+func _recapture() -> void:
+	if not hud.menu.visible and not wardrobe.visible and not touch.active() and not hud.emotes_open():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## Host: allen das Aussehen aller schicken (nach Beitritt, Abschied oder Änderung).
+func _send_looks() -> void:
+	if online_role != "host" or not net.online():
+		return
+	var d := {}
+	for id in looks:
+		d[str(id)] = looks[id]
+	net.send({"looks": d})
+
+
+func _apply_peer_look(id: int) -> void:
+	if not peers.has(id):
+		return
+	var look := _look_of(id)
+	var scout: Scout = peers[id]["scout"]
+	scout.set_look_data(look)
+	scout.apply_look()
+	var tag := scout.get_node_or_null("NameTag") as Label3D
+	if tag:
+		tag.text = People.word(look["name"])
+	(peers[id]["body"] as Node).set_meta("label", People.word(look["name"]))
+
+
+## Für die Rezeptkarte: id -> Name und Farbe
+func _people_info() -> Dictionary:
+	var info := {}
+	for id in looks:
+		info[id] = {"name": People.word(looks[id]["name"]), "color": People.color_of(looks[id])}
+	return info
+
+
+# ---------------------------------------------------------------- Miteinander
+
+func _present(id: int) -> bool:
+	return id == my_id or peers.has(id)
+
+
+## Auf eine andere Figur geklickt: geben, wegnehmen oder Hallo sagen.
+func _with_player(who: int, target: int) -> void:
+	if target == who or not _present(target) or not _present(who):
+		return
+	if _player_pos(who).distance_to(_player_pos(target)) > PLAYER_REACH:
+		_tell(who, "Πήγαινε πιο κοντά!")
+		return
+	var mine := held_by(who)
+	var theirs := held_by(target)
+	var me := _name_i(who)
+	var them := _name_i(target)
+	_reach_fx(who, _player_pos(target) + Vector3(0, 1.0, 0))
+	if mine == 0 and theirs != 0:
+		var it: Dictionary = items[theirs]
+		if it["busy"]:
+			return
+		if Time.get_ticks_msec() - int(it.get("got_ms", 0)) < STEAL_GUARD_MS:
+			_tell(who, "Περίμενε λίγο!", "%s μόλις το πήρε." % People.cap(People.nom(them)))
+			return
+		_hold(who, theirs)
+		var what: String = Ing.ITEMS[it["id"]]["acc"]
+		_tell(who, "Παίρνω %s από %s." % [what, People.acc(them)])
+		_tell(target, "%s σου πήρε %s!" % [People.cap(People.nom(me)), what])
+	elif mine != 0 and theirs == 0:
+		var it: Dictionary = items[mine]
+		if it["busy"]:
+			return
+		_hold(target, mine)
+		var what: String = Ing.ITEMS[it["id"]]["acc"]
+		_tell(who, "Δίνω %s %s." % [what, People.to(them)])
+		_tell(target, "%s σου δίνει %s." % [People.cap(People.nom(me)), what])
+	elif mine == 0 and theirs == 0:
+		_emote_all(who, "wave")
+		_tell(who, "Γεια σου, %s!" % People.voc(them))
+		_tell(target, "%s σου λέει γεια!" % People.cap(People.nom(me)))
+	else:
+		_tell(who, "%s κρατάει ήδη κάτι." % People.cap(People.nom(them)))
+
+
+func _emote_all(who: int, id: String) -> void:
+	_show_emote(who, id)
+	if online_role == "host":
+		net.send({"emote": [who, id]})
+
+
+## Emote sichtbar machen: die Figur bewegt sich, über dem Kopf steht der Satz.
+func _show_emote(who: int, id: String) -> void:
+	var phrase := ""
+	for e in EMOTES:
+		if e[0] == id:
+			phrase = e[1]
+	if phrase == "":
+		return
+	if who == my_id:
+		player.reach(player.camera.global_position + player.camera.global_basis * Vector3(0.15, 0.35, -0.5), 0.8)
+		hud.say(phrase)
+		return
+	if not peers.has(who):
+		return
+	var scout: Scout = peers[who]["scout"]
+	scout.play_emote(id)
+	var old = peers[who].get("bubble")
+	if old and is_instance_valid(old):
+		old.queue_free()
+	var bubble := World.label(scout, phrase, Vector3(0, 2.32, 0), 0.0028)
+	bubble.modulate = UIIcons.SUN_LIGHT
+	peers[who]["bubble"] = bubble
+	var tw := bubble.create_tween()
+	tw.tween_interval(2.0)
+	tw.tween_property(bubble, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(bubble.queue_free)
+
+
+
+# ---------------------------------------------------------------- Wettkampf
+
+func _set_mode(on: bool) -> void:
+	competitive = on
+	if on:
+		done.clear()
+	_refresh_bowl()
+	if on:
+		_tell(0, "Αγώνας!", "Ποιος βάζει τα περισσότερα υλικά;")
+	else:
+		_tell(0, "Μαγειρεύουμε μαζί!")
+
+
+## Wer hat wie viele Zutaten hineingelegt? who -> Anzahl
+func scores() -> Dictionary:
+	var out := {}
+	for id in done:
+		out[done[id]] = int(out.get(done[id], 0)) + 1
+	return out
+
+
+## Ergebnis des Wettkampfs, wenn das Gericht fertig ist („Κερδίζει η Γάτα με 4 υλικά!“)
+func _result_text() -> String:
+	if not competitive:
+		return ""
+	var sc := scores()
+	if sc.is_empty():
+		return ""
+	var best := 0
+	for who in sc:
+		best = maxi(best, sc[who])
+	var names := []
+	for who in sc:
+		if sc[who] == best:
+			names.append(People.nom(_name_i(who)))
+	var amount := "1 υλικό" if best == 1 else "%d υλικά" % best
+	if names.size() == 1:
+		return "Κερδίζει %s με %s!" % [names[0], amount]
+	var joined := ", ".join(PackedStringArray(names.slice(0, -1))) + " και " + str(names[-1])
+	return "Ισοπαλία! %s με %s." % [People.cap(joined), amount]
+
+
+# ---------------------------------------------------------------- Touch: was der große Knopf gerade tut
+
+func _context(kind: String, hit: Dictionary) -> Dictionary:
+	var held := held_by(my_id)
+	var held_id: String = items[held]["id"] if held else ""
+	match kind:
+		"source":
+			return {"icon": UIIcons.icon(str(hit.collider.get_meta("id", ""))), "verb": "παίρνω"}
+		"loose":
+			var uid := int(hit.collider.get_meta("uid", 0))
+			return {"icon": UIIcons.icon(items[uid]["id"]) if items.has(uid) else null, "verb": "παίρνω"}
+		"door":
+			var i := int(hit.collider.get_meta("door", 0))
+			var open: bool = i < world.doors.size() and world.doors[i]["is_open"]
+			return {"icon": null, "verb": "κλείνω" if open else "ανοίγω"}
+		"cutboard":
+			return {"icon": UIIcons.icon("maxairi"), "verb": "κόβω"}
+		"bowl":
+			return {"icon": UIIcons.icon(held_id) if held_id != "" else UIIcons.icon("bol"), "verb": "βάζω"}
+		"player":
+			var other := held_by(int(hit.collider.get_meta("peer", 0)))
+			if held:
+				return {"icon": UIIcons.icon(held_id), "verb": "δίνω"}
+			if other:
+				return {"icon": UIIcons.icon(items[other]["id"]), "verb": "παίρνω"}
+			return {"icon": null, "verb": "γεια!"}
+	return {}
 
 
 func _player_pos(who: int) -> Vector3:
@@ -993,7 +1308,8 @@ func _hand_anchor(who: int) -> Vector3:
 
 
 func _process(delta: float) -> void:
-	player.controls_enabled = not hud.menu.visible
+	player.controls_enabled = not hud.menu.visible and not wardrobe.visible
+	touch.paused = hud.menu.visible or wardrobe.visible
 	for id in peers:
 		var p: Dictionary = peers[id]
 		var scout: Scout = p["scout"]
@@ -1015,11 +1331,12 @@ func _process(delta: float) -> void:
 	for uid in items:
 		var it: Dictionary = items[uid]
 		var held: bool = it["holder"] != 0 and not it["busy"]
-		if held and not it["was_held"]:
-			# gerade aufgehoben: sanft in die Hand statt springen
+		if held and (not it["was_held"] or it.get("shown_holder", 0) != it["holder"]):
+			# gerade aufgehoben oder von einer anderen Hand bekommen: sanft hinüber statt springen
 			it["grab"] = 0.0
 			it["grab_from"] = it["node"].global_transform
 		it["was_held"] = held
+		it["shown_holder"] = it["holder"]
 		if held:
 			var node: RigidBody3D = it["node"]
 			# Mitte des Dings in der Hand, nicht seine Unterseite
@@ -1036,6 +1353,7 @@ func _process(delta: float) -> void:
 				my_held = it["id"]
 
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
+	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
 	_sync(delta)
 
 
@@ -1051,7 +1369,9 @@ func _physics_process(_delta: float) -> void:
 	if not hit.is_empty() and str(hit.collider.get_meta("kind", "")) != "bowl":
 		word = str(hit.collider.get_meta("label", ""))
 	hover_label.visible = word != ""
-	hud.set_aim(not hit.is_empty() and str(hit.collider.get_meta("kind", "")) in ["door", "source", "loose", "cutboard", "bowl"])
+	var kind := "" if hit.is_empty() else str(hit.collider.get_meta("kind", ""))
+	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player"])
+	touch.set_context(_context(kind, hit))
 	if word != "":
 		hover_label.text = word
 		hover_label.position = hit.position + Vector3(0, 0.14, 0)
@@ -1098,7 +1418,11 @@ func _snapshot() -> Dictionary:
 	for id in peers:
 		var p: Dictionary = peers[id]
 		people.append([id, _r(p["pos"].x), _r(p["pos"].y), _r(p["pos"].z), _r(p["yaw"])])
-	return {"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done.keys(), "p": people, "r": recipe_i}
+	var done_list := []
+	for id in done:
+		done_list.append([id, done[id]])
+	return {"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done_list, "p": people, "r": recipe_i,
+		"c": competitive}
 
 
 func _apply_snapshot(s: Dictionary) -> void:
@@ -1147,11 +1471,14 @@ func _apply_snapshot(s: Dictionary) -> void:
 		if not present.has(id):
 			_remove_peer(id)
 	hud.show_room(room_code, peers.size() + 1)
-	if s["done"] != done.keys():
-		done.clear()
-		for id in s["done"]:
-			if Ing.ITEMS.has(str(id)):
-				done[str(id)] = true
+	var now := {}
+	for e in s["done"]:
+		if e is Array and e.size() == 2 and Ing.ITEMS.has(str(e[0])):
+			now[str(e[0])] = int(e[1])
+	var comp := bool(s.get("c", false))
+	if now != done or comp != competitive:
+		done = now
+		competitive = comp
 		_refresh_bowl()
 
 

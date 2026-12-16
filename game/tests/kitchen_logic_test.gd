@@ -189,5 +189,39 @@ func _init() -> void:
 		check("Flaschen und Streuer zurückgestellt", leftover.is_empty())
 	kitchen.reset()
 	check("Neustart leert alles", kitchen.done.is_empty() and kitchen.items.is_empty())
+
+	# --- Namen: Artikel und Formen für die Sätze
+	var P = kitchen.People
+	var forms := []
+	for i in P.NAMES.size():
+		forms.append("%s|%s|%s|%s" % [P.nom(i), P.acc(i), P.to(i), P.voc(i)])
+	check("η Γάτα / τη Γάτα / στη Γάτα", forms[1] == "η Γάτα|τη Γάτα|στη Γάτα|Γάτα")
+	check("ο Σκύλος / τον Σκύλο / στον Σκύλο / Σκύλε", forms[8] == "ο Σκύλος|τον Σκύλο|στον Σκύλο|Σκύλε")
+	check("ο Ελέφαντας / Ελέφαντα", forms[12] == "ο Ελέφαντας|τον Ελέφαντα|στον Ελέφαντα|Ελέφαντα")
+	check("το Δελφίνι / στο Δελφίνι", forms[2] == "το Δελφίνι|το Δελφίνι|στο Δελφίνι|Δελφίνι")
+	check("Aussehen vom Netz wird bereinigt", P.clean({"skin": 999, "hat": "x", "evil": 1}, 3)["skin"] == 999 % Scout.SKIN_COLORS.size()
+		and P.clean({"hat": "x"}, 3)["hat"] == 1 and not P.clean({"evil": 1}, 3).has("evil"))
+
+	# --- Wettkampf allein: wer am meisten hineinlegt, gewinnt
+	await act("recipe", 4, 0.1)   # Pommes: 4 Zutaten
+	await act("mode", true, 0.2)
+	check("Wettkampf an", kitchen.competitive and kitchen.hud.competitive and kitchen.hud.score_label.visible)
+	for id in Ing.RECIPES[4]["items"]:
+		await act("take", id, 0.1)
+		if Ing.needs_cut(id):
+			await act("cut", null, 1.6)
+		await act("bowl", null, 2.2 if Ing.style(id) != "" else 0.8)
+	var me: String = P.nom(kitchen._name_i(1))
+	check("Sieger steht im Ergebnis: %s" % kitchen.hud.celebrate_sub.text,
+		kitchen.hud.celebrate_sub.text == "Κερδίζει %s με 4 υλικά!" % me)
+	check("Name an jeder Zutat", kitchen.hud.checklist_rows.values().all(func(r): return r["who"].visible))
+	await act("mode", false, 0.2)
+	check("wieder gemeinsam", not kitchen.competitive and not kitchen.hud.score_label.visible)
+	await act("emote", "clap", 0.1)
+	check("Emote: „Μπράβο!“", said() == "Μπράβο!")
+	await act("emote", "evil", 0.1)
+	check("unbekanntes Emote ignoriert", said() == "Μπράβο!")
+	await act("player", 99, 0.1)
+	check("unbekannte Figur ignoriert", said() == "Μπράβο!")
 	print("RESULT: %s" % ("OK" if failed == 0 else "%d FEHLER" % failed))
 	quit(failed)

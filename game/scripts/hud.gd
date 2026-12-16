@@ -6,9 +6,13 @@ signal play_solo
 signal host_room
 signal join_room(code: String)
 signal recipe_pick(index: int)
+signal mode_pick(competitive: bool)
+signal emote_pick(id: String)
+signal open_wardrobe
 
 const Ing := preload("res://scripts/ingredients.gd")
 const UI := preload("res://scripts/ui_theme.gd")
+const People := preload("res://scripts/people.gd")
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 var recipe: Dictionary = {}
@@ -50,6 +54,12 @@ var recipe_card: PanelContainer
 var cross_ring: Panel
 var touch_mode := false
 var is_host := true
+## Wettkampf: Umschalter (Μαζί / Αγώνας) und Punktestand auf der Rezeptkarte
+var mode_buttons: Array[Button] = []
+var score_label: Label
+var competitive := false
+var emote_bar: PanelContainer
+var wardrobe_button: Button
 ## Bedienelemente, die Touch-Steuerung nicht als Umschauen/Gehen werten darf
 var touch_blockers: Array[Control] = []
 var _keypad_opened := 0
@@ -71,6 +81,9 @@ func _process(delta: float) -> void:
 	var playing := not menu.visible
 	recipe_card.visible = playing
 	hints_panel.visible = playing and not touch_mode
+	wardrobe_button.visible = playing
+	if not playing:
+		emote_bar.visible = false
 	cross_dot.visible = playing
 	cross_ring.visible = playing
 	room_panel.modulate.a = 1.0 if playing else 0.0
@@ -162,6 +175,28 @@ func _build_hud() -> void:
 	progress_label = UI.label("", 16, UI.INK, UI.display_font())
 	prog_row.add_child(progress_label)
 	col.add_child(prog_row)
+	# Gemeinsam kochen oder Wettkampf (nur der Host schaltet um, alle sehen es)
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 6)
+	for i in 2:
+		var b := Button.new()
+		b.text = ["Μαζί", "Αγώνας"][i]
+		b.focus_mode = Control.FOCUS_NONE
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.add_theme_font_override("font", UI.display_font())
+		b.add_theme_font_size_override("font_size", 16)
+		var on := i == 1
+		b.pressed.connect(func(): mode_pick.emit(on))
+		mode_buttons.append(b)
+		touch_blockers.append(b)
+		mode_row.add_child(b)
+	col.add_child(mode_row)
+	score_label = UI.label("", 15, UI.INK, UI.title_font())
+	score_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_label.visible = false
+	col.add_child(score_label)
+	_style_mode()
 	recipe_rows = VBoxContainer.new()
 	recipe_rows.add_theme_constant_override("separation", 4)
 	col.add_child(recipe_rows)
@@ -278,8 +313,8 @@ func _build_hud() -> void:
 	# Tastenhilfe unten: kleine Tasten mit dem griechischen Verb daneben, direkt über dem Bild
 	var hints := HBoxContainer.new()
 	hints.add_theme_constant_override("separation", 18)
-	for h in [["Κλικ", "παίρνω · ανοίγω · κόβω · βάζω"], ["Δεξί κλικ", "αφήνω"], ["W A S D", "περπατάω"],
-			["1–6", "συνταγή"], ["F", "γεια!"], ["R", "ξανά"], ["Esc", "ποντίκι"]]:
+	for h in [["Κλικ", "παίρνω · κόβω · βάζω · δίνω"], ["Δεξί κλικ", "αφήνω"], ["W A S D", "περπατάω"],
+			["E", "γεια · μπράβο"], ["C", "ο χαρακτήρας μου"], ["R", "ξανά"], ["Esc", "ποντίκι"]]:
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 6)
 		var cap := UI.keycap(h[0], 13)
@@ -305,6 +340,37 @@ func _build_hud() -> void:
 	start_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(start_panel)
 
+	# Eigene Figur einstellen (oben rechts)
+	wardrobe_button = UI.button("Ο χαρακτήρας μου", false, 16)
+	wardrobe_button.pressed.connect(func(): open_wardrobe.emit())
+	wardrobe_button.anchor_left = 1.0
+	wardrobe_button.anchor_right = 1.0
+	wardrobe_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	wardrobe_button.offset_right = -18
+	wardrobe_button.offset_top = 16
+	wardrobe_button.visible = false
+	touch_blockers.append(wardrobe_button)
+	add_child(wardrobe_button)
+
+	# Emotes: Sätze zum Anklicken, die Figur macht die Bewegung dazu
+	var eb := HBoxContainer.new()
+	eb.add_theme_constant_override("separation", 8)
+	for e in People.EMOTES:
+		var b := UI.button(e[1], false, 19)
+		var id: String = e[0]
+		b.pressed.connect(func():
+			emote_bar.visible = false
+			emote_pick.emit(id))
+		touch_blockers.append(b)
+		eb.add_child(b)
+	emote_bar = UI.panel(eb, UI.card(UI.PAPER, 22, 12))
+	emote_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	emote_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	emote_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	emote_bar.offset_bottom = -150
+	emote_bar.visible = false
+	add_child(emote_bar)
+
 	var room := VBoxContainer.new()
 	room.add_theme_constant_override("separation", 0)
 	room.add_child(UI.label("Κωδικός τάξης", 14, UI.INK_SOFT, UI.title_font()))
@@ -319,7 +385,7 @@ func _build_hud() -> void:
 	room_panel.anchor_right = 1.0
 	room_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	room_panel.offset_right = -18
-	room_panel.offset_top = 16
+	room_panel.offset_top = 78
 	room_panel.custom_minimum_size = Vector2(200, 0)
 	room_panel.visible = false
 	add_child(room_panel)
@@ -379,6 +445,11 @@ func set_recipe(index: int, r: Dictionary) -> void:
 		var gr := UI.label(Ing.card_name(r, id), 19, UI.INK, UI.title_font())
 		gr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(gr)
+		# Wettkampf: wer diese Zutat hineingelegt hat (Name in der Farbe der Figur)
+		var who := UI.sticker("", 15, UI.SUN)
+		who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		who.visible = false
+		line.add_child(who)
 		# Häkchen-Kreis: leer, beim Erledigen grün mit hellem Haken (gezeichnet)
 		var check := _circle(26.0, UI.CREAM, UI.INK, 2)
 		check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -401,9 +472,9 @@ func set_recipe(index: int, r: Dictionary) -> void:
 		row_style.content_margin_bottom = 2
 		var row := UI.panel(line, row_style)
 		recipe_rows.add_child(row)
-		checklist_rows[id] = {"row": row, "mark": mark, "gr": gr, "check": check, "style": row_style}
+		checklist_rows[id] = {"row": row, "mark": mark, "gr": gr, "check": check, "style": row_style, "who": who}
 	progress.max_value = r["items"].size()
-	refresh({})
+	refresh({}, {}, competitive)
 
 
 ## Nur wer die Küche leitet, kann das Rezept wechseln.
@@ -412,13 +483,26 @@ func set_host(on: bool) -> void:
 	for b in arrows:
 		b.modulate.a = 1.0 if on else 0.0
 		b.disabled = not on
+	_style_mode()
 	refresh_next()
 
 
-func refresh(done: Dictionary) -> void:
+## done: Zutat -> wer sie hineingelegt hat; people: Spieler -> {"name", "color"}; comp: Wettkampf an?
+func refresh(done: Dictionary, people := {}, comp := false) -> void:
+	if comp != competitive:
+		competitive = comp
+		_style_mode()
+	var counts := {}
 	for id in checklist_rows:
 		var r: Dictionary = checklist_rows[id]
 		var is_done: bool = done.has(id)
+		var who_label := r["who"] as Label
+		who_label.visible = comp and is_done
+		if who_label.visible:
+			var p: Dictionary = people.get(done[id], {"name": "?", "color": UI.PAPER_3})
+			who_label.text = p["name"]
+			who_label.add_theme_color_override("font_color", p["color"])
+			counts[p["name"]] = [int(counts.get(p["name"], [0])[0]) + 1, p["color"]]
 		(r["mark"] as Control).visible = is_done
 		(r["gr"] as Label).add_theme_color_override("font_color", UI.LEAF_DARK if is_done else UI.INK)
 		var cs := (r["check"] as Panel).get_theme_stylebox("panel") as StyleBoxFlat
@@ -428,6 +512,12 @@ func refresh(done: Dictionary) -> void:
 			UI.pop(r["check"], 1.45, 0.45)
 			UI.pop(r["row"], 1.04, 0.35)
 	_done_before = done.duplicate()
+	# Punktestand: wer am meisten hineingelegt hat, zuerst
+	score_label.visible = comp
+	var names := counts.keys()
+	names.sort_custom(func(a, b): return counts[a][0] > counts[b][0])
+	score_label.text = " · ".join(PackedStringArray(names.map(func(n): return "%s %d" % [n, counts[n][0]]))) \
+		if not names.is_empty() else "Ποιος βάζει τα περισσότερα;"
 	var tw := create_tween()
 	tw.tween_property(progress, "value", float(done.size()), 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	progress_label.text = "%d / %d" % [done.size(), int(progress.max_value)]
@@ -442,14 +532,25 @@ func refresh_next() -> void:
 		UI.pop(next_button, 1.08, 0.4)
 	next_button.visible = show
 	next_button.text = "Επόμενη συνταγή" if touch_mode else "Επόμενη συνταγή  (Tab)"
+	wardrobe_button.text = "Ο χαρακτήρας μου" if touch_mode else "Ο χαρακτήρας μου  (C)"
 
 
 func set_touch_mode(on: bool) -> void:
 	touch_mode = on
 	hints_panel.visible = not on
-	held_panel.offset_bottom = -345 if on else -56
+	held_panel.visible = not on   # auf Touch zeigt der Ablegen-Knopf, was man hält
 	# über den Touch-Knöpfen, damit nichts verdeckt wird
 	feedback_panel.offset_bottom = -270 if on else -84
+	# Touch: rechts über dem Emote-Knopf, sonst mittig über der Tastenhilfe
+	if on:
+		emote_bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		emote_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+		emote_bar.offset_right = -24
+		emote_bar.offset_bottom = -410
+	else:
+		emote_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		emote_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		emote_bar.offset_bottom = -150
 	refresh_next()
 
 
@@ -570,6 +671,9 @@ func _build_menu() -> void:
 	var solo := UI.button("Παίζω μόνος / μόνη", true, 21)
 	solo.pressed.connect(func(): play_solo.emit())
 	box.add_child(solo)
+	var me := UI.button("Ο χαρακτήρας μου", false, 18)
+	me.pressed.connect(func(): open_wardrobe.emit())
+	box.add_child(me)
 	var host := UI.button("Ανοίγω τάξη (εκπαιδευτικός)", false, 18)
 	host.pressed.connect(func(): host_room.emit())
 	box.add_child(host)
@@ -686,3 +790,34 @@ func _key(text: String, size: Vector2) -> Button:
 	var b := UI.button(text, false, 24 if text.length() == 1 else 19)
 	b.custom_minimum_size = size
 	return b
+
+
+# ---------------------------------------------------------------- Wettkampf, Emotes
+
+## Umschalter Μαζί / Αγώνας: der aktive Teil sonnengelb. Nur der Host kann drücken.
+func _style_mode() -> void:
+	for i in mode_buttons.size():
+		var b := mode_buttons[i]
+		var on := (i == 1) == competitive
+		var base := UI.SUN if on else UI.CREAM
+		for state in ["normal", "hover", "focus", "disabled"]:
+			b.add_theme_stylebox_override(state, UI.inked(base, 16, 3 if on else 2, 2, Vector4(10, 4, 10, 5)))
+		b.add_theme_stylebox_override("pressed", UI.inked(base.darkened(0.1), 16, 1, 2, Vector4(10, 6, 10, 3)))
+		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color", "font_disabled_color"]:
+			b.add_theme_color_override(c, UI.INK if on else UI.INK_SOFT)
+		b.disabled = not is_host
+		b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if is_host else Control.CURSOR_ARROW
+
+
+func toggle_emotes() -> void:
+	emote_bar.visible = not emote_bar.visible and not menu.visible
+	if emote_bar.visible:
+		UI.pop(emote_bar, 1.05, 0.3)
+
+
+func emotes_open() -> bool:
+	return emote_bar.visible
+
+
+func close_emotes() -> void:
+	emote_bar.visible = false

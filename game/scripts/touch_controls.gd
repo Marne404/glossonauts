@@ -1,21 +1,23 @@
 extends CanvasLayer
-## Touch-Steuerung für Tablet/Handy (Web).
-## Geräte mit Touchscreen UND Tastatur/Maus/Gamepad (z. B. ROG Ally, Laptops mit Touch):
-## Die Knöpfe erscheinen erst, wenn wirklich der Bildschirm berührt wird, und verschwinden wieder,
-## sobald Tastatur, Maus oder Gamepad benutzt werden. Tastatur und Maus funktionieren immer.
-##   Linke Bildschirmhälfte: Joystick (gehen)
-##   Rechte Bildschirmhälfte: ziehen = umschauen, kurz tippen = Aktion (wie Linksklick)
-##   Buttons: Ablegen (wie Rechtsklick), Winken, Nochmal (nur Host)
+## Touch-Steuerung für Tablets und Handys (Web), nach dem Vorbild von xppvp:
+##   Links: Joystick genau dort, wo der Daumen landet; zieht man weiter, wandert er mit.
+##   Rechts: wischen = umschauen, kurz tippen = anfassen (wie Linksklick).
+##   Großer Knopf unten rechts: anfassen. Er zeigt, was passiert (Bild + Verb: παίρνω, κόβω, βάζω, δίνω …),
+##     und man kann vom Knopf aus weiterwischen und sich dabei umschauen.
+##   Knopf mit dem Bild des Gehaltenen: ablegen (nur, wenn man etwas hält).
+##   Kleine Knöpfe: Emotes, von vorn (nur Host).
+## Alles halbtransparent, damit die Küche sichtbar bleibt. Die Größen wachsen mit der Bildschirmhöhe.
+## Geräte mit Touchscreen UND Tastatur/Maus/Gamepad (z. B. ROG Ally, Laptops mit Touch): Die Knöpfe erscheinen
+## erst, wenn wirklich der Bildschirm berührt wird, und verschwinden wieder bei Tastatur, Maus oder Gamepad.
 
-signal interact            # kurzes Tippen / Aktions-Button (Linksklick)
+signal interact            # Tippen / großer Knopf (Linksklick)
 signal put_down            # Ablegen (Rechtsklick)
-signal wave
+signal emotes              # Emote-Leiste auf und zu
 signal restart
 signal mode_changed(touch: bool)   # Touch-Knöpfe ein-/ausgeblendet
 
 const UI := preload("res://scripts/ui_theme.gd")
-const STICK_RADIUS := 90.0
-const LOOK_SENS := 0.005
+const LOOK_SENS := 0.0042
 const TAP_MAX_TIME := 0.25
 const TAP_MAX_MOVE := 14.0
 
@@ -25,6 +27,8 @@ var move := Vector2.ZERO
 var look_delta := Vector2.ZERO
 ## Andere Bedienelemente (z. B. Pfeile der Rezeptkarte): Berührungen dort sind kein Gehen/Umschauen
 var blockers: Array[Control] = []
+## Die Rezeptkarte: der Joystick-Hinweis wird daneben gezeichnet, nicht darunter
+var avoid: Control = null
 ## Das Gerät hat einen Touchscreen und das Spiel läuft (Menü zu)
 var enabled := false:
 	set(v):
@@ -38,21 +42,33 @@ var shown := false:
 		shown = v
 		_update_visible()
 		mode_changed.emit(v)
+## Ein Fenster liegt darüber (Garderobe, Menü): nichts annehmen
+var paused := false:
+	set(v):
+		if v == paused:
+			return
+		paused = v
+		if v:
+			_reset()
+		if _root:
+			_root.visible = enabled and shown and not v
 ## Auch vor dem Spielstart mitzählen: womit wurde zuletzt bedient?
 var last_was_touch := false
 var _last_touch_ms := -100000
 
 var _root: Control
-var _stick_base: Panel
-var _stick_knob: Panel
-var _restart_button: Button
-var _stick_id := -1
-var _stick_origin := Vector2.ZERO
-var _look_id := -1
-var _look_last := Vector2.ZERO
-var _look_start := Vector2.ZERO
-var _look_moved := 0.0
-var _look_time := 0.0
+var _restart_visible := true
+## Was der große Knopf gerade tut: {"icon": Texture2D, "verb": String}
+var _context := {}
+var _held_icon: Texture2D = null
+## Finger -> Rolle ("joy", "look", "act", "put", "emo", "again")
+var _role := {}
+var _at := {}
+var _start := {}
+var _moved := {}
+var _time := {}
+var _origin := Vector2.ZERO
+var _knob := Vector2.ZERO
 
 
 static func is_touch_device() -> bool:
@@ -69,24 +85,8 @@ func _ready() -> void:
 	_root = Control.new()
 	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.draw.connect(_draw_controls)
 	add_child(_root)
-
-	_stick_base = _circle(STICK_RADIUS * 2.0, Color(UI.CREAM, 0.3), Color(UI.INK, 0.55))
-	_stick_knob = _circle(STICK_RADIUS, Color(UI.SUN, 0.85), Color(UI.INK, 0.9))
-	_stick_base.visible = false
-	_stick_knob.visible = false
-	_root.add_child(_stick_base)
-	_root.add_child(_stick_knob)
-
-	# Buttons unten rechts
-	var put := _round_button("Αφήνω", 150.0, func(): put_down.emit())
-	_place(put, Vector2(1, 1), Vector2(-190, -190))
-	var act := _round_button("Αγγίζω", 150.0, func(): interact.emit(), true)
-	_place(act, Vector2(1, 1), Vector2(-360, -170))
-	var hi := _round_button("👋", 90.0, func(): wave.emit())
-	_place(hi, Vector2(1, 1), Vector2(-120, -330))
-	_restart_button = _round_button("↻", 90.0, func(): restart.emit())
-	_place(_restart_button, Vector2(1, 1), Vector2(-230, -330))
 	_root.visible = false
 
 
@@ -97,13 +97,28 @@ func active() -> bool:
 
 func _update_visible() -> void:
 	if _root:
-		_root.visible = enabled and shown
+		_root.visible = enabled and shown and not paused
 	if not (enabled and shown):
 		_reset()
 
 
 func set_restart_visible(v: bool) -> void:
-	_restart_button.visible = v
+	_restart_visible = v
+	_root.queue_redraw()
+
+
+## Was man anschaut (kitchen.gd, jedes Bild): Bild und Verb für den großen Knopf.
+func set_context(c: Dictionary) -> void:
+	if c.get("verb", "") != _context.get("verb", "") or c.get("icon") != _context.get("icon"):
+		_context = c
+		_root.queue_redraw()
+
+
+## Was man hält (null = nichts): zeigt den Ablegen-Knopf mit diesem Bild.
+func set_held(icon: Texture2D) -> void:
+	if icon != _held_icon:
+		_held_icon = icon
+		_root.queue_redraw()
 
 
 func take_look() -> Vector2:
@@ -111,6 +126,56 @@ func take_look() -> Vector2:
 	look_delta = Vector2.ZERO
 	return d * LOOK_SENS
 
+
+# ---------------------------------------------------------------- Lage der Knöpfe
+
+## Eine Einheit: 1 bei 720 Pixel Höhe (wächst auf großen Tablets mit)
+func _u() -> float:
+	return clampf(_root.size.y / 720.0, 0.8, 1.6)
+
+
+func _act_at() -> Vector2:
+	return _root.size - Vector2(150, 175) * _u()
+
+
+func _act_r() -> float:
+	return 74.0 * _u()
+
+
+func _put_at() -> Vector2:
+	return _root.size - Vector2(318, 118) * _u()
+
+
+func _put_r() -> float:
+	return 52.0 * _u()
+
+
+func _emo_at() -> Vector2:
+	return _root.size - Vector2(78, 338) * _u()
+
+
+func _again_at() -> Vector2:
+	return _root.size - Vector2(180, 350) * _u()
+
+
+func _small_r() -> float:
+	return 36.0 * _u()
+
+
+func _stick_r() -> float:
+	return 70.0 * _u()
+
+
+func _ghost_at() -> Vector2:
+	var at := Vector2(150 * _u(), _root.size.y - 150 * _u())
+	if avoid and avoid.is_visible_in_tree():
+		var r := avoid.get_global_rect()
+		if r.end.y > at.y - _stick_r():
+			at.x = maxf(at.x, r.end.x + _stick_r() + 40 * _u())
+	return at
+
+
+# ---------------------------------------------------------------- Eingabe
 
 func _input(event: InputEvent) -> void:
 	var touching := event is InputEventScreenTouch or event is InputEventScreenDrag
@@ -122,7 +187,7 @@ func _input(event: InputEvent) -> void:
 		if shown:
 			shown = false
 		return
-	if not enabled:
+	if not enabled or paused:
 		return
 	if touching and not shown:
 		shown = true
@@ -134,10 +199,10 @@ func _input(event: InputEvent) -> void:
 			_touch_up(t.index, t.position)
 	elif event is InputEventScreenDrag:
 		var d := event as InputEventScreenDrag
-		_touch_drag(d.index, d.position, d.relative)
+		_touch_drag(d.index, d.position)
 
 
-## Tastatur, echte Maus oder Gamepad (Maus-Ereignisse, die Godot aus Berührungen nachbildet, zählen nicht).
+## Tastatur, echte Maus oder Gamepad (Maus-Ereignisse, die Godot oder der Browser aus Berührungen nachbilden, zählen nicht).
 func _is_other_device(event: InputEvent) -> bool:
 	if event is InputEventKey:
 		return (event as InputEventKey).pressed
@@ -155,120 +220,193 @@ func _is_other_device(event: InputEvent) -> bool:
 
 
 func _process(delta: float) -> void:
-	if _look_id != -1:
-		_look_time += delta
+	for i in _time:
+		_time[i] += delta
 
 
 func _touch_down(index: int, pos: Vector2) -> void:
-	if _over_button(pos):
+	if _over_blocker(pos):
 		return
-	var half := get_viewport().get_visible_rect().size.x * 0.5
-	if pos.x < half and _stick_id == -1:
-		_stick_id = index
-		_stick_origin = pos
-		_stick_base.position = pos - _stick_base.size / 2.0
-		_stick_knob.position = pos - _stick_knob.size / 2.0
-		_stick_base.visible = true
-		_stick_knob.visible = true
-	elif pos.x >= half and _look_id == -1:
-		_look_id = index
-		_look_start = pos
-		_look_last = pos
-		_look_moved = 0.0
-		_look_time = 0.0
+	var role := "look"
+	if pos.distance_to(_act_at()) < _act_r() * 1.2:
+		role = "act"
+		interact.emit()
+	elif _held_icon != null and pos.distance_to(_put_at()) < _put_r() * 1.25:
+		role = "put"
+		put_down.emit()
+	elif pos.distance_to(_emo_at()) < _small_r() * 1.3:
+		role = "emo"
+		emotes.emit()
+	elif _restart_visible and pos.distance_to(_again_at()) < _small_r() * 1.3:
+		role = "again"
+		restart.emit()
+	elif pos.x < _root.size.x * 0.45 and not "joy" in _role.values():
+		role = "joy"
+		_origin = pos
+		_knob = pos
+	_role[index] = role
+	_at[index] = pos
+	_start[index] = pos
+	_moved[index] = 0.0
+	_time[index] = 0.0
+	_root.queue_redraw()
 
 
-func _touch_up(index: int, pos: Vector2) -> void:
-	if index == _stick_id:
-		_stick_id = -1
-		move = Vector2.ZERO
-		_stick_base.visible = false
-		_stick_knob.visible = false
-	elif index == _look_id:
-		if _look_time <= TAP_MAX_TIME and _look_moved <= TAP_MAX_MOVE:
-			interact.emit()
-		_look_id = -1
-
-
-func _touch_drag(index: int, pos: Vector2, rel: Vector2) -> void:
-	if index == _stick_id:
-		var off := (pos - _stick_origin).limit_length(STICK_RADIUS)
-		_stick_knob.position = _stick_origin + off - _stick_knob.size / 2.0
-		move = off / STICK_RADIUS
-		if move.length() < 0.15:
+func _touch_up(index: int, _pos: Vector2) -> void:
+	if not _role.has(index):
+		return
+	match _role[index]:
+		"joy":
 			move = Vector2.ZERO
-	elif index == _look_id:
-		_look_moved = maxf(_look_moved, pos.distance_to(_look_start))
-		# Delta aus eigener Fingerposition statt event.relative (robust bei Multi-Touch)
-		var step := pos - _look_last
-		_look_last = pos
-		if step.length() < 200.0:
-			look_delta += step
+		"look":
+			if _time[index] <= TAP_MAX_TIME and _moved[index] <= TAP_MAX_MOVE:
+				interact.emit()
+	for d in [_role, _at, _start, _moved, _time]:
+		d.erase(index)
+	_root.queue_redraw()
+
+
+func _touch_drag(index: int, pos: Vector2) -> void:
+	if not _role.has(index):
+		return
+	_moved[index] = maxf(_moved[index], pos.distance_to(_start[index]))
+	match _role[index]:
+		"joy":
+			_knob = pos
+			var d := _knob - _origin
+			var r := _stick_r()
+			if d.length() > r:
+				# der Joystick wandert mit dem Daumen mit
+				_origin = _knob - d.normalized() * r
+				d = _knob - _origin
+			move = d / r if d.length() > r * 0.12 else Vector2.ZERO
+			_root.queue_redraw()
+		"look", "act", "put":
+			# Delta aus der eigenen Fingerposition statt event.relative (im Browser verwechselt Godot
+			# dort die Finger, sobald zwei auf dem Bildschirm sind)
+			var step: Vector2 = pos - _at[index]
+			_at[index] = pos
+			if step.length() < 200.0:
+				look_delta += step
 
 
 func _reset() -> void:
 	move = Vector2.ZERO
 	look_delta = Vector2.ZERO
-	_stick_id = -1
-	_look_id = -1
-	if _stick_base:
-		_stick_base.visible = false
-		_stick_knob.visible = false
+	for d in [_role, _at, _start, _moved, _time]:
+		d.clear()
+	if _root:
+		_root.queue_redraw()
 
 
-func _over_button(pos: Vector2) -> bool:
-	for child in _root.get_children():
-		if child is Button and child.visible and child.get_global_rect().has_point(pos):
-			return true
+func _over_blocker(pos: Vector2) -> bool:
 	for c in blockers:
-		if c.is_visible_in_tree() and c.get_global_rect().has_point(pos):
+		if c.is_visible_in_tree() and c.get_global_rect().grow(6).has_point(pos):
 			return true
 	return false
 
 
-# ---------------------------------------------------------------- Bausteine
+# ---------------------------------------------------------------- Zeichnen
 
-func _place(c: Control, anchor: Vector2, offset: Vector2) -> void:
-	c.anchor_left = anchor.x
-	c.anchor_right = anchor.x
-	c.anchor_top = anchor.y
-	c.anchor_bottom = anchor.y
-	c.position = Vector2.ZERO
-	c.offset_left = offset.x
-	c.offset_top = offset.y
-	c.offset_right = offset.x + c.custom_minimum_size.x
-	c.offset_bottom = offset.y + c.custom_minimum_size.y
+const DARK := Color(0.1, 0.12, 0.09, 0.5)
+const LIGHT := Color(1, 0.98, 0.92, 0.6)
+const RIM := Color(1, 0.98, 0.92, 0.8)
+const WHITE := Color(1, 1, 1, 0.95)
 
 
-func _circle(diameter: float, fill: Color, border: Color) -> Panel:
-	var p := Panel.new()
-	p.custom_minimum_size = Vector2(diameter, diameter)
-	p.size = Vector2(diameter, diameter)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = fill
-	sb.set_corner_radius_all(int(diameter / 2.0))
-	sb.set_border_width_all(4)
-	sb.border_color = border
-	p.add_theme_stylebox_override("panel", sb)
-	return p
+func _draw_controls() -> void:
+	var u := _u()
+	# Joystick (sonst ein blasser Hinweis, wo man ihn findet)
+	if "joy" in _role.values():
+		_root.draw_circle(_origin, _stick_r(), Color(0, 0, 0, 0.16))
+		_root.draw_arc(_origin, _stick_r(), 0, TAU, 48, Color(1, 1, 1, 0.35), 2.0 * u, true)
+		var knob := _origin + (_knob - _origin).limit_length(_stick_r())
+		_root.draw_circle(knob, _stick_r() * 0.5, Color(UI.SUN, 0.75))
+		_root.draw_arc(knob, _stick_r() * 0.5, 0, TAU, 40, Color(UI.INK, 0.6), 2.5 * u, true)
+	else:
+		var g := _ghost_at()
+		_root.draw_arc(g, _stick_r(), 0, TAU, 48, Color(1, 1, 1, 0.28), 2.0 * u, true)
+		_root.draw_circle(g, _stick_r() * 0.5, Color(0.1, 0.1, 0.1, 0.3))
+		_root.draw_arc(g, _stick_r() * 0.5, 0, TAU, 40, Color(1, 1, 1, 0.4), 2.0 * u, true)
+	# Großer Knopf: was man anschaut (Bild) oder eine Hand, darunter das Verb
+	var a := _act_at()
+	_button(a, _act_r(), "act" in _role.values(), true)
+	var icon: Texture2D = _context.get("icon")
+	if icon:
+		_icon(icon, a, _act_r() * 1.05)
+	else:
+		_hand(a, _act_r() * 0.62)
+	_word(str(_context.get("verb", "")), a + Vector2(0, _act_r() + 24 * u), 22)
+	# Ablegen: Bild des Gehaltenen
+	if _held_icon:
+		var p := _put_at()
+		_button(p, _put_r(), "put" in _role.values(), false)
+		_icon(_held_icon, p + Vector2(0, -4 * u), _put_r() * 0.95)
+		_arrow_down(p + Vector2(_put_r() * 0.55, _put_r() * 0.5), _put_r() * 0.32)
+		_word("αφήνω", p + Vector2(0, _put_r() + 20 * u), 18)
+	# Emotes: Gesicht
+	var e := _emo_at()
+	_button(e, _small_r(), "emo" in _role.values(), false)
+	_smiley(e, _small_r() * 0.55)
+	# Von vorn (nur Host)
+	if _restart_visible:
+		var r := _again_at()
+		_button(r, _small_r(), "again" in _role.values(), false)
+		_again(r, _small_r() * 0.48)
 
 
-func _round_button(text: String, diameter: float, action: Callable, primary := false) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(diameter, diameter)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_override("font", UI.display_font())
-	b.add_theme_font_size_override("font_size", 22 if diameter > 100.0 else 36)
-	for c in ["font_color", "font_pressed_color", "font_hover_color", "font_focus_color"]:
-		b.add_theme_color_override(c, UI.INK)
-	# wie die Knöpfe in Fern: Tintenkante, harter Schatten, sinkt beim Drücken ein
-	var fill := Color(UI.SUN, 0.92) if primary else Color(UI.CREAM, 0.85)
-	for state in ["normal", "hover", "pressed", "focus"]:
-		var down: bool = state == "pressed"
-		var sb := UI.inked(fill.darkened(0.12) if down else fill, int(diameter / 2.0), 1 if down else 6, 3, Vector4.ZERO)
-		b.add_theme_stylebox_override(state, sb)
-	b.pressed.connect(action)
-	_root.add_child(b)
-	return b
+func _button(c: Vector2, r: float, pressed: bool, primary: bool) -> void:
+	var fill := Color(UI.SUN, 0.62) if primary and not pressed else (LIGHT if pressed else DARK)
+	_root.draw_circle(c, r, fill)
+	_root.draw_arc(c, r, 0, TAU, 64, RIM, 2.5 * _u(), true)
+
+
+func _icon(tex: Texture2D, c: Vector2, side: float) -> void:
+	_root.draw_texture_rect(tex, Rect2(c - Vector2(side, side) / 2.0, Vector2(side, side)), false)
+
+
+func _word(text: String, at: Vector2, size: int) -> void:
+	if text == "":
+		return
+	var font := UI.display_font()
+	var fs := int(size * _u())
+	var w := 260.0 * _u()
+	var pos := at + Vector2(-w / 2.0, fs * 0.35)
+	_root.draw_string_outline(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, int(6 * _u()), Color(UI.INK, 0.9))
+	_root.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, UI.CREAM)
+
+
+## Hand wie bei den Figuren: Fäustling mit Daumen
+func _hand(c: Vector2, s: float) -> void:
+	var pts := PackedVector2Array()
+	for i in 24:
+		var t := TAU * i / 24.0
+		pts.append(c + Vector2(cos(t) * s * 0.58, sin(t) * s * 0.72 - s * 0.08))
+	_root.draw_colored_polygon(pts, WHITE)
+	var thumb := PackedVector2Array()
+	for i in 16:
+		var t := TAU * i / 16.0
+		thumb.append(c + Vector2(-s * 0.62, s * 0.05) + Vector2(cos(t) * s * 0.22, sin(t) * s * 0.34).rotated(-0.6))
+	_root.draw_colored_polygon(thumb, WHITE)
+	_root.draw_rect(Rect2(c + Vector2(-s * 0.34, s * 0.55), Vector2(s * 0.68, s * 0.42)), WHITE)
+
+
+func _arrow_down(c: Vector2, s: float) -> void:
+	_root.draw_circle(c, s * 1.15, Color(UI.INK, 0.8))
+	_root.draw_colored_polygon(PackedVector2Array([c + Vector2(-s * 0.7, -s * 0.05), c + Vector2(s * 0.7, -s * 0.05),
+		c + Vector2(0, s * 0.75)]), WHITE)
+	_root.draw_rect(Rect2(c + Vector2(-s * 0.25, -s * 0.75), Vector2(s * 0.5, s * 0.75)), WHITE)
+
+
+func _smiley(c: Vector2, s: float) -> void:
+	_root.draw_arc(c, s, 0, TAU, 40, WHITE, s * 0.18, true)
+	_root.draw_circle(c + Vector2(-s * 0.36, -s * 0.25), s * 0.14, WHITE)
+	_root.draw_circle(c + Vector2(s * 0.36, -s * 0.25), s * 0.14, WHITE)
+	_root.draw_arc(c + Vector2(0, s * 0.02), s * 0.5, 0.35, PI - 0.35, 20, WHITE, s * 0.16, true)
+
+
+func _again(c: Vector2, s: float) -> void:
+	_root.draw_arc(c, s, -PI * 0.35, PI * 1.25, 32, WHITE, s * 0.26, true)
+	var tip := c + Vector2(cos(-PI * 0.35), sin(-PI * 0.35)) * s
+	_root.draw_colored_polygon(PackedVector2Array([tip + Vector2(-s * 0.5, -s * 0.2), tip + Vector2(s * 0.35, -s * 0.45),
+		tip + Vector2(s * 0.15, s * 0.45)]), WHITE)
