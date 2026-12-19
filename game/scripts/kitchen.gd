@@ -538,12 +538,12 @@ func _on_door_moved(i: int, open: bool) -> void:
 	if d["name"] == "η βρύση":
 		sfx.play("tap", at)
 	elif d["type"] == "drawer":
-		sfx.play("drawer", at)
+		sfx.play("drawer_open" if open else "drawer_close", at)
 	elif open:
 		sfx.play("door_open", at)
 	else:
 		# das Zufallen hört man, wenn die Tür ankommt
-		get_tree().create_timer(0.3).timeout.connect(func(): sfx.play("door_close", at))
+		get_tree().create_timer(0.22).timeout.connect(func(): sfx.play("door_close", at))
 
 
 ## Mein Wunsch: Als Mitspieler an den Host schicken, sonst selbst ausführen.
