@@ -49,6 +49,17 @@ var doors: Array[Dictionary] = []
 ## Eine Tür, Schublade, Klappe oder der Wasserhahn bewegt sich (nicht beim sofortigen Setzen)
 signal door_moved(index: int, open: bool)
 const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
+## Unter dem Wasserstrahl (dort wird gewaschen)
+const WASH_POS := Vector3(1.1, COUNTER_Y + 0.06, -3.66)
+const STOVE_POS := Vector3(3.32, 0.0, -3.54)
+## Freie Kochplatten (auf der vierten steht der Eintopf): Oberseite, dort steht eine Pfanne
+const BURNERS: Array[Vector3] = [Vector3(3.06, 0.934, -3.32), Vector3(3.58, 0.934, -3.32), Vector3(3.58, 0.934, -3.76)]
+## Wo das Blech im Ofen steht
+const OVEN_SPOT := Vector3(3.32, 0.092, -3.52)
+## Schalter am Herd: "hob" (τα μάτια) und "oven" (ο φούρνος) -> Nummer in doors
+var switches := {}
+## Nummer der Ofenklappe in doors
+var oven_flap := -1
 var knife: Node3D
 ## Schubladen (Node3D, bewegt sich beim Öffnen mit), von links nach rechts
 var drawers: Array[Node3D] = []
@@ -89,12 +100,18 @@ func set_door(index: int, open: bool, instant := false) -> void:
 		node.visible = open
 	for entry in d["nodes"]:
 		var node: Node3D = entry["node"]
-		var prop: String = {"hinge": "rotation:y", "drawer": "position:z", "flap": "rotation:x"}[d["type"]]
+		var prop: String = {"hinge": "rotation:y", "drawer": "position:z", "flap": "rotation:x", "knob": "rotation:z"}[d["type"]]
 		var value: float = entry["open"] if open else entry["closed"]
+		# eine noch laufende Bewegung (z. B. Zuklappen beim Neustart) darf die neue nicht überschreiben
+		var running = entry.get("tween")
+		if running is Tween and (running as Tween).is_valid():
+			(running as Tween).kill()
 		if instant:
 			node.set_indexed(prop, value)
 		else:
-			create_tween().tween_property(node, prop, value, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			var tw := create_tween()
+			tw.tween_property(node, prop, value, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			entry["tween"] = tw
 
 
 ## Läuft gerade Wasser?
@@ -102,10 +119,44 @@ func water_running() -> bool:
 	return _water != null and _water.visible
 
 
-## Satz, der beim Öffnen/Schließen erscheint, z. B. „Ανοίγω το ψυγείο“.
+## Satz, der beim Öffnen/Schließen erscheint, z. B. „Ανοίγω το ψυγείο“ (Schalter: „Ανάβω το μάτι“).
 func phrase(index: int) -> String:
 	var d: Dictionary = doors[index]
-	return ("Ανοίγω " if d["is_open"] else "Κλείνω ") + str(d["acc"])
+	var verbs: Array = d.get("verbs", ["Ανοίγω", "Κλείνω"])
+	return str(verbs[0] if d["is_open"] else verbs[1]) + " " + str(d["acc"])
+
+
+## Ist Herd ("hob") bzw. Ofen ("oven") an?
+func is_on(key: String) -> bool:
+	return switches.has(key) and doors[switches[key]]["is_open"]
+
+
+## Ofen heizt nur bei geschlossener Klappe.
+func oven_closed() -> bool:
+	return oven_flap >= 0 and not doors[oven_flap]["is_open"]
+
+
+## Steht etwas an diesem Punkt auf dem Kochfeld ("hob") oder im Ofen ("oven")? Sonst "".
+static func station_at(pos: Vector3) -> String:
+	var d := pos - STOVE_POS
+	if absf(d.x) > 0.52 or absf(d.z) > 0.5:
+		return ""
+	if d.y > 0.88 and d.y < 1.0:
+		return "hob"
+	if d.y > 0.06 and d.y < 0.5 and d.z < 0.42:
+		return "oven"
+	return ""
+
+
+## Wohin ein Kochgefäß rückt, das man dort abstellt: auf die nächste Kochplatte bzw. mitten in den Ofen.
+static func station_spot(station: String, pos: Vector3) -> Vector3:
+	if station == "oven":
+		return OVEN_SPOT
+	var best := BURNERS[0]
+	for b in BURNERS:
+		if Vector2(b.x - pos.x, b.z - pos.z).length() < Vector2(best.x - pos.x, best.z - pos.z).length():
+			best = b
+	return best
 
 
 func _add_door(type: String, label: String, acc: String, entries: Array, show: Array = [], bodies: Array = []) -> int:
@@ -479,7 +530,6 @@ func _build_decor() -> void:
 	_prop(KF + "toaster.glb", Vector3(-1.38, COUNTER_Y, -3.72), 0.25, 0.3)
 	_prop(R + "papertowel.gltf", Vector3(-0.3, COUNTER_Y, -3.8), 0.0, 0.32)
 	# Topf auf dem Herd mit Deckel daneben, Handtuch am Ofen
-	_deco(R + "towelrail.gltf", Vector3(3.32, 0.66, -3.06), 0.0, 0.62)
 
 	# Kommode an der linken Wand mit Radio und Lampe, Pflanze in der Ecke
 	# (der Spieler stößt an einfache Kästen, abgelegt wird auf den echten Flächen)
@@ -659,10 +709,9 @@ func _build_counter() -> void:
 		_carcass(Vector3(x, 0.0, z), Vector3(1.08, 0.82, 0.86))
 		_drawer(Vector3(x, 0.66, z))
 		_cupboard_door(Vector3(x, 0.27, z + 0.45), Vector2(1.04, 0.46), -1.0 if i % 2 == 0 else 1.0)
+	# In den Unterschränken: Topf und Glas zum Anschauen; Pfanne und Blech (zum Kochen) legt kitchen.gd hinein
 	_stock(R + "pot_A.gltf", Vector3(-1.1, 0.06, z), 0.4, "η κατσαρόλα")
-	_stock(R + "pan_A.gltf", Vector3(0.0, 0.06, z), 0.55, "το τηγάνι")
 	_stock(R + "jar_B_medium.gltf", Vector3(1.1, 0.06, z), 0.3, "το βάζο")
-	_stock(R + "pot_A.gltf", Vector3(2.2, 0.06, z), 0.4, "η κατσαρόλα")
 
 	# Arbeitsplatte
 	Items.box(self, Vector3(4.44, 0.08, 0.96), Vector3(0.55, COUNTER_Y - 0.04, z), ORANGE)
@@ -674,9 +723,11 @@ func _build_counter() -> void:
 	# Spüle
 	Items.box(self, Vector3(0.66, 0.01, 0.46), Vector3(1.1, COUNTER_Y + 0.004, z), METAL)
 	Items.box(self, Vector3(0.56, 0.012, 0.36), Vector3(1.1, COUNTER_Y + 0.006, z), METAL.darkened(0.45))
+	# zum Anklicken: hier wäscht man Obst und Gemüse
+	solid(self, Vector3(0.62, 0.02, 0.42), Vector3(1.1, COUNTER_Y + 0.01, z), "sink").set_meta("label", "ο νεροχύτης")
 	_build_tap(TAP_POS)
 
-	_build_stove(Vector3(3.32, 0.0, z))
+	_build_stove(STOVE_POS)
 
 	# Oberschränke mit zwei Türen
 	for x in [0.0, 2.2]:
@@ -756,20 +807,33 @@ func _build_stove(pos: Vector3) -> void:
 	_carcass_color(pos, Vector3(1.08, 0.86, 0.9), RED)
 	Items.box(self, Vector3(1.08, 0.05, 0.96), pos + Vector3(0, 0.885, 0), METAL)
 	# Kochfeld als Fläche; der Ofen darunter ist offen (man kann hineinschauen), nur der Spieler bleibt draußen
-	solid(self, Vector3(1.08, 0.05, 0.96), pos + Vector3(0, 0.885, 0))
+	var hob := solid(self, Vector3(1.08, 0.05, 0.96), pos + Vector3(0, 0.885, 0), "station")
+	hob.set_meta("station", "hob")
+	hob.set_meta("label", "το μάτι")
 	solid(self, Vector3(1.08, 0.86, 0.9), pos + Vector3(0, 0.43, 0), "", L_PLAYER)
+	# Ofenboden: hier steht das Blech
+	var floor_in := solid(self, Vector3(0.96, 0.012, 0.78), pos + Vector3(0, 0.086, -0.02), "station", L_SURFACE)
+	floor_in.set_meta("station", "oven")
+	floor_in.set_meta("label", "ο φούρνος")
+	var hot: Array = []
 	for x in [-0.26, 0.26]:
 		for z in [-0.22, 0.22]:
 			Items.disc(self, 0.15, 0.02, pos + Vector3(x, 0.92, z), Color(0.15, 0.15, 0.17))
 			Items.disc(self, 0.07, 0.024, pos + Vector3(x, 0.922, z), RED)
-	for i in 4:
-		Items.disc(self, 0.035, 0.04, pos + Vector3(-0.3 + i * 0.2, 0.78, 0.47), METAL.darkened(0.4)).rotation.x = PI / 2.0
+			# glüht, wenn der Herd an ist
+			var ring := Items.disc(self, 0.125, 0.004, pos + Vector3(x, 0.9325, z), Color(1.0, 0.32, 0.1))
+			_glow(ring, Color(1.0, 0.3, 0.08), 1.6)
+			hot.append(ring)
 	var flap := Node3D.new()
 	flap.position = pos + Vector3(0, 0.08, 0.47)
 	add_child(flap)
 	Items.box(flap, Vector3(0.98, 0.6, 0.05), Vector3(0, 0.3, 0), RED.lightened(0.08))
 	Items.box(flap, Vector3(0.6, 0.3, 0.02), Vector3(0, 0.3, 0.03), Color(0.12, 0.14, 0.2))
-	Items.box(flap, Vector3(0.7, 0.035, 0.04), Vector3(0, 0.52, 0.06), METAL.lightened(0.3))
+	# Griff der Klappe: die Handtuchstange (klappt mit auf)
+	var rail := Node3D.new()
+	rail.position = Vector3(0, 0.44, 0.035)
+	flap.add_child(rail)
+	Items.fit(rail, R + "towelrail.gltf", 0.62)
 	solid(flap, Vector3(0.98, 0.6, 0.07), Vector3(0, 0.3, 0), "door", DOOR_LAYERS)
 	var glow := OmniLight3D.new()
 	glow.position = pos + Vector3(0, 0.35, 0.1)
@@ -777,9 +841,39 @@ func _build_stove(pos: Vector3) -> void:
 	glow.light_energy = 1.2
 	glow.light_color = Color(1.0, 0.6, 0.3)
 	add_child(glow)
-	_add_door("flap", "ο φούρνος", "τον φούρνο", [{"node": flap, "closed": 0.0, "open": 1.5}], [glow])
-	_stock(R + "pot_A.gltf", pos + Vector3(0, 0.06, 0), 0.4, "η κατσαρόλα")
+	oven_flap = _add_door("flap", "ο φούρνος", "τον φούρνο", [{"node": flap, "closed": 0.0, "open": 1.5}], [glow])
+	# Heizstab oben im Ofen und leuchtendes Fenster: an, wenn der Ofen heizt
+	var bar := Items.box(self, Vector3(0.8, 0.02, 0.5), pos + Vector3(0, 0.665, -0.02), Color(1.0, 0.35, 0.1))
+	_glow(bar, Color(1.0, 0.3, 0.08), 2.0)
+	var window := Items.box(flap, Vector3(0.6, 0.3, 0.004), Vector3(0, 0.3, 0.042), Color(1.0, 0.55, 0.2))
+	_glow(window, Color(1.0, 0.45, 0.12), 1.3)
+	# Zwei Schalter: links die Kochplatten, rechts der Ofen
+	for sw in [["hob", -0.3, "το μάτι", hot], ["oven", 0.3, "τον φούρνο", [bar, window]]]:
+		var knob := Node3D.new()
+		knob.position = pos + Vector3(sw[1], 0.78, 0.47)
+		add_child(knob)
+		Items.disc(knob, 0.05, 0.05, Vector3.ZERO, METAL.darkened(0.4)).rotation.x = PI / 2.0
+		Items.box(knob, Vector3(0.016, 0.07, 0.012), Vector3(0, 0.012, 0.028), WHITE)
+		var lamp := Items.mesh(self, _ball(0.016), pos + Vector3(sw[1] + (0.1 if sw[1] < 0.0 else -0.1), 0.78, 0.455), Color(1.0, 0.3, 0.1))
+		_glow(lamp, Color(1.0, 0.25, 0.05), 2.5)
+		var body := solid(self, Vector3(0.17, 0.15, 0.08), pos + Vector3(sw[1], 0.78, 0.49), "door", L_DOOR)
+		body.set_meta("label", "ο διακόπτης")
+		var show: Array = (sw[3] as Array).duplicate()
+		show.append(lamp)
+		var index := _add_door("knob", "ο διακόπτης", sw[2], [{"node": knob, "closed": 0.0, "open": -1.3}], show, [body])
+		doors[index]["verbs"] = ["Ανάβω", "Σβήνω"]
+		doors[index]["switch"] = sw[0]
+		switches[sw[0]] = index
 	_surfaces(_model(R + "pot_A_stew.gltf", pos + Vector3(-0.26, 0.93, -0.22), 0.0, Vector3.ONE * 0.3))
+
+
+## Leuchtet von selbst (heiße Platte, Heizstab, Lämpchen).
+func _glow(m: MeshInstance3D, color: Color, energy: float) -> void:
+	var sm := m.material_override as StandardMaterial3D
+	sm.emission_enabled = true
+	sm.emission = color
+	sm.emission_energy_multiplier = energy
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _carcass_color(pos: Vector3, size: Vector3, color: Color) -> void:

@@ -6,7 +6,8 @@ extends Node3D
 ## Mitspielende schicken nur Wünsche (request) und bekommen den Zustand zurück (_snapshot).
 ##
 ## Bedienung:
-##   Linksklick  – Türen/Schubladen/Wasserhahn auf und zu, Zutat nehmen, schneiden (Brett), in Schüssel/Teller;
+##   Linksklick  – Türen/Schubladen/Wasserhahn/Herdschalter, Zutat nehmen, waschen (Spüle), schneiden (Brett),
+##                 in Pfanne/Blech oder Schüssel/Teller geben, Pfanne aufs Kochfeld, Blech in den Ofen;
 ##                 auf eine Figur: ihr das Gehaltene geben, ihr etwas aus der Hand nehmen oder Hallo sagen
 ##   Rechtsklick – gehaltene Zutat ablegen (auf eine Figur: geben)
 ##   1–6 / Tab Rezept wählen (nur Host), M Wettkampf an/aus (nur Host), E Emotes, F winken, C eigene Figur,
@@ -52,8 +53,19 @@ var items := {}
 var next_uid := 1
 ## id -> StaticBody3D der Quelle (dorthin kommen Flaschen und Streuer nach dem Benutzen zurück)
 var sources := {}
-## Zutat im Gericht -> wer sie hineingelegt hat (Spieler-Nummer)
+## Zutat im Gericht auf dem Tisch -> wer sie hineingelegt hat (Spieler-Nummer); danach sieht das Gericht aus
 var done := {}
+## Erledigte Schritte des Rezepts: Schlüssel (Ing.step_keys, z. B. "0:patata" oder "5") -> wer es getan hat
+var steps := {}
+## Wie lange Braten (μάτι) und Backen (φούρνος) dauern, in Sekunden
+var cook_seconds := {"hob": 6.0, "oven": 8.0}
+## Wer Herd bzw. Ofen zuletzt angeschaltet hat (dem zählt das Garen)
+var _switch_by := {}
+## id -> sichtbarer Vorrat einer Quelle (Pfanne und Blech gibt es nur einmal: sind sie draußen, ist das Fach leer)
+var source_looks := {}
+## id -> großzügige Klickfläche um Pfanne bzw. Blech im Schrank
+var source_grabs := {}
+var _steps_count := 0
 ## Wettkampf: Wer legt die meisten Zutaten hinein? (stellt der Host ein)
 var competitive := false
 ## Aussehen und Name (People) aller Spieler: id -> look
@@ -176,6 +188,16 @@ func _build_sources() -> void:
 	_add_source("bol", Vector3(0.22, 1.6, -3.74), 1.3, self, 2)
 	_add_source("saltsa", Vector3(1.98, 1.6, -3.74), 1.25)
 	_add_source("rigani", Vector3(2.42, 1.6, -3.74), 1.25)
+	# Unterschränke: Pfanne (unter dem Brett) und Backblech (neben dem Herd)
+	_add_source("tigani", Vector3(0.0, 0.045, -3.5), 1.0)
+	_add_source("tapsi", Vector3(2.2, 0.045, -3.5), 1.0)
+	for id in ["tigani", "tapsi"]:
+		# Sie liegen flach unten im Schrank: zum Anklicken zählt das ganze Fach (nur fürs Zielen, nichts liegt darauf)
+		var at: Vector3 = (source_looks[id] as Node3D).position
+		var grab := World.solid(self, Vector3(0.7, 0.5, 0.7), Vector3(at.x, 0.29, -3.45), "source", World.L_DOOR)
+		grab.set_meta("id", id)
+		grab.set_meta("label", Ing.ITEMS[id]["gr"])
+		source_grabs[id] = grab
 	# Schubladen: Besteck
 	var tools := ["maxairi", "pirouni", "koutali"]
 	for i in tools.size():
@@ -293,6 +315,7 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, co
 	var size := b.size.max(Vector3.ONE * 0.14)
 	var body := World.solid(parent, size, b.get_center(), "source", 2)
 	sources[id] = body
+	source_looks[id] = holder
 	body.set_meta("id", id)
 	body.set_meta("label", Ing.ITEMS[id]["gr"])
 
@@ -394,7 +417,7 @@ func _on_message(from: int, data: Dictionary) -> void:
 			looks[from] = People.clean(data["look"], from)
 			_apply_peer_look(from)
 			_send_looks()
-			_refresh_bowl()
+			_refresh_steps()
 		elif data.has("pose") and peers.has(from):
 			var p = data["pose"]
 			if p is Array and p.size() == 4:
@@ -418,7 +441,7 @@ func _on_message(from: int, data: Dictionary) -> void:
 				looks[id] = People.clean(data["looks"][k], id)
 				if peers.has(id):
 					_apply_peer_look(id)
-			_refresh_bowl()
+			_refresh_steps()
 		elif data.has("emote") and data["emote"] is Array and data["emote"].size() == 2:
 			_show_emote(int(data["emote"][0]), str(data["emote"][1]))
 		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 4:
@@ -505,9 +528,14 @@ func _touch_put_down() -> void:
 		_put_down_at(hit)
 
 
-## Rechtsklick / Ablegen-Knopf: in die Schüssel, einer Figur geben oder dort hinlegen.
+## Rechtsklick / Ablegen-Knopf: in die Schüssel, in Pfanne/Blech, einer Figur geben oder dort hinlegen.
 func _put_down_at(hit: Dictionary) -> void:
-	match str(hit.collider.get_meta("kind", "")):
+	var kind := str(hit.collider.get_meta("kind", ""))
+	if kind == "loose" and _goes_into(int(hit.collider.get_meta("uid", 0))):
+		player.reach(hit.position)
+		request("into", int(hit.collider.get_meta("uid", 0)))
+		return
+	match kind:
 		"bowl":
 			request("bowl")
 		"player":
@@ -521,7 +549,7 @@ func _put_down_at(hit: Dictionary) -> void:
 func _interact(hit: Dictionary) -> void:
 	var body: Object = hit.collider
 	var kind := str(body.get_meta("kind", ""))
-	if kind in ["door", "source", "loose", "cutboard", "bowl", "player"]:
+	if kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "station"]:
 		player.reach(hit.position)
 	match kind:
 		"door":
@@ -529,20 +557,33 @@ func _interact(hit: Dictionary) -> void:
 		"source":
 			request("take", body.get_meta("id"))
 		"loose":
-			request("pick", body.get_meta("uid"))
+			var target := int(body.get_meta("uid"))
+			request("into" if _goes_into(target) else "pick", target)
 		"cutboard":
 			request("cut")
+		"sink":
+			request("wash")
+		"station":
+			# Pfanne aufs Kochfeld, Blech in den Ofen
+			if held_by(my_id):
+				request("place", [hit.position.x, hit.position.y, hit.position.z])
 		"bowl":
 			request("bowl")
 		"player":
 			request("player", body.get_meta("peer"))
 
 
+## Halte ich gerade eine Zutat und zeige auf ein Kochgefäß (Pfanne, Blech)? Dann kommt sie dort hinein.
+func _goes_into(target: int) -> bool:
+	var mine := held_by(my_id)
+	return mine != 0 and items.has(target) and Ing.is_vessel(items[target]["id"]) and not Ing.is_vessel(items[mine]["id"])
+
+
 ## Tür, Schublade, Ofenklappe oder Wasserhahn bewegt sich (bei allen: Host und Mitspielende).
 func _on_door_moved(i: int, open: bool) -> void:
 	var d: Dictionary = world.doors[i]
 	var at: Vector3 = (d["nodes"][0]["node"] as Node3D).global_position
-	if d["name"] == "η βρύση":
+	if d["name"] == "η βρύση" or d["type"] == "knob":
 		sfx.play("tap", at)
 	elif d["type"] == "drawer":
 		sfx.play("drawer_open" if open else "drawer_close", at)
@@ -570,6 +611,8 @@ func perform(who: int, action: String, value: Variant) -> void:
 			if typeof(value) in [TYPE_INT, TYPE_FLOAT] and int(value) >= 0 and int(value) < world.doors.size():
 				var i := int(value)
 				world.set_door(i, not world.doors[i]["is_open"])
+				if world.doors[i].has("switch"):
+					_switch_by[world.doors[i]["switch"]] = who
 				var node: Node3D = world.doors[i]["nodes"][0]["node"]
 				_reach_fx(who, node.global_position)
 				_tell(who, world.phrase(i))
@@ -593,6 +636,11 @@ func perform(who: int, action: String, value: Variant) -> void:
 				_place(who, uid, _vec(value, 0))
 		"cut":
 			_cut(who, uid)
+		"wash":
+			_wash(who, uid)
+		"into":
+			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+				_put_into(who, uid, int(value))
 		"bowl":
 			_to_bowl(who, uid)
 		"wave":
@@ -616,9 +664,19 @@ func recipe() -> Dictionary:
 func _set_recipe(i: int) -> void:
 	recipe_i = i
 	done.clear()
+	steps.clear()
+	# Pfanne und Blech fangen leer an
+	for uid in items:
+		var it: Dictionary = items[uid]
+		if Ing.is_vessel(it["id"]) and (not it["in"].is_empty() or it["cooked"]):
+			it["in"] = {}
+			it["cooked"] = false
+			it["cook"] = 0.0
+			_restyle(it)
 	world.set_dish(recipe()["dish"])
 	hud.set_recipe(i, recipe())
 	_refresh_bowl()
+	_refresh_steps()
 
 
 func held_by(who: int) -> int:
@@ -634,10 +692,14 @@ func _take(who: int, id: String) -> void:
 	if held_by(who):
 		_nope(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
 		return
+	if Ing.is_vessel(id) and items.values().any(func(it): return it["id"] == id):
+		# Pfanne und Blech gibt es nur einmal
+		_nope(who, "%s είναι ήδη έξω." % _cap(Ing.ITEMS[id]["gr"]))
+		return
 	if items.size() >= MAX_ITEMS:
-		# ältestes liegengebliebenes Ding wegräumen
+		# ältestes liegengebliebenes Ding wegräumen (nicht Pfanne oder Blech)
 		for uid in items.keys():
-			if items[uid]["holder"] == 0 and not items[uid]["busy"]:
+			if items[uid]["holder"] == 0 and not items[uid]["busy"] and not Ing.is_vessel(items[uid]["id"]):
 				_remove_item(uid)
 				break
 	var uid := next_uid
@@ -645,7 +707,7 @@ func _take(who: int, id: String) -> void:
 	_create_item(uid, id, false)
 	items[uid]["node"].global_position = _source_point(id, who)
 	_hold(who, uid)
-	_tell(who, "Παίρνω %s." % Ing.ITEMS[id]["acc"])
+	_tell(who, "Παίρνω %s." % Ing.ITEMS[id]["acc"], _item_hint(items[uid]))
 
 
 ## Von wo ein frisch genommenes Ding in die Hand kommt: von seinem Platz (Kiste, Fach, Schublade).
@@ -658,6 +720,7 @@ func _source_point(id: String, who: int) -> Vector3:
 func _hold(who: int, uid: int) -> void:
 	var it: Dictionary = items[uid]
 	it["holder"] = who
+	it["by"] = who
 	it["got_ms"] = Time.get_ticks_msec()
 	it["carrier"] = null
 	_set_loose(it, false)
@@ -679,11 +742,28 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 	if it["h"] > float(rest["max_h"]):
 		_nope(who, "Δεν χωράει στο συρτάρι.")
 		return
+	# Pfanne oder Blech auf dem Kochfeld bzw. im Ofen: rückt auf die Platte bzw. in die Mitte
+	var station := World.station_at(rest["pos"]) if Ing.is_vessel(it["id"]) else ""
+	if station != "":
+		var spot := World.station_spot(station, rest["pos"])
+		if _spot_free(spot, uid):
+			rest = {"pos": spot, "on": 0, "carrier": null, "max_h": INF}
 	var node: RigidBody3D = it["node"]
 	node.global_position = _hand_anchor(who) - Vector3(0, it["h"] * 0.5, 0)
 	_reach_fx(who, point)
-	_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
+	if station != "":
+		_tell(who, "Βάζω %s %s." % [Ing.ITEMS[it["id"]]["acc"], "στο μάτι" if station == "hob" else "στον φούρνο"])
+	else:
+		_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
 	_set_down(uid, rest, 0.4, 0.1)
+
+
+## Liegt dort noch nichts anderes?
+func _spot_free(spot: Vector3, mine: int) -> bool:
+	for uid in items:
+		if uid != mine and (items[uid]["node"] as Node3D).global_position.distance_to(spot) < 0.16:
+			return false
+	return true
 
 
 ## Wo ein Ding liegen bleibt, wenn man es bei `point` ablegt: auf der Fläche darunter, nicht in Wänden.
@@ -864,6 +944,9 @@ func _cut(who: int, uid: int) -> void:
 	if it["cut"]:
 		_nope(who, "Είναι ήδη %s!" % Ing.cut_word(it["id"]))
 		return
+	if Ing.wash_needed(recipe(), it["id"]) and not it["washed"]:
+		_nope(who, "Πρώτα πλύνε %s!" % d["acc"], "Πήγαινε στη βρύση.")
+		return
 	_tell(who, "Κόβω %s." % d["acc"])
 	var node: RigidBody3D = it["node"]
 	node.global_position = _hand_anchor(who)
@@ -885,10 +968,8 @@ func _cut(who: int, uid: int) -> void:
 			# wer geschnitten hat, ist inzwischen gegangen: das Ding bleibt auf dem Brett liegen
 			it["holder"] = 0
 			_set_loose(it, true)
-			return
-		var dish: Dictionary = Ing.DISH[recipe()["dish"]]
-		var wanted: bool = recipe()["items"].has(it["id"]) and not done.has(it["id"])
-		_tell(who, "Μπράβο!", ("Βάλε %s %s." % [d["acc"], dish["in"]]) if wanted else ""))
+		if not _mark(Ing.find_step(recipe(), "cut", it["id"]), who, it["id"]) and _present(it["holder"]):
+			_tell(who, "Μπράβο!", _item_hint(it)))
 
 
 ## Ein Schnitt: das Messer hackt, Stückchen in der Farbe der Zutat springen weg, es klackt.
@@ -930,7 +1011,21 @@ func _bits(at: Vector3, color: Color, count := 7, speed := 1.1) -> void:
 	p.emitting = true
 
 
+## Auf das Gefäß auf dem Tisch geklickt: Zutat hinein, Pfanne/Blech anrichten oder mit dem Löffel umrühren.
 func _to_bowl(who: int, uid: int) -> void:
+	if uid and not items[uid]["busy"]:
+		var id: String = items[uid]["id"]
+		if Ing.is_vessel(id):
+			_serve(who, uid)
+			return
+		if id == "koutali" and Ing.find_step(recipe(), "mix") >= 0:
+			_mix(who, uid)
+			return
+	_put_into(who, uid, 0)
+
+
+## Die gehaltene Zutat kommt ins Gefäß auf dem Tisch (vuid = 0) oder in Pfanne/Blech (vuid = dessen Nummer).
+func _put_into(who: int, uid: int, vuid: int) -> void:
 	if not uid:
 		_nope(who, "Πρώτα πάρε ένα υλικό.")
 		return
@@ -940,44 +1035,67 @@ func _to_bowl(who: int, uid: int) -> void:
 	var id: String = it["id"]
 	var d: Dictionary = Ing.ITEMS[id]
 	var rec := recipe()
-	var items_needed: Array = rec["items"]
-	if not items_needed.has(id):
-		_nope(who, "%s δεν είναι στη συνταγή." % _cap(d["gr"]), rec["name"])
+	var target := "dish"
+	if vuid != 0:
+		if not items.has(vuid) or items[vuid]["holder"] != 0 or items[vuid]["busy"] or not Ing.is_vessel(items[vuid]["id"]):
+			return
+		target = items[vuid]["id"]
+	var where := Ing.in_phrase(rec, target)
+	var si := Ing.find_step(rec, "put", id, target)
+	if si < 0:
+		var goes := Ing.goes_to(rec, id)
+		if goes == "":
+			_nope(who, "%s δεν είναι στη συνταγή." % _cap(d["gr"]), rec["name"])
+		else:
+			_nope(who, "%s δεν πάει %s." % [_cap(d["gr"]), where], "Βάλε %s %s." % [d["acc"], Ing.in_phrase(rec, goes)])
 		return
-	if done.has(id) or _on_the_way(id):
+	if steps.has("%d:%s" % [si, id]) or _on_the_way(id):
 		_nope(who, "Αυτό το έχουμε ήδη!")
+		return
+	if Ing.wash_needed(rec, id) and not it["washed"]:
+		_nope(who, "Πρώτα πλύνε %s!" % d["acc"], "Πήγαινε στη βρύση.")
 		return
 	if Ing.needs_cut(id) and not it["cut"]:
 		_nope(who, "Πρώτα κόψε %s!" % d["acc"], "Πήγαινε στη σανίδα κοπής.")
 		return
-	_tell(who, "Βάζω %s %s." % [d["acc"], Ing.DISH[rec["dish"]]["in"]])
+	if _not_yet(who, si):
+		return
+	_tell(who, "Βάζω %s %s." % [d["acc"], where])
+	var at: Vector3 = World.BOWL_POS
+	if vuid != 0:
+		at = (items[vuid]["node"] as Node3D).global_position + Vector3(0, 0.05, 0)
+	var arrive := func():
+		if vuid == 0:
+			_added(who, id)
+		else:
+			_added_to_vessel(who, vuid, id)
 	var node: RigidBody3D = it["node"]
 	node.global_position = _hand_anchor(who) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
 	it["busy"] = true
 	it["to_bowl"] = true
-	_reach_fx(who, World.BOWL_POS + Vector3(0, 0.2, 0))
+	_reach_fx(who, at + Vector3(0, 0.2, 0))
 	if Ing.style(id) != "":
-		_pour(who, uid, id)
+		_pour(uid, id, at, arrive)
 		return
 	# Die Hand lässt los (man kann schon das Nächste holen), das Ding fliegt allein ins Gefäß
 	it["holder"] = 0
 	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, World.BOWL_POS + Vector3(0, 0.03, 0), 0.5, 0.3)
+	_arc(tw, node, node.global_position, at + Vector3(0, 0.03, 0), 0.5, 0.3)
 	# Im Gefäß wird das Ding zu den Stücken des Gerichts (dish.gd)
 	tw.tween_callback(func():
 		_remove_item(uid)
-		_added(who, id))
+		arrive.call())
 
 
 ## Flasche, Streuer oder Glas: über das Gefäß halten, kippen und gießen bzw. schütteln, dann zurückstellen.
-func _pour(who: int, uid: int, id: String) -> void:
+func _pour(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
 	var it: Dictionary = items[uid]
 	var node: RigidBody3D = it["node"]
 	var style := Ing.style(id)
 	var h: float = it.get("h", 0.15)
 	# Die Hand lässt los (man kann schon das Nächste nehmen), die Flasche erledigt den Rest.
 	it["holder"] = 0
-	var above := World.BOWL_POS + Vector3(0.08, 0.1 + h * 0.5, 0.0)
+	var above := at + Vector3(0.08, 0.1 + h * 0.5, 0.0)
 	var tilt: float = {"pour": 2.0, "shake": 2.7, "scoop": 2.3}[style]
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, above, 0.45, 0.12)
@@ -989,7 +1107,7 @@ func _pour(who: int, uid: int, id: String) -> void:
 		for i in 4:
 			tw.tween_property(node, "global_position:y", above.y + 0.05, 0.11)
 			tw.tween_property(node, "global_position:y", above.y, 0.11)
-	tw.tween_callback(func(): _added(who, id))
+	tw.tween_callback(arrive)
 	tw.tween_property(node, "rotation", Vector3.ZERO, 0.25).set_trans(Tween.TRANS_SINE)
 	var home: Vector3 = above
 	if sources.has(id):
@@ -1000,6 +1118,121 @@ func _pour(who: int, uid: int, id: String) -> void:
 	tw.tween_callback(func():
 		if items.has(uid):
 			_remove_item(uid))
+
+
+## Unter dem Wasserstrahl waschen (die βρύση muss laufen).
+func _wash(who: int, uid: int) -> void:
+	if not uid:
+		_nope(who, "Πρώτα πάρε ένα υλικό.")
+		return
+	var it: Dictionary = items[uid]
+	if it["busy"]:
+		return
+	var id: String = it["id"]
+	var d: Dictionary = Ing.ITEMS[id]
+	if not Ing.WASHABLE.has(id):
+		_nope(who, "Αυτό δεν το πλένουμε.")
+		return
+	if it["washed"]:
+		_nope(who, "Είναι ήδη %s!" % Ing.washed_word(id))
+		return
+	if not world.water_running():
+		_nope(who, "Άνοιξε πρώτα τη βρύση!")
+		return
+	_tell(who, "Πλένω %s." % d["acc"])
+	var node: RigidBody3D = it["node"]
+	node.global_position = _hand_anchor(who) - Vector3(0, it["h"] * 0.5, 0)
+	it["busy"] = true
+	it["cutting"] = true
+	_reach_fx(who, World.WASH_POS)
+	var under := World.WASH_POS - Vector3(0, minf(it["h"] * 0.5, 0.05), 0)
+	var tw := node.create_tween()
+	_arc(tw, node, node.global_position, under, 0.35, 0.12)
+	for i in 3:
+		tw.tween_callback(_event_all.bind("wash", World.WASH_POS))
+		tw.tween_callback(_reach_fx.bind(who, World.WASH_POS + Vector3(0, 0.08, 0)))
+		tw.tween_property(node, "rotation:y", node.rotation.y + 2.1 * (i + 1), 0.36).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		it["washed"] = true
+		_restyle(it)
+		it["busy"] = false
+		it["cutting"] = false
+		if not _present(it["holder"]):
+			# wer gewaschen hat, ist inzwischen gegangen: das Ding bleibt in der Spüle liegen
+			it["holder"] = 0
+			_settle(uid, under + Vector3(0, 0.3, 0))
+		if not _mark(Ing.find_step(recipe(), "wash", id), who, id) and _present(it["holder"]):
+			_tell(who, "Μπράβο!", _item_hint(it)))
+
+
+## Fertig Gebratenes oder Gebackenes aus Pfanne bzw. Blech auf dem Tisch anrichten.
+func _serve(who: int, uid: int) -> void:
+	var it: Dictionary = items[uid]
+	var rec := recipe()
+	var si := Ing.find_step(rec, "serve", "", it["id"])
+	if si < 0:
+		_nope(who, "%s δεν είναι στη συνταγή." % _cap(Ing.ITEMS[it["id"]]["gr"]), rec["name"])
+		return
+	if steps.has(str(si)):
+		_nope(who, "Αυτό το έχουμε ήδη!")
+		return
+	if not it["cooked"]:
+		var b := _blocking(si)
+		_nope(who, "Δεν είναι έτοιμο ακόμα!", ("Πρώτα: %s." % rec["steps"][b]["text"]) if b >= 0 else "")
+		return
+	_tell(who, "%s." % rec["steps"][si]["text"])
+	var node: RigidBody3D = it["node"]
+	it["busy"] = true
+	_reach_fx(who, World.BOWL_POS + Vector3(0, 0.25, 0))
+	var above := World.BOWL_POS + Vector3(0.12, 0.2, 0.0)
+	var tw := node.create_tween()
+	_arc(tw, node, node.global_position, above, 0.45, 0.1)
+	tw.tween_property(node, "rotation", Vector3(0, PI / 2.0, 0.75), 0.3).set_trans(Tween.TRANS_SINE)
+	tw.tween_interval(0.2)
+	tw.tween_callback(func():
+		for id in it["in"]:
+			done[id] = who
+		it["in"] = {}
+		it["cooked"] = false
+		it["cook"] = 0.0
+		_restyle(it)
+		if not _mark(si, who):
+			_tell(who, "Μπράβο!", _hint())
+		_refresh_bowl())
+	tw.tween_property(node, "rotation", Vector3(0, PI / 2.0, 0), 0.25).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		# zurück in die Hand; ist der Spieler inzwischen weg, bleibt das Gefäß auf dem Tisch
+		it["busy"] = false
+		if it["holder"] == 0:
+			_settle(uid, node.global_position))
+
+
+## Mit dem Löffel im Gefäß umrühren.
+func _mix(who: int, uid: int) -> void:
+	var it: Dictionary = items[uid]
+	var rec := recipe()
+	var si := Ing.find_step(rec, "mix")
+	if steps.has(str(si)):
+		_nope(who, "Αυτό το έχουμε ήδη!")
+		return
+	if _not_yet(who, si):
+		return
+	_tell(who, "%s." % rec["steps"][si]["text"])
+	var node: RigidBody3D = it["node"]
+	it["busy"] = true
+	_reach_fx(who, World.BOWL_POS + Vector3(0, 0.2, 0))
+	var centre := World.BOWL_POS + Vector3(0, 0.07, 0)
+	var tw := node.create_tween()
+	_arc(tw, node, node.global_position, centre + Vector3(0.05, 0, 0), 0.4, 0.15)
+	tw.tween_method(func(a: float):
+		node.global_position = centre + Vector3(cos(a), 0, sin(a)) * 0.05
+		bowl_contents.rotation.y = -a * 0.35, 0.0, TAU * 3.0, 1.5)
+	tw.tween_callback(func():
+		it["busy"] = false
+		if it["holder"] == 0:
+			_settle(uid, node.global_position + Vector3(0, 0.2, 0))
+		if not _mark(si, who):
+			_tell(who, "Μπράβο!", _hint()))
 
 
 ## Gießen/Streuen sichtbar machen – hier und bei allen Mitspielenden.
@@ -1057,22 +1290,184 @@ func _pour_fx(id: String, at: Vector3) -> void:
 			get_tree().create_timer(0.6).timeout.connect(p.queue_free))
 
 
-## Zutat ist im Gericht angekommen.
+## Zutat ist im Gericht auf dem Tisch angekommen.
 func _added(who: int, id: String) -> void:
 	# Rezept könnte inzwischen gewechselt haben
-	if not recipe()["items"].has(id) or done.has(id):
+	var si := Ing.find_step(recipe(), "put", id, "dish")
+	if si < 0 or done.has(id):
 		return
 	done[id] = who
 	_refresh_bowl()
-	var left: int = recipe()["items"].size() - done.size()
-	if left == 0:
-		var result := _result_text()
-		_tell(0, recipe()["done"], result if result != "" else "Καλή όρεξη!")
-		_confetti(result)
-		if online_role == "host":
-			net.send({"party": result if result != "" else true})
-	else:
-		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), ("Λείπει ακόμα 1." if left == 1 else "Λείπουν ακόμα %d." % left))
+	if not _mark(si, who, id):
+		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), _hint())
+
+
+## Zutat ist in Pfanne oder Blech angekommen.
+func _added_to_vessel(who: int, vuid: int, id: String) -> void:
+	if not items.has(vuid):
+		return
+	var v: Dictionary = items[vuid]
+	var si := Ing.find_step(recipe(), "put", id, v["id"])
+	if si < 0 or v["in"].has(id):
+		return
+	v["in"][id] = who
+	_restyle(v)
+	_squash(v)
+	sfx.play("plop", (v["node"] as Node3D).global_position)
+	if not _mark(si, who, id):
+		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), _hint())
+
+
+# ---------------------------------------------------------------- Schritte des Rezepts
+
+func _step_done(i: int) -> bool:
+	for key in Ing.step_keys(recipe(), i):
+		if not steps.has(key):
+			return false
+	return true
+
+
+## Erster Schritt, der noch nicht fertig ist (-1: alles fertig).
+func _current_step() -> int:
+	for i in recipe()["steps"].size():
+		if not _step_done(i):
+			return i
+	return -1
+
+
+## Welcher frühere Schritt mit demselben Gefäß noch fehlt (-1: keiner, Schritt i ist an der Reihe).
+func _blocking(i: int) -> int:
+	var all: Array = recipe()["steps"]
+	var mine := Ing.targets(all[i])
+	for j in i:
+		if _step_done(j):
+			continue
+		for t in Ing.targets(all[j]):
+			if mine.has(t):
+				return j
+	return -1
+
+
+## Sagt, was zuerst kommt, wenn Schritt i noch nicht an der Reihe ist.
+func _not_yet(who: int, i: int) -> bool:
+	var b := _blocking(i)
+	if b < 0:
+		return false
+	_nope(who, "Όχι ακόμα!", "Πρώτα: %s.%s" % [recipe()["steps"][b]["text"], _where(recipe()["steps"][b])])
+	return true
+
+
+## Pfanne/Blech für diesen Schritt noch im Schrank? Dann sagen, wo sie sind.
+func _where(step: Dictionary) -> String:
+	for id in Ing.targets(step):
+		if Ing.is_vessel(id) and not items.values().any(func(it): return it["id"] == id):
+			return " %s είναι στο ντουλάπι." % _cap(Ing.ITEMS[id]["gr"])
+	return ""
+
+
+## Was als Nächstes auf der Rezeptkarte steht.
+func _hint() -> String:
+	var i := _current_step()
+	if i < 0:
+		return ""
+	var step: Dictionary = recipe()["steps"][i]
+	return "Τώρα: %s.%s" % [step["text"], _where(step)]
+
+
+## Was mit diesem Ding als Nächstes zu tun ist (wenn es zum Rezept gehört).
+func _item_hint(it: Dictionary) -> String:
+	var rec := recipe()
+	var id: String = it["id"]
+	var d: Dictionary = Ing.ITEMS[id]
+	if Ing.is_vessel(id):
+		# der nächste offene Schritt mit dieser Pfanne bzw. diesem Blech
+		for i in rec["steps"].size():
+			if Ing.targets(rec["steps"][i]).has(id) and not _step_done(i):
+				return "%s." % rec["steps"][i]["text"]
+		return ""
+	var goes := Ing.goes_to(rec, id)
+	if goes == "" or steps.has("%d:%s" % [Ing.find_step(rec, "put", id), id]):
+		return ""
+	if Ing.wash_needed(rec, id) and not it["washed"]:
+		return "Πλύνε %s." % d["acc"]
+	if Ing.needs_cut(id) and not it["cut"]:
+		return "Κόψε %s." % d["acc"]
+	return "Βάλε %s %s.%s" % [d["acc"], Ing.in_phrase(rec, goes), _where({"do": "put", "to": goes})]
+
+
+## Schritt i (bzw. darin die Zutat item) ist erledigt. Ergebnis: Ist damit das ganze Rezept fertig?
+func _mark(i: int, who: int, item := "") -> bool:
+	if i < 0:
+		return false
+	var rec := recipe()
+	var key := ("%d:%s" % [i, item]) if item != "" else str(i)
+	if steps.has(key) or not Ing.step_keys(rec, i).has(key):
+		return false
+	steps[key] = who
+	if item != "":
+		# Was davor mit dieser Zutat zu tun war, gilt damit auch als getan (lag z. B. schon geschnitten herum)
+		for j in i:
+			var early: Dictionary = rec["steps"][j]
+			if early["do"] in ["wash", "cut"] and (early["items"] as Array).has(item):
+				if not steps.has("%d:%s" % [j, item]):
+					steps["%d:%s" % [j, item]] = who
+	_refresh_steps()
+	if steps.size() < Ing.all_keys(rec).size():
+		return false
+	_refresh_bowl()
+	var result := _result_text()
+	_tell(0, rec["done"], result if result != "" else "Καλή όρεξη!")
+	_confetti(result)
+	if online_role == "host":
+		net.send({"party": result if result != "" else true})
+	return true
+
+
+## Rezeptkarte nachziehen; bei jedem neuen Häkchen klingelt es.
+func _refresh_steps() -> void:
+	hud.refresh(steps, _people_info(), competitive)
+	if steps.size() > _steps_count and steps.size() < Ing.all_keys(recipe()).size():
+		sfx.play("good", Vector3.INF, 0.0)
+	_steps_count = steps.size()
+
+
+## Ist das Gericht gar (angerichtet) bzw. ganz fertig? Dann sieht es gebacken/getoastet aus.
+func _dish_finished() -> bool:
+	var rec := recipe()
+	var si := Ing.find_step(rec, "serve")
+	return steps.has(str(si)) if si >= 0 else steps.size() == Ing.all_keys(rec).size()
+
+
+## Herd und Ofen (nur beim Host): Pfanne/Blech an ihrem Platz abhaken und garen, solange es heiß ist.
+func _cook_tick(delta: float) -> void:
+	var rec := recipe()
+	var all: Array = rec["steps"]
+	for uid in items:
+		var it: Dictionary = items[uid]
+		if not Ing.is_vessel(it["id"]):
+			continue
+		it["cooking"] = false
+		if it["holder"] != 0 or it["busy"]:
+			continue
+		var station := World.station_at((it["node"] as Node3D).global_position)
+		if station == "":
+			continue
+		for i in all.size():
+			var step: Dictionary = all[i]
+			if step.get("tool", "") != it["id"] or step.get("at", "") != station or steps.has(str(i)) or _blocking(i) >= 0:
+				continue
+			if step["do"] == "set":
+				_mark(i, int(it.get("by", my_id)))
+			elif step["do"] == "cook" and world.is_on(station) and (station != "oven" or world.oven_closed()):
+				it["cooking"] = true
+				it["cook"] = minf(it["cook"] + delta / float(cook_seconds[station]), 1.0)
+				if it["cook"] >= 1.0:
+					it["cooking"] = false
+					it["cooked"] = true
+					_restyle(it)
+					if not _mark(i, int(_switch_by.get(station, it.get("by", my_id)))):
+						_tell(0, step["ready"], _hint())
+			break
 
 
 func _on_the_way(id: String) -> bool:
@@ -1111,7 +1506,9 @@ func _ask_reset() -> void:
 func reset() -> void:
 	_clear_items()
 	done.clear()
+	steps.clear()
 	_refresh_bowl()
+	_refresh_steps()
 	for i in world.doors.size():
 		world.set_door(i, false)
 
@@ -1150,6 +1547,9 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("nope")
 		"chop":
 			_chop_fx(at, extra)
+		"wash":
+			sfx.play("pour", at, 0.15)
+			_bits(at, Color(0.7, 0.88, 1.0), 9, 0.9)
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -1204,14 +1604,35 @@ func _create_item(uid: int, id: String, cut: bool) -> void:
 	body.add_child(cs)
 	add_child(body)
 	items[uid] = {"node": body, "id": id, "cut": cut, "holder": 0, "busy": false, "visual": visual, "h": size.y,
-		"w": maxf(size.x, size.z), "on": 0, "grab": 1.0, "was_held": false, "was_loose": true}
+		"w": maxf(size.x, size.z), "on": 0, "grab": 1.0, "was_held": false, "was_loose": true,
+		"washed": false, "cooked": false, "cook": 0.0, "cooking": false, "in": {}, "by": 0}
 
 
 func _set_cut(it: Dictionary, cut: bool) -> void:
 	it["cut"] = cut
+	_restyle(it)
+
+
+## Aussehen und Wort neu aufbauen: geschnitten, gewaschen (Tropfen), Inhalt von Pfanne oder Blech.
+func _restyle(it: Dictionary) -> void:
+	var id: String = it["id"]
 	it["visual"].queue_free()
-	it["visual"] = Items.visual(it["id"], cut)
-	it["node"].add_child(it["visual"])
+	var visual := Items.visual(id, it["cut"])
+	it["visual"] = visual
+	it["node"].add_child(visual)
+	var word: String = Ing.ITEMS[id]["gr"]
+	if it["cut"]:
+		word += " · " + Ing.cut_word(id)
+	elif it["washed"]:
+		word += " · " + Ing.washed_word(id)
+		# ein paar Wassertropfen obenauf
+		var drops := Items.specks(visual, 7, it["w"] * 0.28, it["h"] * 0.82, Color(0.78, 0.92, 1.0), Vector3.ONE * 0.009, 21, it["h"] * 0.12)
+		drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if Ing.is_vessel(id):
+		var inside := Dish.in_vessel(id, it["in"], it["cooked"])
+		inside.position.y = 0.013 if id == "tigani" else 0.004
+		visual.add_child(inside)
+	(it["node"] as Node).set_meta("label", word)
 
 
 ## Liegt das Ding frei herum (anklickbar)? Es bleibt immer eingefroren: keine Physik, kein Zittern.
@@ -1238,17 +1659,15 @@ func _refresh_bowl() -> void:
 	var rec := recipe()
 	var on_plate: bool = rec["dish"] == "plate"
 	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
-	bowl_contents.add_child(Dish.build(rec, done, done.size() == rec["items"].size()))
-	hud.refresh(done, _people_info(), competitive)
+	bowl_contents.rotation.y = 0.0
+	bowl_contents.add_child(Dish.build(rec, done, _dish_finished()))
 	if done.size() > _done_count:
-		# etwas ist dazugekommen: das Gericht federt kurz, es plumpst und klingelt
+		# etwas ist dazugekommen: das Gericht federt kurz und es plumpst
 		bowl_contents.scale = Vector3(1.12, 0.78, 1.12)
 		var tw := bowl_contents.create_tween()
 		tw.tween_property(bowl_contents, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 		sfx.play("plop", World.BOWL_POS)
 		_bits(World.BOWL_POS + Vector3(0, 0.08, 0), UIIcons.SUN, 9, 1.3)
-		if done.size() < rec["items"].size():
-			sfx.play("good", World.BOWL_POS, 0.0)
 	_done_count = done.size()
 
 
@@ -1343,7 +1762,7 @@ func _on_look_saved(look: Dictionary) -> void:
 		_send_looks()
 	elif online_role == "client":
 		net.send({"look": my_look}, 1)
-	_refresh_bowl()
+	_refresh_steps()
 
 
 ## Maus wieder einfangen (nach Menüs auf dem Bildschirm), außer auf Touch-Geräten.
@@ -1470,22 +1889,31 @@ func _set_mode(on: bool) -> void:
 	competitive = on
 	if on:
 		done.clear()
+		steps.clear()
+		for uid in items:
+			var it: Dictionary = items[uid]
+			if Ing.is_vessel(it["id"]):
+				it["in"] = {}
+				it["cooked"] = false
+				it["cook"] = 0.0
+				_restyle(it)
 	_refresh_bowl()
+	_refresh_steps()
 	if on:
-		_tell(0, "Αγώνας!", "Ποιος βάζει τα περισσότερα υλικά;")
+		_tell(0, "Αγώνας!", "Ποιος κάνει τα περισσότερα βήματα;")
 	else:
 		_tell(0, "Μαγειρεύουμε μαζί!")
 
 
-## Wer hat wie viele Zutaten hineingelegt? who -> Anzahl
+## Wer hat wie viele Schritte erledigt? who -> Anzahl
 func scores() -> Dictionary:
 	var out := {}
-	for id in done:
-		out[done[id]] = int(out.get(done[id], 0)) + 1
+	for key in steps:
+		out[steps[key]] = int(out.get(steps[key], 0)) + 1
 	return out
 
 
-## Ergebnis des Wettkampfs, wenn das Gericht fertig ist („Κερδίζει η Γάτα με 4 υλικά!“)
+## Ergebnis des Wettkampfs, wenn das Gericht fertig ist („Κερδίζει η Γάτα με 4 βήματα!“)
 func _result_text() -> String:
 	if not competitive:
 		return ""
@@ -1499,7 +1927,7 @@ func _result_text() -> String:
 	for who in sc:
 		if sc[who] == best:
 			names.append(People.nom(_name_i(who)))
-	var amount := "1 υλικό" if best == 1 else "%d υλικά" % best
+	var amount := "1 βήμα" if best == 1 else "%d βήματα" % best
 	if names.size() == 1:
 		return "Κερδίζει %s με %s!" % [names[0], amount]
 	var joined := ", ".join(PackedStringArray(names.slice(0, -1))) + " και " + str(names[-1])
@@ -1516,14 +1944,24 @@ func _context(kind: String, hit: Dictionary) -> Dictionary:
 			return {"icon": UIIcons.icon(str(hit.collider.get_meta("id", ""))), "verb": "παίρνω"}
 		"loose":
 			var uid := int(hit.collider.get_meta("uid", 0))
+			if _goes_into(uid):
+				return {"icon": UIIcons.icon(held_id), "verb": "βάζω"}
 			return {"icon": UIIcons.icon(items[uid]["id"]) if items.has(uid) else null, "verb": "παίρνω"}
 		"door":
 			var i := int(hit.collider.get_meta("door", 0))
 			var open: bool = i < world.doors.size() and world.doors[i]["is_open"]
+			if i < world.doors.size() and world.doors[i].has("switch"):
+				return {"icon": null, "verb": "σβήνω" if open else "ανάβω"}
 			return {"icon": null, "verb": "κλείνω" if open else "ανοίγω"}
 		"cutboard":
 			return {"icon": UIIcons.icon("maxairi"), "verb": "κόβω"}
+		"sink":
+			return {"icon": UIIcons.icon(held_id) if held_id != "" else null, "verb": "πλένω"}
+		"station":
+			return {"icon": UIIcons.icon(held_id), "verb": "βάζω"} if held_id != "" else {}
 		"bowl":
+			if held_id == "koutali" and Ing.find_step(recipe(), "mix") >= 0:
+				return {"icon": UIIcons.icon(held_id), "verb": "ανακατεύω"}
 			return {"icon": UIIcons.icon(held_id) if held_id != "" else UIIcons.icon("bol"), "verb": "βάζω"}
 		"player":
 			var other := held_by(int(hit.collider.get_meta("peer", 0)))
@@ -1571,10 +2009,24 @@ func _process(delta: float) -> void:
 	held_label.visible = false
 	var mine := held_by(my_id)
 	player.holding = mine != 0 and not items[mine]["busy"]
+	if online_role != "client":
+		_cook_tick(delta)
+	# Pfanne und Blech gibt es nur einmal: sind sie draußen, ist ihr Platz im Schrank leer
+	for id in source_looks:
+		if Ing.is_vessel(id):
+			var out: bool = items.values().any(func(it): return it["id"] == id)
+			(source_looks[id] as Node3D).visible = not out
+			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
+			(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
 	var my_held := ""
+	var sizzle := Vector3.INF
 	for uid in items:
 		var it: Dictionary = items[uid]
 		var held: bool = it["holder"] != 0 and not it["busy"]
+		if Ing.is_vessel(it["id"]):
+			_cook_fx(it)
+			if it["cooking"] and World.station_at(it["node"].global_position) == "hob":
+				sizzle = it["node"].global_position
 		# Was in einer Schublade liegt, fährt mit ihr mit
 		var carrier = it.get("carrier")
 		if carrier != null and not held and not it["busy"]:
@@ -1611,7 +2063,59 @@ func _process(delta: float) -> void:
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
 	sfx.set_water(world.water_running(), World.TAP_POS)
+	sfx.set_sizzle(sizzle != Vector3.INF, sizzle)
 	_sync(delta)
+
+
+## Dampf und „Περίμενε… 4“ über Pfanne bzw. Ofen, solange gegart wird (bei allen).
+func _cook_fx(it: Dictionary) -> void:
+	var node: Node3D = it["node"]
+	var cooking: bool = it["cooking"]
+	var steam = it.get("steam")
+	if cooking and (steam == null or not is_instance_valid(steam)):
+		var p := CPUParticles3D.new()
+		var m := SphereMesh.new()
+		m.radius = 0.022
+		m.height = 0.044
+		m.radial_segments = 8
+		m.rings = 4
+		var sm := Items.mat(Color(1, 1, 1, 0.3))
+		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.material = sm
+		p.mesh = m
+		p.amount = 14
+		p.lifetime = 1.1
+		p.direction = Vector3.UP
+		p.spread = 16.0
+		p.initial_velocity_min = 0.18
+		p.initial_velocity_max = 0.35
+		p.gravity = Vector3(0, 0.25, 0)
+		p.scale_amount_min = 0.5
+		p.scale_amount_max = 1.5
+		p.position = Vector3(0, 0.06, 0)
+		node.add_child(p)
+		it["steam"] = p
+		steam = p
+	if steam != null and is_instance_valid(steam):
+		(steam as CPUParticles3D).emitting = cooking
+	var wait = it.get("wait")
+	if not cooking:
+		if wait != null and is_instance_valid(wait):
+			(wait as Node).queue_free()
+			it["wait"] = null
+		return
+	if wait == null or not is_instance_valid(wait):
+		wait = World.label(self, "", Vector3.ZERO, 0.0009)
+		(wait as Label3D).no_depth_test = true
+		(wait as Label3D).fixed_size = true
+		(wait as Label3D).modulate = UIIcons.SUN_LIGHT
+		it["wait"] = wait
+	var station := World.station_at(node.global_position)
+	var left := ceili((1.0 - float(it["cook"])) * float(cook_seconds.get(station, 6.0)))
+	(wait as Label3D).text = "Περίμενε… %d" % maxi(left, 1)
+	# im Ofen steht das Blech hinter der Klappe: die Zahl steht dann vorn über dem Herd
+	(wait as Label3D).position = node.global_position + Vector3(0, 0.3, 0) if station != "oven" \
+		else World.STOVE_POS + Vector3(0, 0.46, 0.56)
 
 
 func _yaw_of(who: int) -> float:
@@ -1626,7 +2130,8 @@ func _physics_process(delta: float) -> void:
 	# Schüssel/Teller haben schon ein festes Schild darüber, Figuren ihr Namensschild
 	if not hit.is_empty() and not kind in ["bowl", "player"]:
 		word = str(hit.collider.get_meta("label", ""))
-	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player"])
+	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink"]
+		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))
 	hover_label.visible = word != ""
 	if word == "":
@@ -1696,7 +2201,13 @@ func _snapshot() -> Dictionary:
 		var held: bool = it["holder"] != 0 and not it["busy"]
 		var pos := Vector3.ZERO if held else node.global_position
 		var rot := Vector3.ZERO if held else node.global_rotation
-		list.append([uid, it["id"], it["cut"], it["holder"], it["busy"], _r(pos.x), _r(pos.y), _r(pos.z), _r(rot.x), _r(rot.y), _r(rot.z)])
+		var entry := [uid, it["id"], it["cut"], it["holder"], it["busy"], _r(pos.x), _r(pos.y), _r(pos.z), _r(rot.x), _r(rot.y), _r(rot.z),
+			int(it["washed"]) | (int(it["cooked"]) << 1) | (int(it["cooking"]) << 2)]
+		if Ing.is_vessel(it["id"]):
+			# Garfortschritt in Zehnteln und was darin liegt
+			entry.append(int(float(it["cook"]) * 10.0))
+			entry.append((it["in"] as Dictionary).keys().map(func(id): return [id, it["in"][id]]))
+		list.append(entry)
 	var people := [[my_id, _r(player.position.x), _r(player.position.y), _r(player.position.z), _r(player.rotation.y)]]
 	for id in peers:
 		var p: Dictionary = peers[id]
@@ -1705,7 +2216,7 @@ func _snapshot() -> Dictionary:
 	for id in done:
 		done_list.append([id, done[id]])
 	return {"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done_list, "p": people, "r": recipe_i,
-		"c": competitive}
+		"c": competitive, "st": steps.keys().map(func(key): return [key, steps[key]])}
 
 
 func _apply_snapshot(s: Dictionary) -> void:
@@ -1723,8 +2234,24 @@ func _apply_snapshot(s: Dictionary) -> void:
 		if is_new:
 			_create_item(uid, str(e[1]), bool(e[2]))
 		var it: Dictionary = items[uid]
-		if it["cut"] != bool(e[2]):
-			_set_cut(it, bool(e[2]))
+		var flags := int(e[11]) if e.size() > 11 else 0
+		var inside := {}
+		if e.size() > 13 and e[13] is Array:
+			for pair in e[13]:
+				if pair is Array and pair.size() == 2 and Ing.ITEMS.has(str(pair[0])):
+					inside[str(pair[0])] = int(pair[1])
+		var changed: bool = it["cut"] != bool(e[2]) or it["washed"] != bool(flags & 1) or it["cooked"] != bool(flags & 2) \
+			or it["in"] != inside
+		if inside.size() > it["in"].size():
+			sfx.play("plop", it["node"].global_position)
+		it["cut"] = bool(e[2])
+		it["washed"] = bool(flags & 1)
+		it["cooked"] = bool(flags & 2)
+		it["cooking"] = bool(flags & 4)
+		it["cook"] = float(e[12]) / 10.0 if e.size() > 12 else 0.0
+		it["in"] = inside
+		if changed:
+			_restyle(it)
 		it["holder"] = int(e[3])
 		it["busy"] = bool(e[4])
 		if is_new and it["holder"] != 0 and not it["busy"]:
@@ -1762,10 +2289,16 @@ func _apply_snapshot(s: Dictionary) -> void:
 		if e is Array and e.size() == 2 and Ing.ITEMS.has(str(e[0])):
 			now[str(e[0])] = int(e[1])
 	var comp := bool(s.get("c", false))
-	if now != done or comp != competitive:
+	var now_steps := {}
+	for e in s.get("st", []):
+		if e is Array and e.size() == 2:
+			now_steps[str(e[0])] = int(e[1])
+	if now != done or comp != competitive or now_steps != steps:
 		done = now
 		competitive = comp
+		steps = now_steps
 		_refresh_bowl()
+		_refresh_steps()
 
 
 func _vec(a: Array, from: int) -> Vector3:

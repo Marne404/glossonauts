@@ -17,24 +17,14 @@ func look(pos: Vector3, at: Vector3) -> void:
 
 func snap(name: String, wait := 0.6) -> void:
 	await create_timer(wait).timeout
+	# „Κάνε κλικ για να παίξεις!“ gehört nicht aufs Bild (im Test ist die Maus nie gefangen)
+	k.hud.start_panel.modulate.a = 0.0
+	await process_frame
 	svp.get_texture().get_image().save_png(out + name + ".png")
 
 
-## Ein Rezept komplett zubereiten (wie ein Spieler: nehmen, schneiden, hineingeben).
-func cook(r: int, upto := 99) -> void:
-	k.request("recipe", r)
-	var n := 0
-	for id in k.recipe()["items"]:
-		if n >= upto:
-			break
-		n += 1
-		k.request("take", id)
-		await create_timer(0.1).timeout
-		if k.Ing.needs_cut(id):
-			k.request("cut")
-			await create_timer(1.6).timeout
-		k.request("bowl")
-		await create_timer(2.6).timeout
+const Cook := preload("res://tests/cook.gd")
+const World := preload("res://scripts/world.gd")
 
 
 func _init() -> void:
@@ -100,7 +90,6 @@ func _init() -> void:
 			k.world.set_door(i, false, true)
 	if only in ["", "crates"]:
 		# Ablegen an den Kisten: im Spalt dazwischen, auf den Rändern, in den Kisten
-		var World := preload("res://scripts/world.gd")
 		var mid: float = (World.FRUIT_CRATE.z + World.VEG_CRATE.z) / 2.0
 		var what := OS.get_environment("GLOSSO_CRATE_ITEM") if OS.has_environment("GLOSSO_CRATE_ITEM") else "karpouzi"
 		var spots := [Vector3(3.62, 0.79, mid)]
@@ -193,17 +182,154 @@ func _init() -> void:
 		var list := range(6) if not only.begins_with("r") else [int(only.substr(1))]
 		var cam := Camera3D.new()
 		k.add_child(cam)
+		k.cook_seconds = {"hob": 1.0, "oven": 1.2}
 		for r in list:
 			k.reset()
 			k.request("recipe", r)
-			var ids: Array = k.recipe()["items"]
-			for i in ids.size():
-				await add(ids[i], i == ids.size() - 1, r, cam)
-				if i == ids.size() / 2:
-					await closeup(cam, "dish%d_half" % r)
+			var bad: Array = await Cook.play(k)
+			if not bad.is_empty():
+				print("SHOTS Rezept %d: %s" % [r, bad])
 			await closeup(cam, "dish%d_done" % r)
+			look(Vector3(0.9, 0, 2.3), Vector3(0, 0.9, 0.5))
+			await snap("dish%d_card" % r, 0.3)
 		k.player.camera.current = true
+	if only in ["", "steps"]:
+		await steps_shots()
 	quit()
+
+
+## Der neue Ablauf: Schränke, Waschen, Pfanne auf dem Herd, Blech im Ofen, Rezeptkarte.
+func steps_shots() -> void:
+	var cam := Camera3D.new()
+	k.add_child(cam)
+	cam.fov = 45
+	k.reset()
+	k.cook_seconds = {"hob": 4.0, "oven": 4.0}
+	k.request("recipe", 4)
+	# 1 Karte am Anfang, Blick auf die Theke
+	look(Vector3(1.2, 0, -0.6), Vector3(1.4, 0.9, -3.5))
+	await snap("steps_card_start", 0.4)
+	# 2 Pfanne und Blech in den offenen Unterschränken
+	for i in k.world.doors.size():
+		if k.world.doors[i]["name"] == "το ντουλάπι" and k.world.doors[i]["nodes"][0]["node"].global_position.y < 1.0:
+			k.world.set_door(i, true, true)
+	look(Vector3(0.3, 0, -1.3), Vector3(0.0, 0.1, -3.3))
+	await snap("steps_cupboard_pan", 0.4)
+	look(Vector3(2.0, 0, -1.3), Vector3(2.2, 0.1, -3.3))
+	await snap("steps_cupboard_tray", 0.4)
+	# 3 Waschen
+	var tap := Cook.door(k, "η βρύση")
+	k.request("door", tap)
+	k.request("take", "patata")
+	look(Vector3(1.1, 0, -2.3), Vector3(1.1, 0.95, -3.6))
+	await create_timer(0.3).timeout
+	k.request("wash")
+	await snap("steps_washing", 0.9)
+	await create_timer(1.3).timeout
+	await snap("steps_washed_in_hand", 0.2)
+	k.request("door", tap)
+	k.request("cut")
+	await create_timer(1.7).timeout
+	k.request("place", [0.6, 0.92, -3.3])
+	await create_timer(0.9).timeout
+	var potato: int = Cook.find(k, "patata")
+	# 4 Pfanne aufs Kochfeld, Öl, Kartoffeln, Herd an
+	k.player.position = Cook.AT_STOVE
+	k.request("take", "tigani")
+	look(Cook.AT_STOVE, World.BURNERS[0])
+	await snap("steps_pan_in_hand", 0.4)
+	k.request("place", [World.BURNERS[0].x, World.BURNERS[0].y, World.BURNERS[0].z])
+	await snap("steps_pan_on_hob", 1.2)
+	var pan: int = Cook.find(k, "tigani")
+	k.request("take", "ladi")
+	await create_timer(0.2).timeout
+	k.request("into", pan)
+	await snap("steps_pan_pour_oil", 1.0)
+	await create_timer(1.8).timeout
+	k.request("pick", potato)
+	await create_timer(0.4).timeout
+	k.request("into", pan)
+	await create_timer(1.1).timeout
+	await pan_close(cam, "steps_pan_raw")
+	k.request("door", k.world.switches["hob"])
+	look(Cook.AT_STOVE, World.BURNERS[0])
+	await snap("steps_pan_cooking", 1.6)
+	await pan_close(cam, "steps_pan_cooking_close")
+	await create_timer(2.6).timeout
+	await snap("steps_pan_ready", 0.3)
+	await pan_close(cam, "steps_pan_cooked_close")
+	k.request("door", k.world.switches["hob"])
+	k.request("pick", pan)
+	k.player.position = Cook.AT_TABLE
+	look(Vector3(0, 0, 1.6), Vector3(0, 0.8, 0.5))
+	await create_timer(0.4).timeout
+	k.request("bowl")
+	await snap("steps_serving", 0.75)
+	await create_timer(1.2).timeout
+	await snap("steps_served", 0.3)
+	# 5 Pizza: Blech belegen, in den Ofen, backen
+	k.reset()
+	k.request("recipe", 2)
+	k.player.position = Vector3(Cook.COUNTER_SPOT.x, 0, -2.3)
+	k.request("take", "tapsi")
+	await create_timer(0.3).timeout
+	k.request("place", [Cook.COUNTER_SPOT.x, Cook.COUNTER_SPOT.y, Cook.COUNTER_SPOT.z])
+	await create_timer(1.0).timeout
+	for id in ["zymi", "saltsa", "tyri", "salami", "elies"]:
+		await Cook.add(k, id, "tapsi")
+	look(Vector3(-0.3, 0, -2.2), Cook.COUNTER_SPOT)
+	await snap("steps_tray_topped", 0.4)
+	k.hud.visible = false
+	look(Vector3(0, 0, 3.0), Vector3(0, 3.0, 3.5))
+	cam.position = Cook.COUNTER_SPOT + Vector3(0.25, 0.4, 0.5)
+	cam.look_at(Cook.COUNTER_SPOT)
+	cam.current = true
+	await snap("steps_tray_close", 0.3)
+	k.player.camera.current = true
+	k.hud.visible = true
+	k.player.position = Cook.AT_STOVE
+	await Cook.grab(k, "tapsi")
+	await Cook.set_door(k, k.world.oven_flap, true)
+	look(Vector3(3.0, 0, -1.9), World.OVEN_SPOT)
+	await snap("steps_oven_open", 0.5)
+	k.request("place", [World.OVEN_SPOT.x, World.OVEN_SPOT.y, World.OVEN_SPOT.z])
+	await snap("steps_tray_in_oven", 1.3)
+	await Cook.set_door(k, k.world.oven_flap, false)
+	k.request("door", k.world.switches["oven"])
+	look(Vector3(2.7, 0, -1.7), Vector3(3.32, 0.6, -3.1))
+	await snap("steps_oven_baking", 1.5)
+	await create_timer(3.2).timeout
+	await snap("steps_oven_ready", 0.3)
+	k.request("door", k.world.switches["oven"])
+	await Cook.set_door(k, k.world.oven_flap, true)
+	look(Vector3(3.0, 0, -1.9), World.OVEN_SPOT)
+	await snap("steps_oven_baked_open", 0.6)
+	# 6 Touch-Ansicht mit Karte (Tzatziki: Umrühren)
+	k.reset()
+	k.request("recipe", 5)
+	k.cook_seconds = {"hob": 1.0, "oven": 1.2}
+	await Cook.play(k, 5)
+	k.request("take", "koutali")
+	look(Vector3(0, 0, 1.6), Vector3(0, 0.8, 0.5))
+	k.touch.enabled = true
+	k.touch.shown = true
+	k.hud.set_touch_mode(true)
+	await snap("steps_touch_mix", 0.5)
+	k.request("bowl")
+	await snap("steps_mixing", 0.9)
+	await snap("steps_done", 2.2)
+	k.player.camera.current = true
+
+
+func pan_close(cam: Camera3D, name: String) -> void:
+	k.hud.visible = false
+	var at: Vector3 = World.BURNERS[0]
+	cam.position = at + Vector3(-0.25, 0.42, 0.5)
+	cam.look_at(at)
+	cam.current = true
+	await snap(name, 0.25)
+	k.player.camera.current = true
+	k.hud.visible = true
 
 
 ## Nah von schräg oben auf das Gefäß schauen, ohne HUD.
@@ -219,45 +345,6 @@ func closeup(cam: Camera3D, name: String) -> void:
 	k.player.camera.current = true
 	k.hud.visible = true
 	k.world.dish_label.visible = true
-
-
-func add(id: String, last: bool, r: int, cam: Camera3D) -> void:
-	k.request("take", id)
-	await create_timer(0.1).timeout
-	if k.Ing.needs_cut(id):
-		k.request("cut")
-		await create_timer(1.6).timeout
-	look(Vector3(0, 0, 1.4), Vector3(0, 0.8, 0.5))
-	k.request("bowl")
-	if k.Ing.style(id) != "" and (last or id in ["ladi", "saltsa", "elies"]):
-		cam.position = Vector3(0.55, 1.2, 0.9)
-		cam.look_at(Vector3(0.05, 0.95, 0.5))
-		cam.fov = 45
-		await create_timer(0.9).timeout
-		cam.current = true
-		k.hud.visible = false
-		k.world.dish_label.visible = false
-		await snap("dish%d_pour_%s" % [r, id], 0.05)
-		k.hud.visible = true
-		k.world.dish_label.visible = true
-		k.player.camera.current = true
-	await create_timer(2.2 if k.Ing.style(id) != "" else 0.8).timeout
-
-
-func cook_rest(r: int) -> void:
-	var ids: Array = k.recipe()["items"]
-	for i in range(2, ids.size()):
-		var id: String = ids[i]
-		k.request("take", id)
-		await create_timer(0.1).timeout
-		if k.Ing.needs_cut(id):
-			k.request("cut")
-			await create_timer(1.6).timeout
-		look(Vector3(0, 0, 1.3), Vector3(0, 0.8, 0.5))
-		k.request("bowl")
-		if i == ids.size() - 1:
-			await snap("dish%d_adding" % r, 0.55)
-		await create_timer(2.6).timeout
 
 
 func put(id: String, from: Vector3, at: Vector3) -> void:

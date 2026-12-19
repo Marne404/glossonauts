@@ -1,6 +1,7 @@
 extends SceneTree
 ## Rendert kleine Bilder aller Zutaten und fertigen Gerichte für die Rezeptkarte (assets/icons/*.png).
 ## Aufruf (nicht headless): godot --path . -s res://tools/make_icons.gd
+## Nur einzelne neu rendern:  godot --path . -s res://tools/make_icons.gd -- tigani tapsi dish_fries
 const Ing := preload("res://scripts/ingredients.gd")
 const Items := preload("res://scripts/items.gd")
 const Dish := preload("res://scripts/dish.gd")
@@ -53,6 +54,9 @@ func _init() -> void:
 		food.position.y = 0.0 if r["dish"] == "plate" else 0.006
 		holder.add_child(food)
 		jobs.append(["dish_" + str(r["key"]), holder])
+	var only := OS.get_cmdline_user_args()
+	if not only.is_empty():
+		jobs = jobs.filter(func(job): return only.has(str(job[0])))
 	for job in jobs:
 		var node: Node3D = job[1]
 		w.add_child(node)
@@ -61,7 +65,7 @@ func _init() -> void:
 		var r := b.size.length() * 0.5
 		cam.size = r * (1.75 if str(job[0]).begins_with("dish_") else 2.05)
 		# flache Dinge (Besteck, Teller) und Gerichte eher von oben, damit man sie erkennt
-		var steep: bool = job[0] in ["maxairi", "pirouni", "koutali", "piato", "bol"] or str(job[0]).begins_with("dish_")
+		var steep: bool = job[0] in ["maxairi", "pirouni", "koutali", "piato", "bol", "tigani", "tapsi"] or str(job[0]).begins_with("dish_")
 		var dir := Vector3(0.25, 1.0, 0.45) if steep else Vector3(0, 0.62, 0.78)
 		cam.position = c + dir.normalized() * 3.0
 		cam.look_at(c)

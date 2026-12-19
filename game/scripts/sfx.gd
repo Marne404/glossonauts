@@ -53,6 +53,10 @@ var _next := 0
 var _water: AudioStreamPlayer
 var _water_goal := 0.0
 var _water_now := 0.0
+## Brutzeln in der Pfanne: dieselbe Rauschaufnahme, höher abgespielt
+var _sizzle: AudioStreamPlayer
+var _sizzle_goal := 0.0
+var _sizzle_now := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -64,6 +68,9 @@ func _ready() -> void:
 		_voices.append(p)
 	_water = AudioStreamPlayer.new()
 	add_child(_water)
+	_sizzle = AudioStreamPlayer.new()
+	_sizzle.pitch_scale = 2.1
+	add_child(_sizzle)
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE) == OK:
 		enabled = bool(cfg.get_value("sound", "on", true))
@@ -90,6 +97,7 @@ func _load() -> void:
 		water.loop_begin = 0
 		water.loop_end = int(round(water.get_length() * water.mix_rate))
 		_water.stream = water
+		_sizzle.stream = water
 
 
 func toggle() -> bool:
@@ -139,12 +147,27 @@ func set_water(on: bool, at := Vector3.INF) -> void:
 			_water_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 1.5) / 9.0, 0.3, 1.0)
 
 
+## Es brutzelt in der Pfanne (Herd an): blendet weich ein und aus.
+func set_sizzle(on: bool, at := Vector3.INF) -> void:
+	_sizzle_goal = 0.0
+	if on:
+		_sizzle_goal = 1.0
+		if at != Vector3.INF and listener != null and is_instance_valid(listener):
+			_sizzle_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 1.5) / 9.0, 0.3, 1.0)
+
+
 func _process(delta: float) -> void:
-	_water_now = move_toward(_water_now, _water_goal, delta * 2.5)
-	if _water_now <= 0.001 or _water.stream == null or not enabled:
-		if _water.playing:
-			_water.stop()
-		return
-	_water.volume_db = WATER_DB + linear_to_db(_water_now)
-	if not _water.playing:
-		_water.play()
+	_water_now = _fade(_water, _water_now, _water_goal, WATER_DB, delta)
+	_sizzle_now = _fade(_sizzle, _sizzle_now, _sizzle_goal, WATER_DB + 3.0, delta)
+
+
+func _fade(p: AudioStreamPlayer, now: float, goal: float, db: float, delta: float) -> float:
+	now = move_toward(now, goal, delta * 2.5)
+	if now <= 0.001 or p.stream == null or not enabled:
+		if p.playing:
+			p.stop()
+		return now
+	p.volume_db = db + linear_to_db(now)
+	if not p.playing:
+		p.play()
+	return now

@@ -3,6 +3,8 @@ extends SceneTree
 ## Aufruf: godot --headless --path . -s res://tests/kitchen_logic_test.gd
 
 const Ing := preload("res://scripts/ingredients.gd")
+const Cook := preload("res://tests/cook.gd")
+const World := preload("res://scripts/world.gd")
 
 var kitchen: Node3D
 var failed := 0
@@ -76,6 +78,7 @@ func _init() -> void:
 	check("6 Rezeptkarten", Ing.RECIPES.size() == 6)
 
 	# --- Türen, Schubladen, Kühlschrank, Ofen, Wasserhahn: Satz und Zustand
+	kitchen.cook_seconds = {"hob": 1.0, "oven": 1.2}
 	var expected := {"το ψυγείο": "το ψυγείο", "ο φούρνος": "τον φούρνο", "η βρύση": "τη βρύση",
 		"το ντουλάπι": "το ντουλάπι", "το συρτάρι": "το συρτάρι"}
 	for word in expected:
@@ -92,6 +95,14 @@ func _init() -> void:
 	check("Wasser läuft bei offener βρύση", kitchen.world._water.visible)
 	await act("door", tap, 0.1)
 	check("Wasser aus bei geschlossener βρύση", not kitchen.world._water.visible)
+	# Herdschalter: „Ανάβω το μάτι“ / „Σβήνω τον φούρνο“
+	for sw in [["hob", "το μάτι"], ["oven", "τον φούρνο"]]:
+		var si: int = kitchen.world.switches[sw[0]]
+		await act("door", si, 0.1)
+		check("„Ανάβω %s“ (war: %s)" % [sw[1], said()], said() == "Ανάβω " + sw[1] and kitchen.world.is_on(sw[0]))
+		check("Glühen sichtbar", (kitchen.world.doors[si]["show"][0] as Node3D).visible)
+		await act("door", si, 0.1)
+		check("„Σβήνω %s“" % sw[1], said() == "Σβήνω " + sw[1] and not kitchen.world.is_on(sw[0]))
 	var fridge := door_named("το ψυγείο")
 	await act("door", fridge, 0.1)
 	check("Licht im ψυγείο an", (kitchen.world.doors[fridge]["show"][0] as Node3D).visible)
@@ -127,16 +138,44 @@ func _init() -> void:
 
 	# --- Fehler, die das Spiel freundlich ablehnt
 	await act("recipe", 0, 0.1)
+	check("Karte zeigt die Schritte", kitchen.hud.step_rows.size() == Ing.RECIPES[0]["steps"].size()
+		and kitchen.hud.step_rows[0]["items"].visible and not kitchen.hud.step_rows[1]["items"].visible)
 	await act("take", "ntomata", 0.1)
-	check("„Παίρνω την ντομάτα.“", said() == "Παίρνω την ντομάτα.")
+	check("„Παίρνω την ντομάτα.“ mit Hinweis aufs Waschen", said() == "Παίρνω την ντομάτα."
+		and kitchen.hud.feedback_sub.text == "Πλύνε την ντομάτα.")
+	await act("cut", null, 0.2)
+	check("ungewaschen schneiden abgelehnt", held().get("cut") == false and said() == "Πρώτα πλύνε την ντομάτα!")
+	await act("bowl")
+	check("ungewaschen ins μπολ abgelehnt", not kitchen.done.has("ntomata") and said() == "Πρώτα πλύνε την ντομάτα!")
+	await act("wash", null, 0.2)
+	check("Waschen ohne Wasser abgelehnt", held().get("washed") == false and said() == "Άνοιξε πρώτα τη βρύση!")
+	await act("door", tap, 0.1)
+	await act("wash", null, 1.9)
+	check("gewaschen, wieder in der Hand (%s)" % kitchen.items[kitchen.held_by(1)]["node"].get_meta("label"),
+		held().get("washed") == true and kitchen.steps.has("0:ntomata")
+		and kitchen.items[kitchen.held_by(1)]["node"].get_meta("label") == "η ντομάτα · πλυμένη")
+	await act("wash", null, 0.2)
+	check("„Είναι ήδη πλυμένη!“", said() == "Είναι ήδη πλυμένη!")
+	await act("door", tap, 0.1)
 	await act("bowl")
 	check("ohne Schneiden abgelehnt", not kitchen.done.has("ntomata") and said() == "Πρώτα κόψε την ντομάτα!")
 	await act("cut", null, 1.6)
-	check("geschnitten, wieder in der Hand", held().get("cut") == true)
+	check("geschnitten, wieder in der Hand", held().get("cut") == true and kitchen.steps.has("1:ntomata"))
 	await act("cut", null, 0.2)
 	check("„Είναι ήδη κομμένη!“", said() == "Είναι ήδη κομμένη!")
 	await act("bowl")
-	check("Tomate im μπολ", kitchen.done.has("ntomata") and held().is_empty())
+	check("Tomate im μπολ", kitchen.done.has("ntomata") and held().is_empty() and kitchen.steps.has("2:ntomata"))
+	# Reihenfolge: die Feta kommt erst, wenn das Gemüse drin ist
+	await act("take", "feta", 0.1)
+	await act("bowl")
+	check("Feta zu früh: „Όχι ακόμα!“ (%s)" % kitchen.hud.feedback_sub.text, not kitchen.done.has("feta")
+		and said() == "Όχι ακόμα!" and kitchen.hud.feedback_sub.text == "Πρώτα: Βάζω τα λαχανικά στο μπολ.")
+	await act("wash", null, 0.2)
+	check("Feta wäscht man nicht", said() == "Αυτό δεν το πλένουμε.")
+	await act("place", [0.6, 0.0, 2.6], 0.9)
+	await act("pick", kitchen.held_by(1), 0.1)
+	for uid0 in kitchen.items.keys():
+		kitchen._remove_item(uid0)
 	await act("take", "milo", 0.1)
 	await act("bowl")
 	check("Apfel gehört nicht in den Salat", not kitchen.done.has("milo") and said() == "Το μήλο δεν είναι στη συνταγή.")
@@ -167,28 +206,77 @@ func _init() -> void:
 		node.global_position.z < 3.98 and absf(node.global_position.y) < 0.02)
 	kitchen.player.position = Vector3(0, 0, 2.2)
 
-	# --- Alle sechs Rezepte vollständig
+	# --- Pfanne: aus dem Schrank, aufs Kochfeld, falsche Reihenfolge wird abgelehnt
+	kitchen.reset()
+	await act("recipe", 4, 0.1)   # τηγανητές πατάτες
+	await act("take", "ladi", 0.1)
+	check("Hinweis sagt, wo die Pfanne ist (%s)" % kitchen.hud.feedback_sub.text,
+		kitchen.hud.feedback_sub.text == "Βάλε το λάδι στο τηγάνι. Το τηγάνι είναι στο ντουλάπι.")
+	await act("place", [0.6, 0.0, 2.6], 0.9)
+	kitchen.player.position = Cook.AT_STOVE
+	await act("take", "tigani", 0.1)
+	check("„Παίρνω το τηγάνι.“", said() == "Παίρνω το τηγάνι." and held().get("id") == "tigani")
+	check("Schrankfach der Pfanne ist jetzt leer", not kitchen.source_looks["tigani"].visible
+		and kitchen.sources["tigani"].collision_layer == 0)
+	var pan: int = kitchen.held_by(1)
+	await act("bowl", null, 0.2)
+	check("leere Pfanne anrichten abgelehnt", said() == "Δεν είναι έτοιμο ακόμα!")
+	await act("place", [World.BURNERS[1].x + 0.05, 0.93, World.BURNERS[1].z + 0.04], 1.2)
+	var pan_node: Node3D = kitchen.items[pan]["node"]
+	check("Pfanne rückt auf die Kochplatte %s („%s“)" % [pan_node.global_position, said()],
+		pan_node.global_position.distance_to(World.BURNERS[1]) < 0.01 and said() == "Βάζω το τηγάνι στο μάτι.")
+	check("Schritt „Βάζω το τηγάνι στο μάτι“ abgehakt", kitchen._step_done(2))
+	await act("take", "tigani", 0.1)
+	check("zweite Pfanne gibt es nicht", kitchen.held_by(1) == 0 and said() == "Το τηγάνι είναι ήδη έξω.")
+	await act("take", "patata", 0.1)
+	await act("into", pan, 0.2)
+	check("ungewaschene Kartoffel in die Pfanne abgelehnt", said() == "Πρώτα πλύνε την πατάτα!")
+	await act("door", tap, 0.1)
+	await act("wash", null, 1.9)
+	await act("door", tap, 0.1)
+	await act("cut", null, 1.6)
+	await act("into", pan, 0.2)
+	check("Kartoffel vor dem Öl: „Όχι ακόμα!“ (%s)" % kitchen.hud.feedback_sub.text, said() == "Όχι ακόμα!"
+		and kitchen.hud.feedback_sub.text == "Πρώτα: Βάζω λάδι στο τηγάνι.")
+	await act("bowl", null, 0.2)
+	check("Kartoffel gehört nicht direkt auf den Teller (%s)" % kitchen.hud.feedback_sub.text,
+		said() == "Η πατάτα δεν πάει στο πιάτο." and kitchen.hud.feedback_sub.text == "Βάλε την πατάτα στο τηγάνι.")
+	await act("place", [3.0, 0.0, -1.9], 0.9)
+	await act("door", kitchen.world.switches["hob"], 0.4)
+	await create_timer(1.5).timeout
+	check("leere Pfanne brät nicht", not kitchen.items[pan]["cooked"] and float(kitchen.items[pan]["cook"]) == 0.0)
+	await act("door", kitchen.world.switches["hob"], 0.4)
+	kitchen.reset()
+	check("Neustart räumt auch die Pfanne weg", Cook.find(kitchen, "tigani") == 0)
+	await create_timer(0.1).timeout
+	check("Pfanne liegt wieder im Schrank", kitchen.source_looks["tigani"].visible)
+
+	# --- Alle sechs Rezepte vollständig, Schritt für Schritt
 	for r in Ing.RECIPES.size():
 		await act("recipe", r, 0.1)
 		var rec: Dictionary = Ing.RECIPES[r]
 		check("Rezeptkarte: %s" % rec["name"], kitchen.hud.recipe_title.text == rec["name"]
-			and kitchen.hud.checklist_rows.size() == rec["items"].size())
+			and kitchen.hud.step_rows.size() == rec["steps"].size()
+			and kitchen.hud.checklist_rows.size() == Ing.all_keys(rec).size())
 		check("richtiges Gefäß (%s)" % rec["dish"], kitchen.world.dishes[rec["dish"]]["node"].visible)
-		for id in rec["items"]:
-			await act("take", id, 0.1)
-			if Ing.needs_cut(id):
-				await act("cut", null, 1.6)
-			# Gießen und Streuen dauert länger als Hineinlegen
-			await act("bowl", null, 2.2 if Ing.style(id) != "" else 0.8)
-		check("%s: alle %d Zutaten" % [rec["name"], rec["items"].size()], kitchen.done.size() == rec["items"].size())
-		check("Erfolg: %s" % said(), said() == rec["done"])
+		var bad: Array = await Cook.play(kitchen)
+		check("%s: alle Schritte der Reihe nach %s" % [rec["name"], bad], bad.is_empty())
+		check("%s: %d von %d Häkchen, alle Zutaten im Gericht (%d von %d)" % [rec["name"], kitchen.steps.size(),
+			Ing.all_keys(rec).size(), kitchen.done.size(), rec["items"].size()],
+			kitchen.steps.size() == Ing.all_keys(rec).size() and kitchen.done.size() == rec["items"].size())
+		check("Erfolg: %s" % kitchen.hud.celebrate_text.text, kitchen.hud.celebrate_text.text == rec["done"])
 		check("Fertiges Gericht zu sehen", kitchen.bowl_contents.get_child_count() > 0
 			and kitchen.bowl_contents.get_child(0).get_child_count() > 0)
+		check("Weiter-Knopf erscheint", kitchen.hud.next_button.visible)
 		await create_timer(0.8).timeout
 		var leftover: Array = kitchen.items.values().filter(func(it): return it.get("to_bowl", false))
 		check("Flaschen und Streuer zurückgestellt", leftover.is_empty())
+		for v in ["tigani", "tapsi"]:
+			var vu := Cook.find(kitchen, v)
+			if vu:
+				check("%s ist nach dem Anrichten leer" % v, kitchen.items[vu]["in"].is_empty() and not kitchen.items[vu]["cooked"])
 	kitchen.reset()
-	check("Neustart leert alles", kitchen.done.is_empty() and kitchen.items.is_empty())
+	check("Neustart leert alles", kitchen.done.is_empty() and kitchen.items.is_empty() and kitchen.steps.is_empty())
 
 	# --- Namen: Artikel und Formen für die Sätze
 	var P = kitchen.People
@@ -202,19 +290,17 @@ func _init() -> void:
 	check("Aussehen vom Netz wird bereinigt", P.clean({"skin": 999, "hat": "x", "evil": 1}, 3)["skin"] == 999 % Scout.SKIN_COLORS.size()
 		and P.clean({"hat": "x"}, 3)["hat"] == 1 and not P.clean({"evil": 1}, 3).has("evil"))
 
-	# --- Wettkampf allein: wer am meisten hineinlegt, gewinnt
-	await act("recipe", 4, 0.1)   # Pommes: 4 Zutaten
+	# --- Wettkampf allein: wer die meisten Schritte macht, gewinnt
+	await act("recipe", 4, 0.1)   # Pommes
 	await act("mode", true, 0.2)
 	check("Wettkampf an", kitchen.competitive and kitchen.hud.competitive and kitchen.hud.score_label.visible)
-	for id in Ing.RECIPES[4]["items"]:
-		await act("take", id, 0.1)
-		if Ing.needs_cut(id):
-			await act("cut", null, 1.6)
-		await act("bowl", null, 2.2 if Ing.style(id) != "" else 0.8)
+	var bad_fries: Array = await Cook.play(kitchen)
+	check("Pommes im Wettkampf gekocht %s" % [bad_fries], bad_fries.is_empty())
 	var me: String = P.nom(kitchen._name_i(1))
+	var n_keys := Ing.all_keys(Ing.RECIPES[4]).size()
 	check("Sieger steht im Ergebnis: %s" % kitchen.hud.celebrate_sub.text,
-		kitchen.hud.celebrate_sub.text == "Κερδίζει %s με 4 υλικά!" % me)
-	check("Name an jeder Zutat", kitchen.hud.checklist_rows.values().all(func(r): return r["who"].visible))
+		kitchen.hud.celebrate_sub.text == "Κερδίζει %s με %d βήματα!" % [me, n_keys])
+	check("Name an jedem Häkchen", kitchen.hud.checklist_rows.values().all(func(r): return r["who"].visible))
 	await act("mode", false, 0.2)
 	check("wieder gemeinsam", not kitchen.competitive and not kitchen.hud.score_label.visible)
 	await act("emote", "clap", 0.1)

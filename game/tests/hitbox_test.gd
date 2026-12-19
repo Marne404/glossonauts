@@ -198,8 +198,8 @@ func _init() -> void:
 	# --- Blick: in den offenen Ofen und Schrank sieht man hinein
 	await open_all(true)
 	var hit := await aim(Vector3(2.9, 0, -1.6), Vector3(3.32, 0.14, -3.5))
-	check("offener Ofen: Topf anvisierbar („%s“)" % ("" if hit.is_empty() else str(hit.collider.get_meta("label", ""))),
-		not hit.is_empty() and str(hit.collider.get_meta("label", "")) == "η κατσαρόλα")
+	check("offener Ofen: Ofenboden fürs Blech anvisierbar („%s“)" % ("" if hit.is_empty() else str(hit.collider.get_meta("label", ""))),
+		not hit.is_empty() and str(hit.collider.get_meta("station", "")) == "oven")
 	# durch den Glasboden greift man nach dem, was darunter liegt
 	hit = await aim(Vector3(-2.9, 0, -1.9), World.FRIDGE_POS + Vector3(-0.3, 0.4, 0.08))
 	check("Kühlschrank: Teig unter dem Glasboden anvisierbar („%s“)" % ("" if hit.is_empty() else str(hit.collider.get_meta("label", ""))),

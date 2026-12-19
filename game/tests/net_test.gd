@@ -22,6 +22,25 @@ func until(condition: Callable, seconds := 15.0) -> bool:
 	return false
 
 
+## Die Pfanne, wenn sie draußen ist (sonst leer).
+func pan() -> Dictionary:
+	for it in k.items.values():
+		if it["id"] == "tigani":
+			return it
+	return {}
+
+
+func pan_on_hob() -> bool:
+	return k.recipe_i == 4 and k.steps.has("2") and not pan().is_empty() \
+		and pan()["node"].global_position.distance_to(Vector3(3.06, 0.934, -3.32)) < 0.05
+
+
+## Was ich gerade halte (sonst leer).
+func mine() -> Dictionary:
+	var uid: int = k.held_by(k.my_id)
+	return k.items[uid] if uid else {}
+
+
 func _init() -> void:
 	var args := OS.get_cmdline_user_args()
 	var role := args[1]
@@ -40,11 +59,34 @@ func _init() -> void:
 		check("Schüler ist da", await until(func(): return k.peers.size() == 1, 30))
 		var sid: int = k.peers.keys()[0]
 		check("Aussehen des Schülers kommt an (Name Πιγκουίνος)", await until(func(): return int(k._look_of(sid)["name"]) == 11, 30))
-		check("sieht Schüler nehmen und schneiden", await until(func(): return k.done.has("ntomata"), 30))
-		check("Tomate zählt für den Schüler", k.done.get("ntomata") == sid)
-		k.request("take", "feta")
+		check("sieht Schüler waschen, schneiden und hineingeben", await until(func(): return k.done.has("ntomata"), 30))
+		check("Tomate zählt für den Schüler (auch Waschen und Schneiden)", k.done.get("ntomata") == sid
+			and k.steps.get("0:ntomata") == sid and k.steps.get("1:ntomata") == sid and k.steps.get("2:ntomata") == sid)
+		k.request("take", "kremmydi")
 		await create_timer(0.3).timeout
+		k.request("cut")
+		await create_timer(1.8).timeout
 		k.request("bowl")
+		await create_timer(2.0).timeout
+		check("meine Zwiebel ist drin", k.done.has("kremmydi"))
+		# --- Pommes: Pfanne aufs Kochfeld, Öl hinein – der Schüler muss beides sehen
+		k.request("recipe", 4)
+		k.player.position = Vector3(3.0, 0, -2.3)
+		await create_timer(0.2).timeout
+		k.request("take", "tigani")
+		await create_timer(0.3).timeout
+		k.request("place", [3.06, 0.934, -3.32])
+		await create_timer(1.2).timeout
+		check("Pfanne steht auf dem Herd, Schritt abgehakt", k.steps.has("2"))
+		var pan_uid := 0
+		for uid in k.items:
+			if k.items[uid]["id"] == "tigani":
+				pan_uid = uid
+		k.request("take", "ladi")
+		await create_timer(0.3).timeout
+		k.request("into", pan_uid)
+		await create_timer(2.6).timeout
+		check("Öl in der Pfanne", pan().get("in", {}).has("ladi") and k.steps.has("3:ladi"))
 		await create_timer(2.0).timeout
 		k.request("recipe", 5)
 		# --- Geben und Nehmen: Schüler steht neben mir
@@ -69,14 +111,27 @@ func _init() -> void:
 		check("sieht die Lehrkraft", await until(func(): return k.peers.has(1)))
 		k.request("door", 0)
 		check("Tür offen (vom Host bestätigt)", await until(func(): return k.world.doors[0]["is_open"]))
+		var tap := -1
+		for i in k.world.doors.size():
+			if k.world.doors[i]["name"] == "η βρύση":
+				tap = i
+		k.request("door", tap)
+		check("Wasser läuft (vom Host bestätigt)", await until(func(): return k.world.water_running()))
 		k.request("take", "ntomata")
 		check("Tomate in meiner Hand", await until(func(): return k.held_by(k.my_id) != 0))
+		k.request("wash")
+		check("gewaschen", await until(func(): return mine().get("washed", false) and not mine()["busy"]))
+		check("Häkchen fürs Waschen in den Schritten", await until(func(): return k.steps.has("0:ntomata")))
+		check("Häkchen fürs Waschen auf meiner Karte", k.hud.checklist_rows["0:ntomata"]["mark"].visible)
 		k.request("cut")
 		check("geschnitten", await until(func(): return k.held_by(k.my_id) != 0 and k.items[k.held_by(k.my_id)]["cut"]))
 		await create_timer(0.3).timeout
 		k.request("bowl")
 		check("Tomate in der Schüssel", await until(func(): return k.done.has("ntomata")))
-		check("Feta der Lehrkraft kommt an", await until(func(): return k.done.has("feta")))
+		check("Zwiebel der Lehrkraft kommt an", await until(func(): return k.done.has("kremmydi") and k.steps.has("2:kremmydi")))
+		check("Pfanne der Lehrkraft steht auf dem Herd", await until(pan_on_hob, 30))
+		check("Öl in der Pfanne kommt an", await until(func(): return not pan().is_empty() and pan()["in"].has("ladi"), 30))
+		check("Schrankfach der Pfanne ist bei mir leer", not k.source_looks["tigani"].visible)
 		check("Rezept der Lehrkraft (Τζατζίκι) kommt an", await until(func(): return k.recipe_i == 5 and k.hud.recipe_title.text == "Τζατζίκι"))
 		k.request("recipe", 2)
 		await create_timer(1.0).timeout
@@ -96,7 +151,7 @@ func _init() -> void:
 		k.request("bowl")
 		check("mein Joghurt zählt für mich", await until(func(): return k.done.get("giaourti", 0) == k.my_id, 30))
 		check("auf der Karte steht mein Name", await until(func():
-			return k.hud.checklist_rows["giaourti"]["who"].visible and k.hud.checklist_rows["giaourti"]["who"].text == "Πιγκουίνος"))
+			return k.hud.checklist_rows["2:giaourti"]["who"].visible and k.hud.checklist_rows["2:giaourti"]["who"].text == "Πιγκουίνος"))
 		k.request("emote", "clap")
 		await create_timer(0.5).timeout
 	print("RESULT %s: %s" % [role, "OK" if failed == 0 else "%d FEHLER" % failed])

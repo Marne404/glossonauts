@@ -34,6 +34,18 @@ static func model(path: String, size: float, cut_id := "") -> Node3D:
 			ball.radius = size * 0.36
 			ball.height = size * 0.42
 			mesh(holder, ball, Vector3(0, size * 0.33, 0), Color(0.95, 0.82, 0.6))
+		"pan":
+			# Pfanne: Ursprung in der Mitte der Pfanne (nicht des ganzen Modells), der Griff zeigt nach +z
+			fit(holder, R + "pan_A.gltf", size).position.z += size / 6.0
+		"tray":
+			# rundes Backblech mit Rand
+			var metal := Color(0.36, 0.38, 0.42)
+			gloss(disc(holder, size * 0.5, 0.008, Vector3(0, 0.004, 0), metal), 0.35)
+			var rim := TorusMesh.new()
+			rim.inner_radius = size * 0.5 - 0.012
+			rim.outer_radius = size * 0.5
+			rim.rings = 32
+			gloss(mesh(holder, rim, Vector3(0, 0.012, 0), metal.darkened(0.15)), 0.35)
 		"slices":
 			for i in 4:
 				cuke_disc(holder, Vector3(-0.09 + i * 0.06, 0.0, 0), 0.04).rotation.z = 0.15 * (i - 1.5)

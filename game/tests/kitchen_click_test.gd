@@ -38,12 +38,19 @@ func _init() -> void:
 	for i in kitchen.world.doors.size():
 		var c := door_center(i)
 		var from := Vector3(c.x, 0, c.z + 1.7)
+		var back := Vector3(c.x, 0, c.z + 1.5)
+		if kitchen.world.doors[i].has("switch"):
+			# Herdschalter: vor dem Herd stehen (rechts daneben stehen die Kisten, dort kommt man nicht hin)
+			from = Vector3(2.9, 0, -2.3)
+			back = Vector3(2.6, 0, -2.0)
 		var name: String = kitchen.world.doors[i]["name"]
 		check("%d %s auf" % [i, name], await aim(from, c), "door", i)
 		kitchen.world.set_door(i, true, true)
 		# offen: muss auch wieder zu gehen
 		await physics_frame
-		check("%d %s zu" % [i, name], await aim(Vector3(door_center(i).x, 0, door_center(i).z + 1.5), door_center(i)), "door", i)
+		if not kitchen.world.doors[i].has("switch"):
+			back = Vector3(door_center(i).x, 0, door_center(i).z + 1.5)
+		check("%d %s zu" % [i, name], await aim(back, door_center(i)), "door", i)
 		kitchen.world.set_door(i, false, true)
 	# alles offen, dann jede Quelle von vorn anvisieren (Kisten an der rechten Wand von links)
 	for i in kitchen.world.doors.size():
@@ -52,6 +59,10 @@ func _init() -> void:
 	for body in kitchen.find_children("*", "StaticBody3D", true, false):
 		if body.get_meta("kind", "") == "source":
 			var c: Vector3 = body.global_position
+			# Unterschrank (Pfanne, Blech): die offene Schublade darüber verdeckt ihn – Schubladen dafür zu
+			for i in kitchen.world.doors.size():
+				if kitchen.world.doors[i]["type"] == "drawer":
+					kitchen.world.set_door(i, not (c.y < 0.5 and c.z < -3.0), true)
 			if c.x > 3.0:
 				# Kisten: von oben auf den sichtbaren Haufen zielen (wie ein Spieler), nicht in seine Mitte
 				var box: BoxShape3D = (body.get_child(0) as CollisionShape3D).shape
@@ -65,6 +76,10 @@ func _init() -> void:
 			if body.get_parent() == kitchen.world.door_bin:
 				# Türfächer: die offene Tür steht quer, man schaut von vor dem Kühlschrank zur Seite hinein
 				from = kitchen.World.FRIDGE_POS + Vector3(0.25, 0, 1.55)
+			if body.collision_layer == kitchen.World.L_DOOR:
+				# Klickfläche des Schrankfachs (Pfanne, Blech): aus der Nähe in die Schranköffnung zielen
+				check("Quelle %s aus der Nähe" % body.get_meta("label"), await aim(Vector3(c.x, 0, -2.45), Vector3(c.x, 0.1, -3.12)), "id", body.get_meta("id"))
+				continue
 			check("Quelle " + str(body.get_meta("label")), await aim(from, c), "id", body.get_meta("id"))
 	check("Schneidebrett", await aim(Vector3(0.1, 0, -1.9), Vector3(0.1, 0.95, -3.35)), "kind", "cutboard")
 	check("Schüssel", await aim(Vector3(0, 0, 1.9), Vector3(0, 0.85, 0.5)), "kind", "bowl")

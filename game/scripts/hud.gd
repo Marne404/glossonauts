@@ -18,7 +18,10 @@ const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 var recipe: Dictionary = {}
 var recipe_index := 0
+## Schlüssel eines Schritts bzw. einer Zutat darin ("2:patata", "5") -> {"mark", "gr", "check", "who", "row"}
 var checklist_rows := {}
+## Je Schritt des Rezepts: {"row", "style", "text", "badge", "num", "mark", "count", "who", "items", "keys"}
+var step_rows: Array = []
 var progress: ProgressBar
 var progress_label: Label
 var recipe_title: Label
@@ -97,6 +100,8 @@ func _process(delta: float) -> void:
 	cross_dot.visible = playing
 	cross_ring.visible = playing
 	room_panel.modulate.a = 1.0 if playing else 0.0
+	if feedback_panel.modulate.a > 0.0:
+		_place_feedback()
 	if start_panel.visible:
 		start_panel.pivot_offset = start_panel.size / 2.0
 		start_panel.scale = Vector2.ONE * (1.0 + sin(_t * 3.0) * 0.025)
@@ -208,7 +213,7 @@ func _build_hud() -> void:
 	col.add_child(score_label)
 	_style_mode()
 	recipe_rows = VBoxContainer.new()
-	recipe_rows.add_theme_constant_override("separation", 4)
+	recipe_rows.add_theme_constant_override("separation", 2)
 	col.add_child(recipe_rows)
 	next_button = UI.button("Επόμενη συνταγή", true, 18)
 	next_button.pressed.connect(func(): recipe_pick.emit(_next_index(1)))
@@ -217,7 +222,7 @@ func _build_hud() -> void:
 	col.add_child(next_button)
 	recipe_card = UI.panel(col, UI.card(UI.PAPER, 24, 16))
 	recipe_card.position = Vector2(18, 16)
-	recipe_card.custom_minimum_size = Vector2(330, 0)
+	recipe_card.custom_minimum_size = Vector2(350, 0)
 	add_child(recipe_card)
 
 	# Zielpunkt in der Bildmitte: heller Punkt mit Tintenrand, beim Anvisieren ein Ring
@@ -455,44 +460,98 @@ func set_recipe(index: int, r: Dictionary) -> void:
 	for row in recipe_rows.get_children():
 		row.queue_free()
 	checklist_rows.clear()
+	step_rows.clear()
 	_done_before.clear()
-	for id in r["items"]:
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 10)
-		line.add_child(UI.slot(UI.icon(id), 38))
-		var gr := UI.label(Ing.card_name(r, id), 19, UI.INK, UI.title_font())
-		gr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(gr)
-		# Wettkampf: wer diese Zutat hineingelegt hat (Name in der Farbe der Figur)
-		var who := UI.sticker("", 15, UI.SUN)
+	var all: Array = r["steps"]
+	for i in all.size():
+		var step: Dictionary = all[i]
+		var keys := Ing.step_keys(r, i)
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", 2)
+		var head := HBoxContainer.new()
+		head.add_theme_constant_override("separation", 8)
+		# Nummer im Kreis; erledigt: grün mit Haken
+		var badge := _circle(24.0, UI.CREAM, UI.INK, 2)
+		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		var num := UI.label(str(i + 1), 13, UI.INK, UI.display_font())
+		num.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		num.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		badge.add_child(num)
+		var mark := _tick(24.0)
+		badge.add_child(mark)
+		head.add_child(badge)
+		var text := UI.label(step["text"], 16, UI.INK, UI.title_font())
+		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text.custom_minimum_size = Vector2(200, 0)
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		head.add_child(text)
+		# „2/3“, solange der Schritt zugeklappt und noch nicht fertig ist
+		var count := UI.label("", 14, UI.INK_SOFT, UI.display_font())
+		count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		head.add_child(count)
+		var who := UI.sticker("", 14, UI.SUN)
 		who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		who.visible = false
-		line.add_child(who)
-		# Häkchen-Kreis: leer, beim Erledigen grün mit hellem Haken (gezeichnet)
-		var check := _circle(26.0, UI.CREAM, UI.INK, 2)
-		check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var mark := Control.new()
-		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var tick := Line2D.new()
-		tick.points = PackedVector2Array([Vector2(7, 13.5), Vector2(11.5, 18), Vector2(19, 8.5)])
-		tick.width = 3.6
-		tick.default_color = UI.CREAM
-		tick.joint_mode = Line2D.LINE_JOINT_ROUND
-		tick.begin_cap_mode = Line2D.LINE_CAP_ROUND
-		tick.end_cap_mode = Line2D.LINE_CAP_ROUND
-		mark.add_child(tick)
-		check.add_child(mark)
-		line.add_child(check)
+		head.add_child(who)
+		box.add_child(head)
+		# Die Dinge dieses Schritts (nur beim Schritt, der gerade dran ist, aufgeklappt)
+		var list := VBoxContainer.new()
+		list.add_theme_constant_override("separation", 1)
+		list.visible = false
+		if step.has("items"):
+			for id in step["items"]:
+				var line := HBoxContainer.new()
+				line.add_theme_constant_override("separation", 8)
+				var pad := Control.new()
+				pad.custom_minimum_size = Vector2(24, 0)
+				line.add_child(pad)
+				line.add_child(UI.slot(UI.icon(id), 30))
+				var gr := UI.label(Ing.card_name(r, id), 17, UI.INK, UI.title_font())
+				gr.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				line.add_child(gr)
+				# Wettkampf: wer das gemacht hat (Name in der Farbe der Figur)
+				var item_who := UI.sticker("", 14, UI.SUN)
+				item_who.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				item_who.visible = false
+				line.add_child(item_who)
+				var check := _circle(22.0, UI.CREAM, UI.INK, 2)
+				check.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+				var item_mark := _tick(22.0)
+				check.add_child(item_mark)
+				line.add_child(check)
+				list.add_child(line)
+				checklist_rows["%d:%s" % [i, id]] = {"row": line, "mark": item_mark, "gr": gr, "check": check, "who": item_who}
+			box.add_child(list)
+		else:
+			checklist_rows[str(i)] = {"row": head, "mark": mark, "gr": text, "check": badge, "who": who}
 		var row_style := UI.box(Color.TRANSPARENT, 14)
-		row_style.content_margin_left = 4
+		row_style.content_margin_left = 6
 		row_style.content_margin_right = 6
-		row_style.content_margin_top = 2
-		row_style.content_margin_bottom = 2
-		var row := UI.panel(line, row_style)
+		row_style.content_margin_top = 3
+		row_style.content_margin_bottom = 3
+		var row := UI.panel(box, row_style)
 		recipe_rows.add_child(row)
-		checklist_rows[id] = {"row": row, "mark": mark, "gr": gr, "check": check, "style": row_style, "who": who}
-	progress.max_value = r["items"].size()
+		step_rows.append({"row": row, "style": row_style, "text": text, "badge": badge, "num": num, "mark": mark,
+			"count": count, "who": who, "items": list, "keys": keys})
+	progress.max_value = Ing.all_keys(r).size()
 	refresh({}, {}, competitive)
+
+
+## Gezeichneter Haken für einen Kreis mit Durchmesser d.
+func _tick(d: float) -> Control:
+	var mark := Control.new()
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var k := d / 26.0
+	var tick := Line2D.new()
+	tick.points = PackedVector2Array([Vector2(7, 13.5) * k, Vector2(11.5, 18) * k, Vector2(19, 8.5) * k])
+	tick.width = 3.6 * k
+	tick.default_color = UI.CREAM
+	tick.joint_mode = Line2D.LINE_JOINT_ROUND
+	tick.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	tick.end_cap_mode = Line2D.LINE_CAP_ROUND
+	mark.add_child(tick)
+	return mark
 
 
 ## Nur wer die Küche leitet, kann das Rezept wechseln.
@@ -505,42 +564,87 @@ func set_host(on: bool) -> void:
 	refresh_next()
 
 
-## done: Zutat -> wer sie hineingelegt hat; people: Spieler -> {"name", "color"}; comp: Wettkampf an?
+## done: erledigte Schritte (Schlüssel -> wer es getan hat); people: Spieler -> {"name", "color"}; comp: Wettkampf an?
 func refresh(done: Dictionary, people := {}, comp := false) -> void:
 	if comp != competitive:
 		competitive = comp
 		_style_mode()
 	var counts := {}
-	for id in checklist_rows:
-		var r: Dictionary = checklist_rows[id]
-		var is_done: bool = done.has(id)
+	for key in done:
+		if checklist_rows.has(key) or _has_key(key):
+			var p: Dictionary = people.get(done[key], {"name": "?", "color": UI.PAPER_3})
+			counts[p["name"]] = [int(counts.get(p["name"], [0])[0]) + 1, p["color"]]
+	# Der erste Schritt, der noch nicht fertig ist, ist dran: hervorgehoben und aufgeklappt
+	var current := -1
+	for i in step_rows.size():
+		var got := 0
+		for key in step_rows[i]["keys"]:
+			got += int(done.has(key))
+		step_rows[i]["got"] = got
+		if current < 0 and got < step_rows[i]["keys"].size():
+			current = i
+	for i in step_rows.size():
+		var sr: Dictionary = step_rows[i]
+		var total: int = sr["keys"].size()
+		var is_done: bool = sr["got"] == total
+		var now := i == current
+		(sr["mark"] as Control).visible = is_done
+		(sr["num"] as Label).visible = not is_done
+		var bs := (sr["badge"] as Panel).get_theme_stylebox("panel") as StyleBoxFlat
+		bs.bg_color = UI.LEAF if is_done else (UI.SUN if now else UI.CREAM)
+		(sr["text"] as Label).add_theme_color_override("font_color", UI.LEAF_DARK if is_done else UI.INK)
+		(sr["text"] as Label).modulate.a = 1.0 if is_done or now else 0.62
+		(sr["style"] as StyleBoxFlat).bg_color = UI.PAPER_2 if now else Color.TRANSPARENT
+		(sr["items"] as Control).visible = now and (sr["items"] as Control).get_child_count() > 0
+		var count := sr["count"] as Label
+		count.visible = total > 1 and not is_done and not now
+		count.text = "%d/%d" % [sr["got"], total]
+		if is_done and not _done_before.has("step%d" % i):
+			UI.pop(sr["badge"], 1.45, 0.45)
+		if is_done:
+			_done_before["step%d" % i] = true
+	for key in checklist_rows:
+		var r: Dictionary = checklist_rows[key]
+		var is_done: bool = done.has(key)
 		var who_label := r["who"] as Label
 		who_label.visible = comp and is_done
 		if who_label.visible:
-			var p: Dictionary = people.get(done[id], {"name": "?", "color": UI.PAPER_3})
+			var p: Dictionary = people.get(done[key], {"name": "?", "color": UI.PAPER_3})
 			who_label.text = p["name"]
 			who_label.add_theme_color_override("font_color", p["color"])
-			counts[p["name"]] = [int(counts.get(p["name"], [0])[0]) + 1, p["color"]]
+		if not key.contains(":"):
+			continue
 		(r["mark"] as Control).visible = is_done
 		(r["gr"] as Label).add_theme_color_override("font_color", UI.LEAF_DARK if is_done else UI.INK)
 		var cs := (r["check"] as Panel).get_theme_stylebox("panel") as StyleBoxFlat
 		cs.bg_color = UI.LEAF if is_done else UI.CREAM
-		(r["style"] as StyleBoxFlat).bg_color = UI.LEAF_LIGHT if is_done else Color.TRANSPARENT
-		if is_done and not _done_before.has(id):
+		if is_done and not _done_before.has(key):
 			UI.pop(r["check"], 1.45, 0.45)
-			UI.pop(r["row"], 1.04, 0.35)
-	_done_before = done.duplicate()
-	# Punktestand: wer am meisten hineingelegt hat, zuerst
+		if is_done:
+			_done_before[key] = true
+	for key in _done_before.keys():
+		if not key.begins_with("step") and not done.has(key):
+			_done_before.erase(key)
+	if done.is_empty():
+		_done_before.clear()
+	# Punktestand: wer am meisten gemacht hat, zuerst
 	score_label.visible = comp
 	var names := counts.keys()
 	names.sort_custom(func(a, b): return counts[a][0] > counts[b][0])
 	score_label.text = " · ".join(PackedStringArray(names.map(func(n): return "%s %d" % [n, counts[n][0]]))) \
-		if not names.is_empty() else "Ποιος βάζει τα περισσότερα;"
+		if not names.is_empty() else "Ποιος κάνει τα περισσότερα βήματα;"
 	var tw := create_tween()
 	tw.tween_property(progress, "value", float(done.size()), 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	progress_label.text = "%d / %d" % [done.size(), int(progress.max_value)]
-	next_button.set_meta("done", not recipe.is_empty() and done.size() == recipe["items"].size())
+	next_button.set_meta("done", not recipe.is_empty() and done.size() >= int(progress.max_value) and progress.max_value > 0)
 	refresh_next()
+
+
+func _has_key(key: String) -> bool:
+	for sr in step_rows:
+		if (sr["keys"] as Array).has(key):
+			return true
+	return false
 
 
 func refresh_next() -> void:
@@ -588,8 +692,7 @@ func say(text: String, sub := "") -> void:
 	feedback_sub.text = sub
 	feedback_sub.visible = sub != ""
 	feedback_panel.reset_size()
-	feedback_panel.offset_left = -feedback_panel.size.x / 2.0
-	feedback_panel.offset_right = feedback_panel.size.x / 2.0
+	_place_feedback()
 	feedback_panel.pivot_offset = Vector2(feedback_panel.size.x / 2.0, feedback_panel.size.y)
 	if feedback_tween and feedback_tween.is_valid():
 		feedback_tween.kill()
@@ -600,6 +703,24 @@ func say(text: String, sub := "") -> void:
 	feedback_tween.tween_property(feedback_panel, "scale", Vector2.ONE, 0.32).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	feedback_tween.chain().tween_interval(3.6)
 	feedback_tween.chain().tween_property(feedback_panel, "modulate:a", 0.0, 0.5)
+
+
+## Meldung unten in der Mitte – reicht die Rezeptkarte bis dorthin (viele Schritte, schmaler Bildschirm),
+## rückt sie nach rechts neben die Karte.
+func _place_feedback() -> void:
+	var view := get_viewport().get_visible_rect().size
+	var w := feedback_panel.size.x
+	var top := view.y + feedback_panel.offset_bottom - feedback_panel.size.y
+	var card_right := recipe_card.position.x + recipe_card.size.x + 12.0
+	var shift := 0.0
+	if recipe_card.visible and recipe_card.position.y + recipe_card.size.y > top - 6.0 and view.x / 2.0 - w / 2.0 < card_right:
+		shift = clampf(card_right + w / 2.0 - view.x / 2.0, 0.0, maxf(view.x / 2.0 - w / 2.0 - 8.0, 0.0))
+	feedback_panel.offset_left = shift - w / 2.0
+	feedback_panel.offset_right = shift + w / 2.0
+	# neben der Karte läge sie auf „Κρατάω: …“ – dann ein Stück höher
+	var bottom := -132.0 if shift > 0.0 and held_panel.visible else -84.0
+	feedback_panel.offset_top = bottom - feedback_panel.size.y
+	feedback_panel.offset_bottom = bottom
 
 
 ## Gericht fertig: goldenes Band mit Bild, springt herein und wackelt kurz.

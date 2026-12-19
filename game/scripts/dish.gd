@@ -41,6 +41,33 @@ static func build(rec: Dictionary, done: Dictionary, finished: bool) -> Node3D:
 	return root
 
 
+## Was in einem Kochgefäß liegt (Ursprung = Mitte seines Bodens): im ταψί die Pizza, im τηγάνι Öl,
+## Kartoffeln oder das Τοστ. cooked = fertig gebraten bzw. gebacken.
+static func in_vessel(vessel: String, inside: Dictionary, cooked: bool) -> Node3D:
+	var root := Node3D.new()
+	if inside.is_empty():
+		return root
+	if vessel == "tapsi":
+		_pizza(root, inside, cooked)
+		return root
+	if inside.has("ladi"):
+		# Öl bedeckt den Pfannenboden
+		var oil := Items.disc(root, 0.1, 0.004, Vector3(0, 0.002, 0), OIL)
+		oil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		Items.gloss(oil, 0.05)
+	if inside.has("patata"):
+		var heap := Node3D.new()
+		heap.scale = Vector3.ONE * 0.8
+		root.add_child(heap)
+		_fries_heap(heap, not cooked)
+	if inside.has("psomi") or inside.has("tyri") or inside.has("salami"):
+		var toast := Node3D.new()
+		toast.scale = Vector3.ONE * 0.85
+		root.add_child(toast)
+		_toast(toast, inside, cooked)
+	return root
+
+
 # ---------------------------------------------------------------- Rezepte
 
 static func _salad(p: Node3D, done: Dictionary) -> void:
@@ -160,6 +187,8 @@ static func _fries(p: Node3D, done: Dictionary) -> void:
 		_drizzle(p, "ladi", 8, 0.1, 0.01, 0.01)
 	if done.has("alati"):
 		Items.specks(p, 40, 0.07, top, SALT, Vector3.ONE * 0.004, 5, 0.02)
+	if done.has("piperi"):
+		Items.specks(p, 30, 0.07, top, PEPPER, Vector3.ONE * 0.004, 7, 0.02)
 	if done.has("rigani"):
 		Items.specks(p, 35, 0.07, top, HERB, Vector3(0.01, 0.002, 0.006), 3, 0.02)
 
@@ -253,7 +282,9 @@ static func _fries_heap(p: Node3D, raw: bool) -> void:
 		pile.rotation = Vector3(PI / 2.0 - 0.15, i * 1.1, 0.08 * (i - 1))
 		pile.position = Vector3((i - 1) * 0.02, 0.012 + i * 0.012, (i % 2) * 0.02 - 0.01)
 		if raw:
-			Items.tint(pile, Color(1.0, 0.95, 0.78))
+			# rohe Kartoffelstäbchen: blass und matt statt goldgelb
+			for m in pile.find_children("*", "MeshInstance3D", true, false):
+				(m as MeshInstance3D).material_override = Items.mat(Color(0.98, 0.94, 0.74))
 		p.add_child(pile)
 
 
