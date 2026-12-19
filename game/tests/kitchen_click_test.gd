@@ -62,6 +62,9 @@ func _init() -> void:
 					kitchen.world.set_door(i, c.x < -2.0, true)
 			await physics_frame
 			var from := Vector3(2.3, 0, c.z) if c.x > 3.0 else Vector3(c.x, 0, -1.7)
+			if body.get_parent() == kitchen.world.door_bin:
+				# Türfächer: die offene Tür steht quer, man schaut von vor dem Kühlschrank zur Seite hinein
+				from = kitchen.World.FRIDGE_POS + Vector3(0.25, 0, 1.55)
 			check("Quelle " + str(body.get_meta("label")), await aim(from, c), "id", body.get_meta("id"))
 	check("Schneidebrett", await aim(Vector3(0.1, 0, -1.9), Vector3(0.1, 0.95, -3.35)), "kind", "cutboard")
 	check("Schüssel", await aim(Vector3(0, 0, 1.9), Vector3(0, 0.85, 0.5)), "kind", "bowl")

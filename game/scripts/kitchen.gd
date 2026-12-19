@@ -159,6 +159,13 @@ func _build_sources() -> void:
 	_add_source("tyri", Vector3(fx + 0.0, 0.543, fz), 1.25)
 	_add_source("elies", Vector3(fx + 0.38, 0.543, fz), 1.25)
 	_add_source("zymi", Vector3(fx - 0.3, 0.285, fz), 1.4)
+	# Kühlschranktür: Milch und Saft unten, Eier und Ketchup im mittleren Fach. Sie hängen an der Tür und fahren mit.
+	# Eigene Klickbereiche („nehmen“), sonst träfe der Tipp die Tür dahinter und sie ginge zu.
+	var bin: Node3D = world.door_bin
+	_add_source("gala", Vector3(1.15, World.DOOR_BIN_LOW, -0.07), 1.0, bin)
+	_add_source("chymos", Vector3(0.7, World.DOOR_BIN_LOW, -0.07), 1.0, bin)
+	_add_source("avgo", Vector3(1.05, World.DOOR_BIN_MID, -0.07), 1.0, bin, 5)
+	_add_source("ketsap", Vector3(0.5, World.DOOR_BIN_MID, -0.07), 1.0, bin)
 	# Arbeitsplatte: Brot, Öl, Essig, Salz, Pfeffer
 	_add_source("psomi", Vector3(-1.0, World.COUNTER_Y, -3.35), 1.0, self, 1, -0.3)
 	var spices := ["ladi", "ksidi", "alati", "piperi"]
@@ -728,9 +735,72 @@ func _rest_point(uid: int, eye: Vector3, point: Vector3) -> Dictionary:
 			carrier = null
 		if carrier != null and max_h == INF:
 			max_h = maxf(World.DRAWER_MAX_H - (pos.y - carrier.global_position.y + 0.09), 0.0)
+	# Der Strahl prüft nur einen Punkt. Ein breites Ding (Wassermelone) im schmalen Spalt zwischen den Kisten
+	# stünde dann auf dem Regal und steckte links und rechts in den Kisten: mit ganzer Grundfläche nachprüfen.
+	if on == 0 and carrier == null:
+		pos = _clear_spot(it, pos, exclude)
 	pos.x = clampf(pos.x, -3.9, 3.9)
 	pos.z = clampf(pos.z, -3.9, 3.9)
 	return {"pos": pos, "on": on, "carrier": carrier, "max_h": max_h}
+
+
+## Wie weit ein Ding höchstens angehoben wird, um frei zu liegen (Kistenrand, Brettkante; kein Fach höher)
+const LIFT_MAX := 0.24
+
+## Platz für das ganze Ding (nicht nur seine Mitte) bei `pos`: Steckt es dort in Möbeln oder Deko, rückt es erst
+## ein Stück zur Seite auf derselben Fläche; passt es auch dort nicht (Spalt), liegt es obenauf (auf den Rändern).
+## Geht beides nicht, bleibt es wie bisher bei `pos`.
+func _clear_spot(it: Dictionary, pos: Vector3, exclude: Array[RID]) -> Vector3:
+	var node: RigidBody3D = it["node"]
+	var cs: CollisionShape3D = null
+	for c in node.get_children():
+		if c is CollisionShape3D:
+			cs = c
+	if cs == null or not (cs.shape is BoxShape3D):
+		return pos
+	var full: Vector3 = (cs.shape as BoxShape3D).size
+	# schmaler als der Klickbereich (runde Dinge füllen ihren Kasten nicht aus, kleine haben einen größeren,
+	# damit man sie trifft) und knapp über der Fläche, auf der es liegt
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(full.x * 0.7, maxf(full.y - 0.03, 0.02), full.z * 0.7)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = World.L_SOLID | World.L_SURFACE
+	q.exclude = exclude
+	q.margin = 0.0
+	var space := get_world_3d().direct_space_state
+	var yaw := Basis(Vector3.UP, node.global_rotation.y)
+	var up := Vector3(0, 0.03 + shape.size.y * 0.5, 0)
+	var free := func(at: Vector3) -> bool:
+		q.transform = Transform3D(yaw, at + up)
+		return space.intersect_shape(q, 1).is_empty()
+	if free.call(pos):
+		return pos
+	# zur Seite: nur auf derselben Fläche (gleiche Höhe), nicht vom Tisch oder in die Kiste hinein
+	var w := maxf(full.x, full.z)
+	for r: float in [w * 0.3, w * 0.6, w * 0.9]:
+		for i in 8:
+			var a := TAU * i / 8.0
+			var at: Vector3 = pos + Vector3(cos(a), 0, sin(a)) * r
+			var rq := PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.03, 0), at + Vector3(0, -0.06, 0), World.RAY_REST, exclude)
+			var hit := space.intersect_ray(rq)
+			if hit.is_empty() or absf(float(hit.position.y) - pos.y) > 0.012 or float(hit.normal.y) < 0.9:
+				continue
+			at.y = hit.position.y
+			if free.call(at):
+				return at
+	# obenauf: so weit anheben, bis nichts mehr im Weg ist
+	var lift := 0.02
+	while lift <= LIFT_MAX:
+		if free.call(pos + Vector3(0, lift, 0)):
+			# genau aufsetzen: von dort wieder so weit hinunter, wie es geht
+			q.transform = Transform3D(yaw, pos + Vector3(0, lift, 0) + up)
+			q.motion = Vector3(0, -0.02, 0)
+			var safe: float = space.cast_motion(q)[0]
+			q.motion = Vector3.ZERO
+			return pos + Vector3(0, lift - 0.02 * safe, 0)
+		lift += 0.02
+	return pos
 
 
 ## Sanft absetzen (Bogen, am Ende ein kleines Nachfedern), danach liegt das Ding still.

@@ -86,7 +86,9 @@ func _init() -> void:
 		look(Vector3(0, 0, 3.0), Vector3(0, 3.0, 3.5))
 		for v in [["fridge_cam_mid", Vector3(-2.7, 1.05, -1.75), Vector3(-2.7, 0.7, -3.6)],
 				["fridge_cam_low", Vector3(-2.75, 0.55, -1.9), Vector3(-2.7, 0.35, -3.6)],
-				["fridge_cam_door", Vector3(-2.2, 1.0, -1.9), Vector3(-1.6, 0.55, -2.5)]]:
+				["fridge_cam_door", Vector3(-2.2, 1.0, -1.9), Vector3(-1.6, 0.55, -2.5)],
+				# Türfächer der offenen Tür (Milch, Saft, Eier, Ketchup), von vor dem Kühlschrank zur Seite
+				["fridge_cam_bins", Vector3(-2.15, 1.0, -2.05), Vector3(-3.5, 0.7, -2.2)]]:
 			fcam.position = v[1]
 			fcam.look_at(v[2])
 			fcam.fov = 60
@@ -96,6 +98,36 @@ func _init() -> void:
 		k.hud.visible = true
 		for i in k.world.doors.size():
 			k.world.set_door(i, false, true)
+	if only in ["", "crates"]:
+		# Ablegen an den Kisten: im Spalt dazwischen, auf den Rändern, in den Kisten
+		var World := preload("res://scripts/world.gd")
+		var mid: float = (World.FRUIT_CRATE.z + World.VEG_CRATE.z) / 2.0
+		var what := OS.get_environment("GLOSSO_CRATE_ITEM") if OS.has_environment("GLOSSO_CRATE_ITEM") else "karpouzi"
+		var spots := [Vector3(3.62, 0.79, mid)]
+		if OS.has_environment("GLOSSO_CRATE_Z"):
+			spots = []
+			for z in OS.get_environment("GLOSSO_CRATE_Z").split(","):
+				spots.append(Vector3(3.62, 0.79, mid + float(z)))
+		for at in spots:
+			await put(what, Vector3(2.55, 0, at.z), at)
+		for u in k.items:
+			if k.items[u]["holder"] == 0:
+				print("CRATES %s liegt bei %s" % [k.items[u]["id"], k.items[u]["node"].global_position])
+		var ccam := Camera3D.new()
+		k.add_child(ccam)
+		k.hud.visible = false
+		look(Vector3(0, 0, 3.0), Vector3(0, 3.0, 3.5))
+		for v in [["crates_front", Vector3(2.5, 1.25, mid), Vector3(3.62, 0.85, mid)],
+				["crates_top", Vector3(3.6, 2.2, mid), Vector3(3.62, 0.8, mid)],
+				["crates_side", Vector3(2.9, 1.0, mid - 1.5), Vector3(3.62, 0.85, mid)]]:
+			ccam.position = v[1]
+			ccam.look_at(v[2], Vector3.UP if v[0] != "crates_top" else Vector3(1, 0, 0))
+			ccam.fov = 55
+			ccam.current = true
+			await snap(v[0], 0.4)
+		k.player.camera.current = true
+		k.hud.visible = true
+		_drop()
 	if only in ["", "ui"]:
 		k.hud.visible = true
 		k.hud.menu.visible = true

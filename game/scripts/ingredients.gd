@@ -35,6 +35,11 @@ const ITEMS := {
 	"tyri": {"gr": "το τυρί", "acc": "το τυρί", "g": "n", "color": Color(1.0, 0.82, 0.25), "model": R + "food_ingredient_cheese.gltf", "size": 0.15, "cut": true, "cut_model": "cheese_slices"},
 	"zymi": {"gr": "η ζύμη", "acc": "τη ζύμη", "g": "f", "color": Color(0.96, 0.88, 0.7), "model": "dough", "size": 0.19},
 	"giaourti": {"gr": "το γιαούρτι", "acc": "το γιαούρτι", "g": "n", "color": Color(0.97, 0.97, 1.0), "model": R + "jar_A_medium.gltf", "size": 0.13, "style": "scoop"},
+	# Kühlschranktür (in keinem Rezept, aber zum Nehmen und Benennen)
+	"gala": {"gr": "το γάλα", "acc": "το γάλα", "g": "n", "color": Color(0.96, 0.96, 0.98), "model": K + "carton.glb", "size": 0.22},
+	"chymos": {"gr": "ο χυμός", "acc": "τον χυμό", "g": "m", "color": Color(0.98, 0.6, 0.15), "model": K + "soda-bottle.glb", "size": 0.26},
+	"avgo": {"gr": "το αυγό", "acc": "το αυγό", "g": "n", "color": Color(0.96, 0.9, 0.8), "model": K + "egg.glb", "size": 0.065},
+	"ketsap": {"gr": "η κέτσαπ", "acc": "την κέτσαπ", "g": "f", "color": Color(0.8, 0.1, 0.08), "model": K + "bottle-ketchup.glb", "size": 0.17},
 	# Vorrat und Gewürze
 	"saltsa": {"gr": "η σάλτσα ντομάτας", "acc": "τη σάλτσα ντομάτας", "g": "f", "color": Color(0.8, 0.15, 0.1), "model": K + "can.glb", "size": 0.14, "style": "pour"},
 	"psomi": {"gr": "το ψωμί", "acc": "το ψωμί", "g": "n", "color": Color(0.85, 0.55, 0.3), "model": K + "loaf.glb", "size": 0.26, "cut": true, "cut_model": "bread_slices"},

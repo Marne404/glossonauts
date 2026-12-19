@@ -52,6 +52,12 @@ const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
 var knife: Node3D
 ## Schubladen (Node3D, bewegt sich beim Öffnen mit), von links nach rechts
 var drawers: Array[Node3D] = []
+## Innenseite der unteren Kühlschranktür (Weltmaße, Ursprung am Scharnier, Tür nach +x, Fächer bei z -0.07).
+## Was darin steht, fährt mit der Tür mit; die Küche stellt Milch, Saft, Ketchup und Eier hinein.
+var door_bin: Node3D
+## Höhe der Fachböden in der Tür (unten, Mitte), in den Maßen von door_bin
+const DOOR_BIN_LOW := -0.5 * FRIDGE_SCALE + 0.008
+const DOOR_BIN_MID := -0.05 * FRIDGE_SCALE + 0.008
 var dishes := {}   # "bowl"/"plate" -> {"node": Node3D, "body": StaticBody3D}
 var dish_label: Label3D
 var _water: MeshInstance3D
@@ -624,7 +630,7 @@ func _build_fridge_inside() -> void:
 		_stock(K + "ice-cream-cup.glb", _fridge_pt(Vector3(-0.35 + i * 0.25, 1.665, -0.1 + i * 0.1)), 0.11, "το παγωτό")
 
 
-## Türfächer innen an der Kühlschranktür, mit Milch, Saft und Eiern. Bewegen sich mit der Tür.
+## Türfächer innen an der Kühlschranktür. Bewegen sich mit der Tür.
 func _door_bins(door: Node3D, top: bool) -> void:
 	# In Weltmaßen arbeiten: die Tür sitzt im mit 0.9 skalierten Modell, Ursprung am Scharnier (links),
 	# die Tür reicht nach +x.
@@ -641,14 +647,8 @@ func _door_bins(door: Node3D, top: bool) -> void:
 		var yw: float = y * FRIDGE_SCALE
 		Items.box(inner, Vector3(1.36, 0.015, 0.13), Vector3(0.77, yw, -0.075), plastic)
 		Items.box(inner, Vector3(1.36, 0.1, 0.012), Vector3(0.77, yw + 0.05, -0.14), plastic)
-	if top:
-		return
-	_stock(K + "carton.glb", Vector3(1.2, -0.5 * FRIDGE_SCALE + 0.008, -0.07), 0.22, "το γάλα", inner, "door")
-	_stock(K + "soda-bottle.glb", Vector3(0.92, -0.5 * FRIDGE_SCALE + 0.008, -0.07), 0.26, "ο χυμός", inner, "door")
-	_stock(K + "carton-small.glb", Vector3(0.6, -0.5 * FRIDGE_SCALE + 0.008, -0.07), 0.15, "ο χυμός", inner, "door")
-	for i in 5:
-		_stock(K + "egg.glb", Vector3(1.25 - i * 0.1, -0.05 * FRIDGE_SCALE + 0.008, -0.07), 0.065, "τα αυγά", inner, "door")
-	_stock(K + "bottle-ketchup.glb", Vector3(0.45, -0.05 * FRIDGE_SCALE + 0.008, -0.07), 0.17, "η κέτσαπ", inner, "door")
+	if not top:
+		door_bin = inner
 
 
 func _build_counter() -> void:

@@ -79,6 +79,36 @@ func walk(from: Vector3, yaw: float, seconds: float) -> Vector3:
 	return p.position
 
 
+## Wie tief das zuletzt abgelegte `id` in Möbeln oder Deko steckt (0 = frei). Unabhängig von der Ablege-Logik
+## gemessen: waagerechte Strahlen quer durch das Ding auf halber Höhe, in acht Richtungen.
+func overlap(id: String) -> float:
+	var uid := 0
+	for u in k.items:
+		if k.items[u]["id"] == id and k.items[u]["holder"] == 0:
+			uid = maxi(uid, u)
+	if uid == 0:
+		return INF
+	var it: Dictionary = k.items[uid]
+	var node: Node3D = it["node"]
+	var space := k.get_world_3d().direct_space_state
+	var c: Vector3 = node.global_position + Vector3(0, float(it["h"]) * 0.5, 0)
+	var size := Vector3.ZERO
+	for ch in node.get_children():
+		if ch is CollisionShape3D:
+			size = (ch.shape as BoxShape3D).size
+	var worst := 0.0
+	for i in 8:
+		var a := TAU * i / 8.0
+		var dir := node.global_basis * Vector3(cos(a), 0, sin(a))
+		# so weit reicht das Ding in dieser Richtung (Ellipse in seinem Kasten)
+		var reach := 1.0 / sqrt(pow(cos(a) / (size.x * 0.5), 2.0) + pow(sin(a) / (size.z * 0.5), 2.0))
+		var q := PhysicsRayQueryParameters3D.create(c, c + dir * reach, World.L_SOLID | World.L_SURFACE)
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			worst = maxf(worst, reach - c.distance_to(hit.position))
+	return worst
+
+
 func near(a: float, b: float, tol := 0.03) -> bool:
 	return absf(a - b) <= tol
 
@@ -174,7 +204,47 @@ func _init() -> void:
 	hit = await aim(Vector3(-2.9, 0, -1.9), World.FRIDGE_POS + Vector3(-0.3, 0.4, 0.08))
 	check("Kühlschrank: Teig unter dem Glasboden anvisierbar („%s“)" % ("" if hit.is_empty() else str(hit.collider.get_meta("label", ""))),
 		not hit.is_empty() and str(hit.collider.get_meta("id", "")) == "zymi")
+	# --- Kühlschranktür: was in den Türfächern steht, nimmt man heraus (die Tür bleibt dabei offen)
+	var fridge_door := door_named("το ψυγείο", 0)
+	for i in k.world.doors.size():
+		if k.world.doors[i]["name"] == "το ψυγείο" and (k.sources["gala"] as Node3D).get_parent().get_parent() == k.world.doors[i]["nodes"][0]["node"]:
+			fridge_door = i
+	for id in ["gala", "chymos", "avgo", "ketsap"]:
+		var old: int = k.held_by(1)
+		if old:
+			k._remove_item(old)
+		var at: Vector3 = (k.sources[id] as Node3D).global_position
+		hit = await aim(World.FRIDGE_POS + Vector3(0.25, 0, 1.55), at)
+		var kind := "" if hit.is_empty() else str(hit.collider.get_meta("kind", ""))
+		var got := "" if hit.is_empty() else str(hit.collider.get_meta("id", ""))
+		if not hit.is_empty():
+			k._interact(hit)
+		await create_timer(0.6).timeout
+		var uid2: int = k.held_by(1)
+		check("Kühlschranktür: %s nehmen (Blick trifft %s %s, Tür offen %s)" % [id, kind, got, k.world.doors[fridge_door]["is_open"]],
+			got == id and uid2 != 0 and k.items[uid2]["id"] == id and k.world.doors[fridge_door]["is_open"])
+	# neben den Sachen trifft man weiter die Tür (zum Schließen)
+	hit = await aim(World.FRIDGE_POS + Vector3(0.25, 0, 1.55), (k.sources["gala"] as Node3D).global_position + Vector3(0, 0.75, 0))
+	check("Kühlschranktür: daneben ist es die Tür („%s“)" % ("" if hit.is_empty() else str(hit.collider.get_meta("kind", ""))),
+		not hit.is_empty() and str(hit.collider.get_meta("kind", "")) == "door")
 	await open_all(false)
+
+	# --- Zwischen den Kisten: ein breites Ding steckt nicht in den Kisten, ein schmales liegt im Spalt
+	var gap := Vector3(3.62, 0.79, (World.FRUIT_CRATE.z + World.VEG_CRATE.z) / 2.0)
+	for id in ["karpouzi", "psomi", "milo", "fraoula"]:
+		k._clear_items()
+		r = await put(id, Vector3(2.55, 0, gap.z), gap)
+		var stuck := INF if r == Vector3.INF else overlap(id)
+		check("Spalt zwischen den Kisten: %s steckt nirgends (liegt bei y=%.2f z=%.2f, steckt %.0f mm)" % [id, r.y, r.z, stuck * 1000.0],
+			r != Vector3.INF and stuck < 0.012)
+		if id == "fraoula":
+			check("Spalt: die kleine Erdbeere liegt unten im Spalt (y=%.2f)" % r.y, near(r.y, 0.78, 0.02))
+	k._clear_items()
+	# in der Kiste und auf dem Tisch liegt alles wie vorher auf der Fläche
+	r = await put("karpouzi", Vector3(-0.2, 0, -1.0), World.TABLE_POS + Vector3(-0.3, World.TABLE_TOP_Y, -0.3))
+	check("Tisch: Wassermelone liegt auf der Platte (y=%.2f)" % r.y, near(r.y, World.TABLE_TOP_Y, 0.03))
+	r = await put("karpouzi", Vector3(0.0, 0, 2.0), Vector3(0.0, 0.0, 3.0))
+	check("Boden: Wassermelone liegt auf dem Boden (y=%.2f)" % r.y, near(r.y, 0.0, 0.02))
 
 	print("RESULT: " + ("OK" if failed == 0 else "%d FAILED" % failed))
 	quit(failed)
