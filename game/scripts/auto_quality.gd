@@ -30,6 +30,12 @@ func _process(delta: float) -> void:
 		_warm = 3.0
 		_apply()
 
+## FXAA gibt es im Browser (Compatibility-Renderer) nicht; dort nur eine Warnung in der Konsole.
+func _fxaa(vp: Viewport) -> void:
+	if not OS.has_feature("web"):
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+
+
 func _apply() -> void:
 	var vp := get_viewport()
 	match level:
@@ -37,10 +43,10 @@ func _apply() -> void:
 			vp.msaa_3d = Viewport.MSAA_4X if not OS.has_feature("web") else Viewport.MSAA_2X
 		2:
 			vp.msaa_3d = Viewport.MSAA_2X
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			_fxaa(vp)
 		1:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
-			vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+			_fxaa(vp)
 		0:
 			vp.msaa_3d = Viewport.MSAA_DISABLED
 			vp.scaling_3d_scale = 0.8

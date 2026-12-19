@@ -46,6 +46,9 @@ const METAL := Color(0.55, 0.58, 0.62)
 ## {"type": "hinge"|"drawer"|"flap", "name": "το ντουλάπι", "acc": "το ντουλάπι",
 ##  "nodes": [{"node", "closed", "open"}], "show": [Node3D, die nur offen sichtbar sind], "is_open": bool}
 var doors: Array[Dictionary] = []
+## Eine Tür, Schublade, Klappe oder der Wasserhahn bewegt sich (nicht beim sofortigen Setzen)
+signal door_moved(index: int, open: bool)
+const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
 var knife: Node3D
 ## Schubladen (Node3D, bewegt sich beim Öffnen mit), von links nach rechts
 var drawers: Array[Node3D] = []
@@ -73,6 +76,8 @@ func _process(delta: float) -> void:
 
 func set_door(index: int, open: bool, instant := false) -> void:
 	var d: Dictionary = doors[index]
+	if d["is_open"] != open and not instant:
+		door_moved.emit(index, open)
 	d["is_open"] = open
 	for node in d.get("show", []):
 		node.visible = open
@@ -84,6 +89,11 @@ func set_door(index: int, open: bool, instant := false) -> void:
 			node.set_indexed(prop, value)
 		else:
 			create_tween().tween_property(node, prop, value, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## Läuft gerade Wasser?
+func water_running() -> bool:
+	return _water != null and _water.visible
 
 
 ## Satz, der beim Öffnen/Schließen erscheint, z. B. „Ανοίγω το ψυγείο“.
@@ -664,7 +674,7 @@ func _build_counter() -> void:
 	# Spüle
 	Items.box(self, Vector3(0.66, 0.01, 0.46), Vector3(1.1, COUNTER_Y + 0.004, z), METAL)
 	Items.box(self, Vector3(0.56, 0.012, 0.36), Vector3(1.1, COUNTER_Y + 0.006, z), METAL.darkened(0.45))
-	_build_tap(Vector3(1.1, COUNTER_Y, -3.85))
+	_build_tap(TAP_POS)
 
 	_build_stove(Vector3(3.32, 0.0, z))
 

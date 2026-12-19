@@ -45,6 +45,10 @@ func _init() -> void:
 	# Eigener Viewport mit fester Größe (das Fenster kann vom Fenstermanager anders groß gemacht werden)
 	svp = SubViewport.new()
 	svp.size = Vector2i(1280, 720)
+	# GLOSSO_SHOT_SIZE=960x720: Tablet im Querformat (4:3)
+	if OS.has_environment("GLOSSO_SHOT_SIZE"):
+		var wh := OS.get_environment("GLOSSO_SHOT_SIZE").split("x")
+		svp.size = Vector2i(int(wh[0]), int(wh[1]))
 	svp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(svp)
 	k = load("res://scenes/kitchen.tscn").instantiate()

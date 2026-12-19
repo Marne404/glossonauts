@@ -23,6 +23,7 @@ const TouchControls := preload("res://scripts/touch_controls.gd")
 const People := preload("res://scripts/people.gd")
 const UIIcons := preload("res://scripts/ui_theme.gd")
 const Wardrobe := preload("res://scripts/wardrobe.gd")
+const Sfx := preload("res://scripts/sfx.gd")
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
@@ -37,6 +38,7 @@ const PEER_LAYER := 32
 
 var world: Node3D
 var player
+var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
 var hud: CanvasLayer
@@ -69,13 +71,18 @@ var _hover_obj: Object = null
 var _hover_tween: Tween
 ## „Von vorn“ muss man zweimal drücken (ms des ersten Drückens)
 var _reset_asked := -100000
+## Wie viele Zutaten zuletzt im Gericht waren (für Klang und Hüpfer, wenn eine dazukommt)
+var _done_count := 0
 var _ping_time := 0.0
 var _last_sent := ""
 
 
 func _ready() -> void:
+	sfx = Sfx.new()
+	add_child(sfx)
 	world = World.new()
 	add_child(world)
+	world.door_moved.connect(_on_door_moved)
 	_build_sources()
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
@@ -90,6 +97,8 @@ func _ready() -> void:
 	player = PlayerScript.new()
 	player.position = Vector3(0, 0, 2.2)
 	add_child(player)
+	sfx.listener = player.camera
+	player.stepped.connect(func(): sfx.play("step", Vector3.INF, 0.14))
 	_load_my_look()
 
 	net = Net.new()
@@ -125,6 +134,12 @@ func _ready() -> void:
 	touch.restart.connect(_ask_reset)
 	touch.set_restart_visible(true)
 	touch.mode_changed.connect(_on_touch_mode)
+	hud.sound_toggle.connect(func(): hud.set_sound(sfx.toggle()))
+	hud.set_sound(sfx.enabled)
+	# jeder Knopf auf dem Bildschirm klickt leise
+	for layer in [hud, wardrobe]:
+		for b in layer.find_children("*", "BaseButton", true, false):
+			(b as BaseButton).pressed.connect(sfx.play.bind("ui"))
 	_set_recipe(0)
 	if Net.relay_url() == "":
 		hud.menu_status.text = "Το παιχνίδι με την τάξη δεν είναι ακόμα έτοιμο."
@@ -401,6 +416,8 @@ func _on_message(from: int, data: Dictionary) -> void:
 			_show_emote(int(data["emote"][0]), str(data["emote"][1]))
 		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 4:
 			_pour_fx(str(data["fx"][0]), _vec(data["fx"], 1))
+		elif data.has("ev") and data["ev"] is Array and data["ev"].size() == 5:
+			_event(str(data["ev"][0]), _vec(data["ev"], 1), str(data["ev"][4]))
 
 
 # ---------------------------------------------------------------- Eingabe
@@ -514,6 +531,21 @@ func _interact(hit: Dictionary) -> void:
 			request("player", body.get_meta("peer"))
 
 
+## Tür, Schublade, Ofenklappe oder Wasserhahn bewegt sich (bei allen: Host und Mitspielende).
+func _on_door_moved(i: int, open: bool) -> void:
+	var d: Dictionary = world.doors[i]
+	var at: Vector3 = (d["nodes"][0]["node"] as Node3D).global_position
+	if d["name"] == "η βρύση":
+		sfx.play("tap", at)
+	elif d["type"] == "drawer":
+		sfx.play("drawer", at)
+	elif open:
+		sfx.play("door_open", at)
+	else:
+		# das Zufallen hört man, wenn die Tür ankommt
+		get_tree().create_timer(0.3).timeout.connect(func(): sfx.play("door_close", at))
+
+
 ## Mein Wunsch: Als Mitspieler an den Host schicken, sonst selbst ausführen.
 func request(action: String, value: Variant = null) -> void:
 	if online_role == "client":
@@ -544,7 +576,7 @@ func perform(who: int, action: String, value: Variant) -> void:
 		"pick":
 			var other := int(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else 0
 			if uid:
-				_tell(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
+				_nope(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
 			elif items.has(other) and items[other]["holder"] == 0 and not items[other]["busy"]:
 				_reach_fx(who, items[other]["node"].global_position)
 				_hold(who, other)
@@ -593,7 +625,7 @@ func _take(who: int, id: String) -> void:
 	if not Ing.ITEMS.has(id):
 		return
 	if held_by(who):
-		_tell(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
+		_nope(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
 		return
 	if items.size() >= MAX_ITEMS:
 		# ältestes liegengebliebenes Ding wegräumen
@@ -630,7 +662,7 @@ func _hold(who: int, uid: int) -> void:
 
 func _place(who: int, uid: int, point: Vector3) -> void:
 	if not uid:
-		_tell(who, "Δεν κρατάς τίποτα.")
+		_nope(who, "Δεν κρατάς τίποτα.")
 		return
 	var it: Dictionary = items[uid]
 	if it["busy"] or not point.is_finite() or absf(point.x) > 4.1 or absf(point.z) > 4.1 \
@@ -638,7 +670,7 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		return
 	var rest := _rest_point(uid, _player_pos(who) + Vector3(0, 1.6, 0), point)
 	if it["h"] > float(rest["max_h"]):
-		_tell(who, "Δεν χωράει στο συρτάρι.")
+		_nope(who, "Δεν χωράει στο συρτάρι.")
 		return
 	var node: RigidBody3D = it["node"]
 	node.global_position = _hand_anchor(who) - Vector3(0, it["h"] * 0.5, 0)
@@ -750,17 +782,17 @@ func _settle(uid: int, from: Vector3) -> void:
 
 func _cut(who: int, uid: int) -> void:
 	if not uid:
-		_tell(who, "Πρώτα πάρε ένα υλικό.")
+		_nope(who, "Πρώτα πάρε ένα υλικό.")
 		return
 	var it: Dictionary = items[uid]
 	var d: Dictionary = Ing.ITEMS[it["id"]]
 	if it["busy"]:
 		return
 	if not Ing.needs_cut(it["id"]):
-		_tell(who, "Αυτό δεν το κόβουμε.")
+		_nope(who, "Αυτό δεν το κόβουμε.")
 		return
 	if it["cut"]:
-		_tell(who, "Είναι ήδη %s!" % Ing.cut_word(it["id"]))
+		_nope(who, "Είναι ήδη %s!" % Ing.cut_word(it["id"]))
 		return
 	_tell(who, "Κόβω %s." % d["acc"])
 	var node: RigidBody3D = it["node"]
@@ -772,7 +804,7 @@ func _cut(who: int, uid: int) -> void:
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, World.BOARD_POS, 0.35, 0.15)
 	for i in 3:
-		tw.tween_callback(_chop)
+		tw.tween_callback(_event_all.bind("chop", World.BOARD_POS, str(it["id"])))
 		tw.tween_callback(_reach_fx.bind(who, World.BOARD_POS + Vector3(0, 0.12, 0)))
 		tw.tween_interval(0.3)
 	tw.tween_callback(func():
@@ -789,18 +821,48 @@ func _cut(who: int, uid: int) -> void:
 		_tell(who, "Μπράβο!", ("Βάλε %s %s." % [d["acc"], dish["in"]]) if wanted else ""))
 
 
-func _chop() -> void:
+## Ein Schnitt: das Messer hackt, Stückchen in der Farbe der Zutat springen weg, es klackt.
+func _chop_fx(at: Vector3, id: String) -> void:
 	var knife: Node3D = world.knife
 	var rest := Vector3(0.5, World.COUNTER_Y + 0.025, -3.3)
 	var tw := knife.create_tween()
-	tw.tween_property(knife, "position", World.BOARD_POS + Vector3(0.04, 0.2, 0), 0.12)
-	tw.tween_property(knife, "position", World.BOARD_POS + Vector3(0.04, 0.03, 0), 0.08)
+	tw.tween_property(knife, "position", at + Vector3(0.04, 0.2, 0), 0.12)
+	tw.tween_property(knife, "position", at + Vector3(0.04, 0.03, 0), 0.08)
+	tw.tween_callback(func():
+		sfx.play("chop", at, 0.1)
+		_bits(at + Vector3(0, 0.04, 0), Ing.ITEMS[id]["color"] if Ing.ITEMS.has(id) else Color.WHITE))
 	tw.tween_property(knife, "position", rest, 0.1)
+
+
+## Ein paar kleine Stückchen, die kurz hochspringen (Schneiden, Hineinlegen).
+func _bits(at: Vector3, color: Color, count := 7, speed := 1.1) -> void:
+	var p := CPUParticles3D.new()
+	var m := BoxMesh.new()
+	m.size = Vector3(0.014, 0.008, 0.014)
+	m.material = Items.mat(color)
+	p.mesh = m
+	p.amount = count
+	p.lifetime = 0.45
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.direction = Vector3.UP
+	p.spread = 55.0
+	p.initial_velocity_min = speed * 0.6
+	p.initial_velocity_max = speed
+	p.gravity = Vector3(0, -7.0, 0)
+	p.angular_velocity_min = -400.0
+	p.angular_velocity_max = 400.0
+	p.scale_amount_min = 0.7
+	p.scale_amount_max = 1.4
+	p.position = at
+	p.finished.connect(p.queue_free)
+	add_child(p)
+	p.emitting = true
 
 
 func _to_bowl(who: int, uid: int) -> void:
 	if not uid:
-		_tell(who, "Πρώτα πάρε ένα υλικό.")
+		_nope(who, "Πρώτα πάρε ένα υλικό.")
 		return
 	var it: Dictionary = items[uid]
 	if it["busy"]:
@@ -810,13 +872,13 @@ func _to_bowl(who: int, uid: int) -> void:
 	var rec := recipe()
 	var items_needed: Array = rec["items"]
 	if not items_needed.has(id):
-		_tell(who, "%s δεν είναι στη συνταγή." % _cap(d["gr"]), rec["name"])
+		_nope(who, "%s δεν είναι στη συνταγή." % _cap(d["gr"]), rec["name"])
 		return
 	if done.has(id) or _on_the_way(id):
-		_tell(who, "Αυτό το έχουμε ήδη!")
+		_nope(who, "Αυτό το έχουμε ήδη!")
 		return
 	if Ing.needs_cut(id) and not it["cut"]:
-		_tell(who, "Πρώτα κόψε %s!" % d["acc"], "Πήγαινε στη σανίδα κοπής.")
+		_nope(who, "Πρώτα κόψε %s!" % d["acc"], "Πήγαινε στη σανίδα κοπής.")
 		return
 	_tell(who, "Βάζω %s %s." % [d["acc"], Ing.DISH[rec["dish"]]["in"]])
 	var node: RigidBody3D = it["node"]
@@ -883,6 +945,7 @@ func _pour_fx(id: String, at: Vector3) -> void:
 	if not Ing.ITEMS.has(id):
 		return
 	var style := Ing.style(id)
+	sfx.play(style if style in ["pour", "shake", "scoop"] else "plop", at)
 	var color: Color = {"ladi": Color(0.92, 0.75, 0.15), "ksidi": Color(0.45, 0.08, 0.12), "saltsa": Color(0.72, 0.12, 0.07),
 		"alati": Color(0.98, 0.98, 0.98), "piperi": Color(0.12, 0.1, 0.09), "rigani": Color(0.27, 0.45, 0.16),
 		"giaourti": Color(0.98, 0.98, 0.96), "elies": Items.OLIVE}.get(id, Color.WHITE)
@@ -995,6 +1058,30 @@ func _drop_items_of(who: int) -> void:
 			it["holder"] = 0
 
 
+## Meldung „das geht (so) nicht“: wie _tell, dazu ein freundlicher tiefer Ton bei dem, den es betrifft.
+func _nope(who: int, text: String, sub := "") -> void:
+	_tell(who, text, sub)
+	if who == my_id or who == 0:
+		sfx.play("nope")
+	elif online_role == "host":
+		net.send({"ev": ["nope", 0, 0, 0, ""]}, who)
+
+
+## Etwas, das alle sehen und hören sollen (Schneiden): beim Host und bei allen Mitspielenden.
+func _event_all(what: String, at: Vector3, extra := "") -> void:
+	_event(what, at, extra)
+	if online_role == "host":
+		net.send({"ev": [what, _r(at.x), _r(at.y), _r(at.z), extra]})
+
+
+func _event(what: String, at: Vector3, extra: String) -> void:
+	match what:
+		"nope":
+			sfx.play("nope")
+		"chop":
+			_chop_fx(at, extra)
+
+
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
 func _tell(who: int, text: String, sub := "") -> void:
 	if who == my_id or who == 0:
@@ -1047,7 +1134,7 @@ func _create_item(uid: int, id: String, cut: bool) -> void:
 	body.add_child(cs)
 	add_child(body)
 	items[uid] = {"node": body, "id": id, "cut": cut, "holder": 0, "busy": false, "visual": visual, "h": size.y,
-		"w": maxf(size.x, size.z), "on": 0, "grab": 1.0, "was_held": false}
+		"w": maxf(size.x, size.z), "on": 0, "grab": 1.0, "was_held": false, "was_loose": true}
 
 
 func _set_cut(it: Dictionary, cut: bool) -> void:
@@ -1083,9 +1170,20 @@ func _refresh_bowl() -> void:
 	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
 	bowl_contents.add_child(Dish.build(rec, done, done.size() == rec["items"].size()))
 	hud.refresh(done, _people_info(), competitive)
+	if done.size() > _done_count:
+		# etwas ist dazugekommen: das Gericht federt kurz, es plumpst und klingelt
+		bowl_contents.scale = Vector3(1.12, 0.78, 1.12)
+		var tw := bowl_contents.create_tween()
+		tw.tween_property(bowl_contents, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+		sfx.play("plop", World.BOWL_POS)
+		_bits(World.BOWL_POS + Vector3(0, 0.08, 0), UIIcons.SUN, 9, 1.3)
+		if done.size() < rec["items"].size():
+			sfx.play("good", World.BOWL_POS, 0.0)
+	_done_count = done.size()
 
 
 func _confetti(result := "") -> void:
+	sfx.play("done", Vector3.INF, 0.0)
 	hud.celebrate(recipe()["done"], result if result != "" else "Καλή όρεξη!", str(recipe().get("key", "")))
 	for color in [Color(0.9, 0.2, 0.2), Color(0.1, 0.45, 0.85), Color(1.0, 0.8, 0.1), Color(0.2, 0.7, 0.3)]:
 		var p := CPUParticles3D.new()
@@ -1226,7 +1324,7 @@ func _with_player(who: int, target: int) -> void:
 	if target == who or not _present(target) or not _present(who):
 		return
 	if _player_pos(who).distance_to(_player_pos(target)) > PLAYER_REACH:
-		_tell(who, "Πήγαινε πιο κοντά!")
+		_nope(who, "Πήγαινε πιο κοντά!")
 		return
 	var mine := held_by(who)
 	var theirs := held_by(target)
@@ -1238,7 +1336,7 @@ func _with_player(who: int, target: int) -> void:
 		if it["busy"]:
 			return
 		if Time.get_ticks_msec() - int(it.get("got_ms", 0)) < STEAL_GUARD_MS:
-			_tell(who, "Περίμενε λίγο!", "%s μόλις το πήρε." % People.cap(People.nom(them)))
+			_nope(who, "Περίμενε λίγο!", "%s μόλις το πήρε." % People.cap(People.nom(them)))
 			return
 		_hold(who, theirs)
 		var what: String = Ing.ITEMS[it["id"]]["acc"]
@@ -1257,7 +1355,7 @@ func _with_player(who: int, target: int) -> void:
 		_tell(who, "Γεια σου, %s!" % People.voc(them))
 		_tell(target, "%s σου λέει γεια!" % People.cap(People.nom(me)))
 	else:
-		_tell(who, "%s κρατάει ήδη κάτι." % People.cap(People.nom(them)))
+		_nope(who, "%s κρατάει ήδη κάτι." % People.cap(People.nom(them)))
 
 
 func _emote_all(who: int, id: String) -> void:
@@ -1274,6 +1372,7 @@ func _show_emote(who: int, id: String) -> void:
 			phrase = e[1]
 	if phrase == "":
 		return
+	sfx.play("emote", _player_pos(who) + Vector3(0, 1.5, 0))
 	if who == my_id:
 		player.reach(player.camera.global_position + player.camera.global_basis * Vector3(0.15, 0.35, -0.5), 0.8)
 		hud.say(phrase)
@@ -1417,6 +1516,11 @@ func _process(delta: float) -> void:
 			# gerade aufgehoben oder von einer anderen Hand bekommen: sanft hinüber statt springen
 			it["grab"] = 0.0
 			it["grab_from"] = it["node"].global_transform
+			sfx.play("pick", it["node"].global_position)
+		var loose: bool = it["holder"] == 0 and not it["busy"]
+		if loose and not it["was_loose"]:
+			sfx.play("put", it["node"].global_position)
+		it["was_loose"] = loose
 		it["was_held"] = held
 		it["shown_holder"] = it["holder"]
 		if held:
@@ -1436,6 +1540,7 @@ func _process(delta: float) -> void:
 
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
+	sfx.set_water(world.water_running(), World.TAP_POS)
 	_sync(delta)
 
 

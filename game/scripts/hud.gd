@@ -9,6 +9,7 @@ signal recipe_pick(index: int)
 signal mode_pick(competitive: bool)
 signal emote_pick(id: String)
 signal open_wardrobe
+signal sound_toggle
 
 const Ing := preload("res://scripts/ingredients.gd")
 const UI := preload("res://scripts/ui_theme.gd")
@@ -60,6 +61,8 @@ var score_label: Label
 var competitive := false
 var emote_bar: PanelContainer
 var wardrobe_button: Button
+var sound_button: Button
+var top_bar: HBoxContainer
 ## Bedienelemente, die Touch-Steuerung nicht als Umschauen/Gehen werten darf
 var touch_blockers: Array[Control] = []
 ## Ein Fenster liegt über dem Spiel (Garderobe): kein „Klick zum Spielen“ darunter
@@ -84,7 +87,11 @@ func _process(delta: float) -> void:
 	var playing := not menu.visible
 	recipe_card.visible = playing
 	hints_panel.visible = playing and not touch_mode
-	wardrobe_button.visible = playing
+	# schmale Fenster (4:3): die Tastenhilfe schrumpft, statt rechts abgeschnitten zu werden
+	var room_x := get_viewport().get_visible_rect().size.x - 28.0
+	hints_panel.pivot_offset = Vector2(hints_panel.size.x / 2.0, hints_panel.size.y)
+	hints_panel.scale = Vector2.ONE * minf(1.0, room_x / maxf(hints_panel.size.x, 1.0))
+	top_bar.visible = playing
 	if not playing:
 		emote_bar.visible = false
 	cross_dot.visible = playing
@@ -344,16 +351,24 @@ func _build_hud() -> void:
 	add_child(start_panel)
 
 	# Eigene Figur einstellen (oben rechts)
+	# daneben: Ton an/aus (im Unterricht läuft oft ein Videoanruf nebenher)
+	top_bar = HBoxContainer.new()
+	top_bar.add_theme_constant_override("separation", 10)
+	top_bar.anchor_left = 1.0
+	top_bar.anchor_right = 1.0
+	top_bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	top_bar.offset_right = -18
+	top_bar.offset_top = 16
+	top_bar.visible = false
+	add_child(top_bar)
+	sound_button = UI.button("Ήχος: ναι", false, 16)
+	sound_button.pressed.connect(func(): sound_toggle.emit())
+	touch_blockers.append(sound_button)
+	top_bar.add_child(sound_button)
 	wardrobe_button = UI.button("Ο χαρακτήρας μου", false, 16)
 	wardrobe_button.pressed.connect(func(): open_wardrobe.emit())
-	wardrobe_button.anchor_left = 1.0
-	wardrobe_button.anchor_right = 1.0
-	wardrobe_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	wardrobe_button.offset_right = -18
-	wardrobe_button.offset_top = 16
-	wardrobe_button.visible = false
 	touch_blockers.append(wardrobe_button)
-	add_child(wardrobe_button)
+	top_bar.add_child(wardrobe_button)
 
 	# Emotes: Sätze zum Anklicken, die Figur macht die Bewegung dazu
 	var eb := HBoxContainer.new()
@@ -557,6 +572,10 @@ func set_touch_mode(on: bool) -> void:
 	refresh_next()
 
 
+func set_sound(on: bool) -> void:
+	sound_button.text = "Ήχος: ναι" if on else "Ήχος: όχι"
+
+
 func show_room(code: String, players: int) -> void:
 	room_panel.visible = code != ""
 	room_code_label.text = " ".join(PackedStringArray(Array(code.split("")).filter(func(s): return s != "")))
@@ -592,9 +611,16 @@ func celebrate(text: String, sub: String, key: String) -> void:
 	celebrate_text.text = text
 	celebrate_sub.text = sub
 	celebrate_icon.texture = UI.icon("dish_" + key)
+	# mittig über dem freien Bereich rechts neben der Rezeptkarte (und links vom Klassen-Code),
+	# unter den Knöpfen oben rechts
+	var width := get_viewport().get_visible_rect().size.x
+	var left := recipe_card.position.x + recipe_card.size.x + 18.0
+	var right := width - 18.0 - (room_panel.size.x + 14.0 if room_panel.visible else 0.0)
+	var shift := (left + right) / 2.0 - width / 2.0
+	celebrate_panel.offset_top = 76
+	# wenn wenig Platz ist (Klassen-Code daneben), bricht der Text früher um
+	celebrate_text.custom_minimum_size.x = clampf(right - left - 190.0, 280.0, 470.0)
 	celebrate_panel.reset_size()
-	# mittig über dem freien Bereich rechts neben der Rezeptkarte
-	var shift := 170.0
 	celebrate_panel.offset_left = shift - celebrate_panel.size.x / 2.0
 	celebrate_panel.offset_right = shift + celebrate_panel.size.x / 2.0
 	celebrate_panel.pivot_offset = celebrate_panel.size / 2.0

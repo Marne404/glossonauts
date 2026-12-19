@@ -10,6 +10,12 @@ var pose_idle := Vector3(0.42, 0.42, -0.35)
 var pose_hold := Vector3(0.35, 0.3, -1.25)
 var pose_reach := Vector3(0.15, 0.1, -0.5)
 const SPEED := 2.4
+## Anlaufen und Abbremsen (m/s²): weich, aber ohne Rutschen
+const ACCEL := 16.0
+const BRAKE := 22.0
+const EYE := 1.6
+## Ein Schritt (für das leise Tappen)
+signal stepped
 const MOUSE_SENS := 0.002
 const GRAVITY := 9.8
 ## Ruhelage der Hände relativ zur Kamera (links, rechts)
@@ -31,6 +37,7 @@ var holding := false
 var _skin_mat := ShaderMaterial.new()
 var _sleeve_mat := ShaderMaterial.new()
 var _bob := 0.0      # Schrittphase
+var _steps := 0      # schon gemeldete Schritte
 var _bob_w := 0.0    # wie stark gerade gegangen wird
 var _t := 0.0
 var _hand_parts: Array[Dictionary] = []
@@ -41,7 +48,7 @@ var _show: Array[float] = [0.0, 0.0]
 
 func _ready() -> void:
 	camera = Camera3D.new()
-	camera.position = Vector3(0, 1.6, 0)
+	camera.position = Vector3(0, EYE, 0)
 	add_child(camera)
 	camera.current = true
 	camera.near = 0.03
@@ -160,6 +167,12 @@ func _process(delta: float) -> void:
 	var walk := clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
 	_bob_w = lerpf(_bob_w, walk, 1.0 - exp(-6.0 * delta))
 	_bob += delta * 9.0 * _bob_w
+	# Der Blick wippt beim Gehen ganz leicht mit (kaum sichtbar, aber die Bewegung fühlt sich echter an)
+	camera.position = Vector3(cos(_bob) * 0.006 * _bob_w, EYE - absf(sin(_bob)) * 0.014 * _bob_w, 0)
+	if int(_bob / PI) != _steps:
+		_steps = int(_bob / PI)
+		if _bob_w > 0.4 and is_on_floor():
+			stepped.emit()
 	for i in 2:
 		var side := -1.0 if i == 0 else 1.0
 		var sway := Vector3(sin(_t * 1.1 + i) * 0.003, sin(_t * 2.2 + i * 0.7) * 0.004, 0.0)
@@ -213,8 +226,12 @@ func _physics_process(delta: float) -> void:
 		axis += touch.move
 	axis = axis.limit_length(1.0)
 	var dir := transform.basis * Vector3(axis.x, 0.0, axis.y)
-	velocity.x = dir.x * SPEED
-	velocity.z = dir.z * SPEED
+	# weich anlaufen und abbremsen statt sofort loszuspringen und hart zu stoppen
+	var want := Vector2(dir.x, dir.z) * SPEED
+	var have := Vector2(velocity.x, velocity.z)
+	have = have.move_toward(want, (ACCEL if want.length() > have.length() * 0.9 else BRAKE) * delta)
+	velocity.x = have.x
+	velocity.z = have.y
 	move_and_slide()
 
 
