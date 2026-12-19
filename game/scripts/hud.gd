@@ -62,6 +62,8 @@ var emote_bar: PanelContainer
 var wardrobe_button: Button
 ## Bedienelemente, die Touch-Steuerung nicht als Umschauen/Gehen werten darf
 var touch_blockers: Array[Control] = []
+## Ein Fenster liegt über dem Spiel (Garderobe): kein „Klick zum Spielen“ darunter
+var overlay := false
 var _keypad_opened := 0
 var _done_before := {}
 var _aim := false
@@ -76,7 +78,8 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	start_panel.visible = not touch_mode and not menu.visible and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	start_panel.visible = not touch_mode and not menu.visible and not overlay and not emote_bar.visible \
+		and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	# im Startmenü nur das Menü zeigen
 	var playing := not menu.visible
 	recipe_card.visible = playing

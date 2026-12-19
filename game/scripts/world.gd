@@ -1,7 +1,9 @@
 extends Node3D
 ## Der Raum: Wände, Möbel und alles, was sich öffnen lässt.
 ## Kollisionsebenen: 1 = fest (blockiert Spieler und Blick), 2 = Zutaten, 4 = Türen (anklickbar),
-## 8 = blockiert nur den Spieler (offene Türen und Schubladen, damit man nicht hindurchläuft).
+## 8 = blockiert nur den Spieler (offene Türen und Schubladen, Möbel als einfache Kästen),
+## 16 = die eigene Figur, 32 = andere Figuren, 64 = genaue Flächen der Modelle (nur Blick und Ablegen:
+## Sitzfläche, Regalböden, Kühlschrankfächer …; der Spieler stößt stattdessen an die Kästen auf 8).
 
 const Items := preload("res://scripts/items.gd")
 const UI := preload("res://scripts/ui_theme.gd")
@@ -22,6 +24,18 @@ const BOWL_POS := Vector3(0.0, 0.8, 0.5)
 const FRUIT_CRATE := Vector3(3.6, 0.81, -1.3)
 const VEG_CRATE := Vector3(3.6, 0.81, -0.38)
 const DOOR_LAYERS := 4 | 8
+const L_SOLID := 1
+const L_ITEM := 2
+const L_DOOR := 4
+const L_PLAYER := 8
+const L_PEER := 32
+const L_SURFACE := 64
+## Was ein Blick- oder Ablege-Strahl sehen kann
+const RAY_LOOK := L_SOLID | L_ITEM | L_DOOR | L_PEER | L_SURFACE
+## Worauf etwas liegen bleiben kann
+const RAY_REST := L_SOLID | L_ITEM | L_SURFACE
+## So hoch darf sein, was in eine Schublade soll (sonst stößt es beim Schließen an die Arbeitsplatte)
+const DRAWER_MAX_H := 0.21
 
 const WHITE := Color(0.96, 0.95, 0.92)
 const INSIDE := Color(0.78, 0.72, 0.62)
@@ -112,7 +126,11 @@ func _build_room() -> void:
 		for z in [-4.25, 4.25]:
 			Items.box(self, Vector3(0.5, 4.0, 0.5), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91))
 	# Haustür (geschlossen) in der vorderen Wand
-	_deco(R + "door_A.gltf", Vector3(1.95, 0, 4.06), PI, 2.66).scale.x = 1.1
+	var front_door := _deco(R + "door_A.gltf", Vector3(1.95, 0, 4.06), PI, 2.66)
+	front_door.scale.x = 1.1
+	_surfaces(front_door)
+	# Türblatt und Rahmen ragen in den Raum: nicht hineinlaufen (die Kamera sähe sonst hindurch)
+	solid(self, Vector3(1.9, 2.7, 0.2), Vector3(1.95, 1.35, 3.9), "", L_PLAYER)
 	_build_ceiling()
 	_build_garden()
 	_build_decor()
@@ -372,6 +390,54 @@ func _deco(path: String, pos: Vector3, yaw: float, size: float) -> Node3D:
 	return holder
 
 
+## Wie _deco, aber mit genauen Flächen für Blick und Ablegen.
+func _prop(path: String, pos: Vector3, yaw: float, size: float) -> Node3D:
+	var holder := _deco(path, pos, yaw, size)
+	_surfaces(holder)
+	return holder
+
+
+## Genaue Flächen eines Modells (Ebene 64, nur für Blick und Ablegen): Man kann Dinge auf den Sitz,
+## ins Regal oder auf die Kommode legen, und nichts steckt mehr in der Deko. Der Spieler stößt nicht daran.
+## Die Dreiecke werden in Weltmaße umgerechnet (kein skalierter Körper); nur für Dinge, die sich nicht bewegen.
+## deep = false: nur das Mesh selbst, ohne seine Kinder.
+func _surfaces(node: Node3D, deep := true) -> void:
+	var list: Array = node.find_children("*", "MeshInstance3D", true, false) if deep else []
+	if node is MeshInstance3D:
+		list.append(node)
+	var faces := PackedVector3Array()
+	for m in list:
+		var mi := m as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		var xf := _to_world(mi)
+		for v in mi.mesh.get_faces():
+			faces.append(xf * v)
+	if faces.is_empty():
+		return
+	var body := StaticBody3D.new()
+	body.collision_layer = L_SURFACE
+	body.collision_mask = 0
+	var cs := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	cs.shape = shape
+	body.add_child(cs)
+	add_child(body)
+
+
+## Lage eines Knotens relativ zur Welt (dieser Knoten), auch bevor er im Baum ist.
+func _to_world(node: Node3D) -> Transform3D:
+	var xf := Transform3D()
+	var n: Node = node
+	while n != null and n != self:
+		if n is Node3D:
+			xf = (n as Node3D).transform * xf
+		n = n.get_parent()
+	return xf
+
+
 ## Viel Liebe zum Detail: Regale mit Gläsern und Büchern, Dunstabzug, Abtropfgestell,
 ## Kommode mit Radio, Pflanzen, Teppich, Fußmatte. Alles nur zum Anschauen (keine Kollision außer bei Möbeln).
 func _build_decor() -> void:
@@ -382,32 +448,35 @@ func _build_decor() -> void:
 	tm.uv1_scale = Vector3(18, 2, 1)
 	tm.roughness = 0.35
 	# Dunstabzug über dem Herd, Gewürzregal mit Küchenrolle über der Spüle
-	_deco(R + "extractorhood.gltf", Vector3(3.32, 1.62, -3.75), 0.0, 1.0)
-	_deco(R + "shelf_papertowel_decorated.gltf", Vector3(1.1, 1.38, -3.86), 0.0, 0.95)
+	# (alles mit genauen Flächen: was man dorthin legt, bleibt darauf liegen statt darin zu stecken)
+	_prop(R + "extractorhood.gltf", Vector3(3.32, 1.62, -3.75), 0.0, 1.0)
+	_prop(R + "shelf_papertowel_decorated.gltf", Vector3(1.1, 1.38, -3.86), 0.0, 0.95)
 	# Regal links über der Arbeitsplatte: Gläser und Kochbücher
-	_deco(F + "shelf_A_big.gltf", Vector3(-1.05, 1.62, -3.88), 0.0, 1.0)
-	_deco(R + "jar_A_large.gltf", Vector3(-1.38, 1.71, -3.86), 0.2, 0.2)
-	_deco(R + "jar_D_large.gltf", Vector3(-1.16, 1.71, -3.86), -0.3, 0.2)
-	_deco(R + "jar_B_large.gltf", Vector3(-0.95, 1.71, -3.86), 0.5, 0.18)
-	_deco(F + "book_set.gltf", Vector3(-0.66, 1.71, -3.86), 0.0, 0.36)
+	_prop(F + "shelf_A_big.gltf", Vector3(-1.05, 1.62, -3.88), 0.0, 1.0)
+	_prop(R + "jar_A_large.gltf", Vector3(-1.38, 1.71, -3.86), 0.2, 0.2)
+	_prop(R + "jar_D_large.gltf", Vector3(-1.16, 1.71, -3.86), -0.3, 0.2)
+	_prop(R + "jar_B_large.gltf", Vector3(-0.95, 1.71, -3.86), 0.5, 0.18)
+	_prop(F + "book_set.gltf", Vector3(-0.66, 1.71, -3.86), 0.0, 0.36)
 	# Abtropfgestell mit Tellern links neben der Spüle (rechts stehen Öl, Essig, Salz und Pfeffer frei),
 	# Toaster und Küchenrolle auf der Arbeitsplatte
-	_deco(R + "dishrack_plates.gltf", Vector3(0.5, COUNTER_Y, -3.74), 0.0, 0.42)
-	_deco(KF + "toaster.glb", Vector3(-1.38, COUNTER_Y, -3.72), 0.25, 0.3)
-	_deco(R + "papertowel.gltf", Vector3(-0.3, COUNTER_Y, -3.8), 0.0, 0.32)
+	_prop(R + "dishrack_plates.gltf", Vector3(0.5, COUNTER_Y, -3.74), 0.0, 0.42)
+	_prop(KF + "toaster.glb", Vector3(-1.38, COUNTER_Y, -3.72), 0.25, 0.3)
+	_prop(R + "papertowel.gltf", Vector3(-0.3, COUNTER_Y, -3.8), 0.0, 0.32)
 	# Topf auf dem Herd mit Deckel daneben, Handtuch am Ofen
 	_deco(R + "towelrail.gltf", Vector3(3.32, 0.66, -3.06), 0.0, 0.62)
 
 	# Kommode an der linken Wand mit Radio und Lampe, Pflanze in der Ecke
-	var dresser := _deco(F + "cabinet_small_decorated.gltf", Vector3(-3.62, 0, 3.0), PI / 2.0, 0.95)
-	solid(self, Vector3(0.65, 1.0, 0.65), Vector3(-3.62, 0.5, 3.0))
-	_deco(KF + "radio.glb", Vector3(-3.7, 0.0, 3.0) + Vector3(0, dresser_top(dresser), 0.18), PI / 2.0, 0.34)
-	_deco(KF + "pottedPlant.glb", Vector3(-3.5, 0, 3.6), 0.6, 1.0)
+	# (der Spieler stößt an einfache Kästen, abgelegt wird auf den echten Flächen)
+	var dresser := _prop(F + "cabinet_small_decorated.gltf", Vector3(-3.62, 0, 3.0), PI / 2.0, 0.95)
+	solid(self, Vector3(0.65, 1.0, 0.65), Vector3(-3.62, 0.5, 3.0), "", L_PLAYER)
+	_prop(KF + "radio.glb", Vector3(-3.7, 0.0, 3.0) + Vector3(0, dresser_top(dresser), 0.18), PI / 2.0, 0.34)
+	_prop(KF + "pottedPlant.glb", Vector3(-3.5, 0, 3.6), 0.6, 1.0)
+	solid(self, Vector3(0.42, 1.0, 0.42), Vector3(-3.5, 0.5, 3.6), "", L_PLAYER)
 	# Bank mit Kissen an der vorderen Wand, Bücherregal
-	_deco(KF + "bookcaseOpen.glb", Vector3(-0.5, 0, 3.78), PI, 1.25)
-	solid(self, Vector3(0.6, 1.3, 0.35), Vector3(-0.5, 0.65, 3.78))
+	_prop(KF + "bookcaseOpen.glb", Vector3(-0.5, 0, 3.78), PI, 1.25)
+	solid(self, Vector3(0.6, 1.3, 0.38), Vector3(-0.5, 0.65, 3.79), "", L_PLAYER)
 	for i in 3:
-		_deco(KF + "books.glb", Vector3(-0.5 + (i - 1) * 0.12, 0.33 + i * 0.29, 3.76), PI + (i - 1) * 0.1, 0.2)
+		_prop(KF + "books.glb", Vector3(-0.5 + (i - 1) * 0.12, 0.33 + i * 0.29, 3.76), PI + (i - 1) * 0.1, 0.2)
 	# Fußmatte an der Haustür
 	_deco(KF + "rugDoormat.glb", Vector3(2.0, 0.005, 3.5), 0.0, 1.1)
 	# Töpfe auf den Fensterbänken: die Bank liegt in der Wandmitte (x = ±4.25) auf 1,20 m, ist 0,3 tief
@@ -459,6 +528,12 @@ func _build_fridge() -> void:
 	solid(self, Vector3(1.8, 2.25, 0.2), Vector3(fx, 1.12, fz - 0.8))
 	for side in [-1.0, 1.0]:
 		solid(self, Vector3(0.1, 2.25, 1.2), Vector3(fx + side * 0.85, 1.12, fz - 0.2))
+	# Innenraum: der Spieler kann nicht hineinlaufen, auch wenn beide Türen offen sind
+	solid(self, Vector3(1.6, 2.25, 1.2), Vector3(fx, 1.12, fz - 0.2), "", L_PLAYER)
+	# Gehäuse mit genauen Flächen (ohne die Türen, die haben eigene Kästen)
+	for m in fridge.find_children("*", "MeshInstance3D", true, false):
+		if not str(m.name).contains("door"):
+			_surfaces(m as MeshInstance3D, false)
 	_build_fridge_inside()
 	for door_mesh in fridge.find_children("*door*", "MeshInstance3D", true, false):
 		# Im Modell hängt die Tür rechts. Gespiegelt an ein Scharnier links setzen: sie öffnet nach links.
@@ -494,7 +569,13 @@ func _fridge_pt(m: Vector3) -> Vector3:
 	return FRIDGE_POS + m * FRIDGE_SCALE
 
 
-func _fridge_box(a: Vector3, b: Vector3, color: Color) -> MeshInstance3D:
+## Kasten im Kühlschrank (Wand, Boden, Fach); auf Böden kann man etwas abstellen.
+## through: man greift hindurch (Glas und die schmalen Chromleisten davor).
+func _fridge_box(a: Vector3, b: Vector3, color: Color, through := false) -> MeshInstance3D:
+	var body := solid(self, (b - a) * FRIDGE_SCALE, _fridge_pt((a + b) / 2.0), "", L_SURFACE)
+	if through or color.a < 1.0:
+		# Glas: man greift hindurch nach dem, was dahinter liegt (siehe player.look_hit)
+		body.set_meta("glass", true)
 	return Items.box(self, (b - a) * FRIDGE_SCALE, _fridge_pt((a + b) / 2.0), color)
 
 
@@ -519,13 +600,13 @@ func _build_fridge_inside() -> void:
 	_fridge_box(Vector3(-0.72, 0.895, -0.87), Vector3(0.72, 1.005, 0.32), Color(0.56, 0.64, 0.69))
 	_fridge_box(Vector3(-0.72, 0.895, 0.32), Vector3(0.72, 1.005, 0.34), trim)
 	_fridge_box(Vector3(-0.72, 0.585, -0.87), Vector3(0.72, 0.6, 0.32), glass)
-	_fridge_box(Vector3(-0.72, 0.575, 0.32), Vector3(0.72, 0.605, 0.34), trim)
+	_fridge_box(Vector3(-0.72, 0.575, 0.32), Vector3(0.72, 0.605, 0.34), trim, true)
 	# Gemüsefach unten rechts: durchsichtige Schublade mit Salat und Karotten
 	var crisper := Color(0.78, 0.92, 0.85, 0.35)
 	_fridge_box(Vector3(0.02, 0.315, -0.65), Vector3(0.7, 0.325, 0.3), crisper)
 	_fridge_box(Vector3(0.02, 0.325, 0.28), Vector3(0.7, 0.53, 0.3), crisper)
 	_fridge_box(Vector3(0.02, 0.325, -0.65), Vector3(0.035, 0.53, 0.3), crisper)
-	_fridge_box(Vector3(0.02, 0.51, 0.27), Vector3(0.7, 0.53, 0.31), trim)
+	_fridge_box(Vector3(0.02, 0.51, 0.27), Vector3(0.7, 0.53, 0.31), trim, true)
 	_stock(R + "food_ingredient_lettuce.gltf", _fridge_pt(Vector3(0.38, 0.325, -0.3)), 0.2, "το μαρούλι")
 	_stock(R + "food_ingredient_carrot.gltf", _fridge_pt(Vector3(0.4, 0.325, 0.1)), 0.13, "το καρότο")
 	# Gefrierfach: Eis
@@ -577,7 +658,9 @@ func _build_counter() -> void:
 	Items.box(self, Vector3(4.44, 0.08, 0.96), Vector3(0.55, COUNTER_Y - 0.04, z), ORANGE)
 	Items.box(self, Vector3(4.44, 0.18, 0.08), Vector3(0.55, COUNTER_Y + 0.09, -3.96), ORANGE)
 	solid(self, Vector3(4.44, 0.08, 0.96), Vector3(0.55, COUNTER_Y - 0.04, z))
-	solid(self, Vector3(4.44, 0.8, 0.5), Vector3(0.55, 0.4, -3.8))
+	# Unter der Platte: der Spieler bleibt draußen; in die offenen Schränke kann man aber hineinschauen
+	# und etwas hineinstellen (Böden und Wände der Schränke sind eigene Flächen, siehe _carcass)
+	solid(self, Vector3(4.44, 0.82, 0.86), Vector3(0.55, 0.41, z), "", L_PLAYER)
 	# Spüle
 	Items.box(self, Vector3(0.66, 0.01, 0.46), Vector3(1.1, COUNTER_Y + 0.004, z), METAL)
 	Items.box(self, Vector3(0.56, 0.012, 0.36), Vector3(1.1, COUNTER_Y + 0.006, z), METAL.darkened(0.45))
@@ -591,6 +674,8 @@ func _build_counter() -> void:
 		for side in [-1.0, 1.0]:
 			_cupboard_door(Vector3(x + side * 0.265, 2.0, -3.55), Vector2(0.51, 0.88), side)
 
+	_surfaces(_model(R + "jar_C_large.gltf", Vector3(-1.05, COUNTER_Y, -3.7), 0.0, Vector3.ONE * 0.4))
+	_surfaces(_model(F + "cactus_small_B.gltf", Vector3(-0.6, COUNTER_Y, -3.8), 0.0, Vector3.ONE * 0.5))
 	var board := _model(R + "cuttingboard.gltf", Vector3(BOARD_POS.x, COUNTER_Y, BOARD_POS.z), 0.0, Vector3.ONE * 0.42)
 	solid(board, Vector3(1.5, 0.15, 1.0), Vector3(0, 0.075, 0), "cutboard").set_meta("label", "η σανίδα κοπής")
 	knife = Node3D.new()
@@ -601,18 +686,22 @@ func _build_counter() -> void:
 	blade.rotation.x = -PI / 2.0
 	knife.add_child(blade)
 	label(self, "η σανίδα κοπής", Vector3(BOARD_POS.x, COUNTER_Y + 0.42, -3.5), 0.002)
-	_model(R + "jar_C_large.gltf", Vector3(-1.05, COUNTER_Y, -3.7), 0.0, Vector3.ONE * 0.4)
-	_model(F + "cactus_small_B.gltf", Vector3(-0.6, COUNTER_Y, -3.8), 0.0, Vector3.ONE * 0.5)
 
 
 ## Offener Korpus ohne Vorderseite. pos = Mitte der Unterkante.
 func _carcass(pos: Vector3, size: Vector3) -> void:
 	var t := 0.04
 	for side in [-1.0, 1.0]:
-		Items.box(self, Vector3(t, size.y, size.z), pos + Vector3(side * (size.x - t) / 2.0, size.y / 2.0, 0), WHITE)
-	Items.box(self, Vector3(size.x, t, size.z), pos + Vector3(0, t / 2.0, 0), WHITE)
-	Items.box(self, Vector3(size.x, t, size.z), pos + Vector3(0, size.y - t / 2.0, 0), WHITE)
-	Items.box(self, Vector3(size.x - t, size.y - t, t), pos + Vector3(0, size.y / 2.0, -(size.z - t) / 2.0), INSIDE)
+		_panel(Vector3(t, size.y, size.z), pos + Vector3(side * (size.x - t) / 2.0, size.y / 2.0, 0), WHITE)
+	_panel(Vector3(size.x, t, size.z), pos + Vector3(0, t / 2.0, 0), WHITE)
+	_panel(Vector3(size.x, t, size.z), pos + Vector3(0, size.y - t / 2.0, 0), WHITE)
+	_panel(Vector3(size.x - t, size.y - t, t), pos + Vector3(0, size.y / 2.0, -(size.z - t) / 2.0), INSIDE)
+
+
+## Brett eines Schranks: sichtbar und als Fläche (man kann etwas daraufstellen, nichts fällt hindurch).
+func _panel(size: Vector3, pos: Vector3, color: Color) -> MeshInstance3D:
+	solid(self, size, pos, "", L_SURFACE)
+	return Items.box(self, size, pos, color)
 
 
 ## side: an welcher Kante das Scharnier sitzt (-1 links, 1 rechts). pos = Mitte der Tür.
@@ -642,7 +731,13 @@ func _drawer(pos: Vector3) -> void:
 	Items.box(node, Vector3(0.96, 0.14, 0.02), Vector3(0, -0.04, -0.36), INSIDE)
 	solid(node, Vector3(1.04, 0.26, 0.06), Vector3(0, 0, 0.45), "door", DOOR_LAYERS)
 	# Der Kasten selbst: nur für den Spieler fest, Blick und Klick gehen hindurch
-	solid(node, Vector3(1.0, 0.24, 0.84), Vector3(0, -0.01, 0.03), "", 8)
+	solid(node, Vector3(1.0, 0.24, 0.84), Vector3(0, -0.01, 0.03), "", L_PLAYER)
+	# Boden und Wände: Was man in die offene Schublade legt, bleibt darin und fährt mit ihr mit (carrier)
+	for part in [[Vector3(0.96, 0.02, 0.8), Vector3(0, -0.1, 0.04)], [Vector3(0.02, 0.14, 0.8), Vector3(-0.48, -0.04, 0.04)],
+			[Vector3(0.02, 0.14, 0.8), Vector3(0.48, -0.04, 0.04)], [Vector3(0.96, 0.14, 0.02), Vector3(0, -0.04, -0.36)]]:
+		var inner := solid(node, part[0], part[1], "", L_SURFACE)
+		inner.set_meta("carrier", node)
+		inner.set_meta("max_h", DRAWER_MAX_H)
 	drawers.append(node)
 	_add_door("drawer", "το συρτάρι", "το συρτάρι", [{"node": node, "closed": pos.z, "open": pos.z + 0.5}])
 
@@ -650,7 +745,9 @@ func _drawer(pos: Vector3) -> void:
 func _build_stove(pos: Vector3) -> void:
 	_carcass_color(pos, Vector3(1.08, 0.86, 0.9), RED)
 	Items.box(self, Vector3(1.08, 0.05, 0.96), pos + Vector3(0, 0.885, 0), METAL)
-	solid(self, Vector3(1.08, 0.9, 0.9), pos + Vector3(0, 0.45, -0.1))
+	# Kochfeld als Fläche; der Ofen darunter ist offen (man kann hineinschauen), nur der Spieler bleibt draußen
+	solid(self, Vector3(1.08, 0.05, 0.96), pos + Vector3(0, 0.885, 0))
+	solid(self, Vector3(1.08, 0.86, 0.9), pos + Vector3(0, 0.43, 0), "", L_PLAYER)
 	for x in [-0.26, 0.26]:
 		for z in [-0.22, 0.22]:
 			Items.disc(self, 0.15, 0.02, pos + Vector3(x, 0.92, z), Color(0.15, 0.15, 0.17))
@@ -672,15 +769,15 @@ func _build_stove(pos: Vector3) -> void:
 	add_child(glow)
 	_add_door("flap", "ο φούρνος", "τον φούρνο", [{"node": flap, "closed": 0.0, "open": 1.5}], [glow])
 	_stock(R + "pot_A.gltf", pos + Vector3(0, 0.06, 0), 0.4, "η κατσαρόλα")
-	_model(R + "pot_A_stew.gltf", pos + Vector3(-0.26, 0.93, -0.22), 0.0, Vector3.ONE * 0.3)
+	_surfaces(_model(R + "pot_A_stew.gltf", pos + Vector3(-0.26, 0.93, -0.22), 0.0, Vector3.ONE * 0.3))
 
 
 func _carcass_color(pos: Vector3, size: Vector3, color: Color) -> void:
 	for side in [-1.0, 1.0]:
-		Items.box(self, Vector3(0.05, size.y, size.z), pos + Vector3(side * (size.x - 0.05) / 2.0, size.y / 2.0, 0), color)
-	Items.box(self, Vector3(size.x, 0.08, size.z), pos + Vector3(0, 0.04, 0), color)
-	Items.box(self, Vector3(size.x, 0.18, size.z), pos + Vector3(0, size.y - 0.09, 0), color)
-	Items.box(self, Vector3(size.x, size.y, 0.05), pos + Vector3(0, size.y / 2.0, -size.z / 2.0), color.darkened(0.5))
+		_panel(Vector3(0.05, size.y, size.z), pos + Vector3(side * (size.x - 0.05) / 2.0, size.y / 2.0, 0), color)
+	_panel(Vector3(size.x, 0.08, size.z), pos + Vector3(0, 0.04, 0), color)
+	_panel(Vector3(size.x, 0.18, size.z), pos + Vector3(0, size.y - 0.09, 0), color)
+	_panel(Vector3(size.x, size.y, 0.05), pos + Vector3(0, size.y / 2.0, -size.z / 2.0), color.darkened(0.5))
 
 
 ## Etwas im Schrank (nicht nehmbar, aber mit Wort beim Anschauen).
@@ -706,8 +803,8 @@ func _build_table() -> void:
 	add_child(top)
 	for side in [-1.0, 1.0]:
 		var pos := TABLE_POS + Vector3(side * 1.05, 0, 0)
-		_model(F + "chair_A_wood.gltf", pos, -side * PI / 2.0, Vector3.ONE * 0.7)
-		solid(self, Vector3(0.5, 0.8, 0.5), pos + Vector3(0, 0.4, 0))
+		_surfaces(_model(F + "chair_A_wood.gltf", pos, -side * PI / 2.0, Vector3.ONE * 0.7))
+		solid(self, Vector3(0.58, 0.88, 0.52), pos + Vector3(side * 0.035, 0.44, 0), "", L_PLAYER)
 		var deco := _model(R + "plate.gltf", TABLE_POS + Vector3(side * 0.52, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.3)
 		solid(deco, Vector3(0.95, 0.1, 0.95), Vector3(0, 0.05, 0))   # Dinge liegen auf dem Teller, nicht darin
 	var bowl := _model(R + "bowl.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.38)
@@ -792,6 +889,7 @@ func _build_market() -> void:
 		add_child(crate)
 		Items.fit(crate, R + "crate.gltf", 0.86)
 		crate.scale.y = 0.42   # flache Obstkiste, damit man hineinsieht
+		_surfaces(crate)
 		# Schild an der Wand
 		Items.box(self, Vector3(0.03, 0.28, 0.8), Vector3(3.97, 1.42, p.z), Color(0.55, 0.36, 0.2))
 		var sign_label := label(self, c[1], Vector3(3.94, 1.42, p.z), 0.0028)

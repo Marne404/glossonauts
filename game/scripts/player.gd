@@ -2,6 +2,7 @@ extends CharacterBody3D
 ## Ego-Perspektive: WASD gehen, Maus umschauen, Esc gibt die Maus frei. Sichtbare Arme und Hände.
 
 const Items := preload("res://scripts/items.gd")
+const World := preload("res://scripts/world.gd")
 const SCOUT_SHADER := preload("res://shaders/scout.gdshader")
 ## Drehung der Hand (Neigen, Gieren, Rollen um den Unterarm): in Ruhe Handrücken oben, Daumen innen;
 ## beim Halten zur Seite gedreht, das Ding liegt an der Handinnenseite
@@ -232,7 +233,20 @@ func _pad_stick(ax: JoyAxis, ay: JoyAxis) -> Vector2:
 func look_hit(distance: float = 3.0) -> Dictionary:
 	var from := camera.global_position
 	var to := from - camera.global_transform.basis.z * distance
-	# 1 Wände/Möbel, 2 Dinge, 4 Türen, 32 andere Figuren (die eigene liegt auf 16)
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1 | 2 | 4 | 32)
-	q.exclude = [get_rid()]
-	return get_world_3d().direct_space_state.intersect_ray(q)
+	# Wände/Möbel, Dinge, Türen, andere Figuren und die genauen Flächen der Modelle (die eigene Figur liegt auf 16)
+	var q := PhysicsRayQueryParameters3D.create(from, to, World.RAY_LOOK)
+	var exclude: Array[RID] = [get_rid()]
+	q.exclude = exclude
+	var space := get_world_3d().direct_space_state
+	var first := space.intersect_ray(q)
+	# Durch Glas (Glasboden und Gemüsefach im Kühlschrank) greift man hindurch, wenn dahinter etwas zum Anfassen liegt
+	var hit := first
+	for i in 4:
+		if hit.is_empty() or not hit.collider.has_meta("glass"):
+			break
+		exclude.append(hit.rid)
+		q.exclude = exclude
+		hit = space.intersect_ray(q)
+	if not hit.is_empty() and str(hit.collider.get_meta("kind", "")) != "":
+		return hit
+	return first

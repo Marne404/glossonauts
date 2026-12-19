@@ -64,6 +64,11 @@ var room_code := ""
 ## Mitspielende (ohne mich): id -> {"pos", "yaw", "scout", "reach", "reach_time"}
 var peers := {}
 var _sync_time := 0.0
+## Worauf das Wort gerade zeigt (damit es beim Wechsel kurz aufspringt und sonst ruhig stehen bleibt)
+var _hover_obj: Object = null
+var _hover_tween: Tween
+## „Von vorn“ muss man zweimal drücken (ms des ersten Drückens)
+var _reset_asked := -100000
 var _ping_time := 0.0
 var _last_sent := ""
 
@@ -75,8 +80,10 @@ func _ready() -> void:
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
 	add_child(bowl_contents)
-	hover_label = World.label(self, "", Vector3.ZERO, 0.0015)
+	hover_label = World.label(self, "", Vector3.ZERO, 0.00085)
 	hover_label.no_depth_test = true
+	# immer gleich groß auf dem Bildschirm, egal wie weit das Ding weg ist
+	hover_label.fixed_size = true
 	held_label = World.label(self, "", Vector3.ZERO, 0.0009)
 	held_label.no_depth_test = true
 
@@ -115,7 +122,7 @@ func _ready() -> void:
 	touch.interact.connect(_touch_interact)
 	touch.put_down.connect(_touch_put_down)
 	touch.emotes.connect(func(): hud.toggle_emotes())
-	touch.restart.connect(func(): if online_role != "client": reset())
+	touch.restart.connect(_ask_reset)
 	touch.set_restart_visible(true)
 	touch.mode_changed.connect(_on_touch_mode)
 	_set_recipe(0)
@@ -327,6 +334,8 @@ func _on_net_failed(reason: String) -> void:
 		"host left": "Ο εκπαιδευτικός έφυγε από την τάξη.",
 		"no relay": "Το παιχνίδι με την τάξη δεν είναι ακόμα έτοιμο."}.get(reason, "Η σύνδεση χάθηκε.")
 	for id in peers.keys():
+		if online_role == "host":
+			_drop_items_of(id)
 		_remove_peer(id)
 	if online_role == "client":
 		_clear_items()
@@ -417,8 +426,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo:
-		if key.physical_keycode == KEY_R and online_role != "client":
-			reset()
+		if key.physical_keycode == KEY_R:
+			_ask_reset()
 		elif key.physical_keycode == KEY_F:
 			request("emote", "wave")
 		elif key.physical_keycode == KEY_E:
@@ -443,6 +452,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if mb.device == InputEvent.DEVICE_ID_EMULATION or touch.active():
 		return
 	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		hud.close_emotes()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 	var hit: Dictionary = player.look_hit()
@@ -594,15 +604,23 @@ func _take(who: int, id: String) -> void:
 	var uid := next_uid
 	next_uid += 1
 	_create_item(uid, id, false)
-	items[uid]["node"].global_position = _hand_anchor(who)
+	items[uid]["node"].global_position = _source_point(id, who)
 	_hold(who, uid)
 	_tell(who, "Παίρνω %s." % Ing.ITEMS[id]["acc"])
+
+
+## Von wo ein frisch genommenes Ding in die Hand kommt: von seinem Platz (Kiste, Fach, Schublade).
+func _source_point(id: String, who: int) -> Vector3:
+	if sources.has(id):
+		return (sources[id] as Node3D).global_position
+	return _hand_anchor(who)
 
 
 func _hold(who: int, uid: int) -> void:
 	var it: Dictionary = items[uid]
 	it["holder"] = who
 	it["got_ms"] = Time.get_ticks_msec()
+	it["carrier"] = null
 	_set_loose(it, false)
 	# was darauf lag, rutscht nach unten
 	for other in items:
@@ -618,32 +636,40 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 	if it["busy"] or not point.is_finite() or absf(point.x) > 4.1 or absf(point.z) > 4.1 \
 			or point.distance_to(_player_pos(who) + Vector3(0, 1.4, 0)) > 3.6:
 		return
+	var rest := _rest_point(uid, _player_pos(who) + Vector3(0, 1.6, 0), point)
+	if it["h"] > float(rest["max_h"]):
+		_tell(who, "Δεν χωράει στο συρτάρι.")
+		return
 	var node: RigidBody3D = it["node"]
 	node.global_position = _hand_anchor(who) - Vector3(0, it["h"] * 0.5, 0)
-	it["busy"] = true
 	_reach_fx(who, point)
 	_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
-	var rest := _rest_point(uid, _player_pos(who) + Vector3(0, 1.6, 0), point)
 	_set_down(uid, rest, 0.4, 0.1)
 
 
 ## Wo ein Ding liegen bleibt, wenn man es bei `point` ablegt: auf der Fläche darunter, nicht in Wänden.
 ## Kein Physik-Fallen: das Ding wird sanft hingesetzt und liegt dann still (ruckelt nicht, fällt nirgends hinein).
+## Ergebnis: pos, on (uid des Dings darunter), carrier (Schublade, mit der es mitfährt), max_h (Platz nach oben).
 func _rest_point(uid: int, eye: Vector3, point: Vector3) -> Dictionary:
 	var it: Dictionary = items[uid]
 	var space := get_world_3d().direct_space_state
 	var exclude: Array[RID] = [(it["node"] as RigidBody3D).get_rid()]
 	var half := maxf(it.get("w", 0.08), 0.04) * 0.5
 	var start := point + Vector3(0, 0.03, 0)
-	# Woran trifft der Blick? Senkrechte Flächen (Wand, Schrankseite): ein Stück davor absetzen
-	var q := PhysicsRayQueryParameters3D.create(eye, point + (point - eye).normalized() * 0.05, 1 | 2 | 4 | 8, exclude)
+	# Woran trifft der Blick? Senkrechte Flächen (Wand, Schrankseite): ein Stück davor absetzen.
+	# Unterseiten (Regalboden von unten): darunter, nicht im Brett.
+	var q := PhysicsRayQueryParameters3D.create(eye, point + (point - eye).normalized() * 0.05,
+		World.L_SOLID | World.L_ITEM | World.L_DOOR | World.L_SURFACE, exclude)
 	var hit := space.intersect_ray(q)
 	if not hit.is_empty() and hit.normal.y < 0.7:
 		var n: Vector3 = hit.normal
 		n.y = 0.0
-		start = hit.position + n.normalized() * (half + 0.015) + Vector3(0, 0.03, 0)
+		if n.length() > 0.2:
+			start = hit.position + n.normalized() * (half + 0.015) + Vector3(0, 0.03, 0)
+		else:
+			start = hit.position - Vector3(0, 0.02, 0)
 	# senkrecht nach unten auf die nächste Fläche (Wände, Möbel, andere Dinge; keine Türen)
-	q = PhysicsRayQueryParameters3D.create(start, start + Vector3(0, -4.0, 0), 1 | 2, exclude)
+	q = PhysicsRayQueryParameters3D.create(start, start + Vector3(0, -4.0, 0), World.RAY_REST, exclude)
 	q.hit_from_inside = true
 	hit = space.intersect_ray(q)
 	if not hit.is_empty() and hit.normal == Vector3.ZERO:
@@ -653,22 +679,41 @@ func _rest_point(uid: int, eye: Vector3, point: Vector3) -> Dictionary:
 		hit = space.intersect_ray(q)
 	var pos := Vector3(start.x, 0.0, start.z)
 	var on := 0
+	var carrier: Node3D = null
+	var max_h := INF
 	if not hit.is_empty():
 		pos = hit.position
-		on = int(hit.collider.get_meta("uid", 0)) if str(hit.collider.get_meta("kind", "")) == "loose" else 0
+		var under: Object = hit.collider
+		if str(under.get_meta("kind", "")) == "loose":
+			on = int(under.get_meta("uid", 0))
+			# liegt das untere Ding in einer Schublade, fährt dieses auch mit
+			if items.has(on):
+				carrier = items[on].get("carrier")
+		else:
+			carrier = under.get_meta("carrier") if under.has_meta("carrier") else null
+			max_h = float(under.get_meta("max_h", INF))
+		if carrier != null and not is_instance_valid(carrier):
+			carrier = null
+		if carrier != null and max_h == INF:
+			max_h = maxf(World.DRAWER_MAX_H - (pos.y - carrier.global_position.y + 0.09), 0.0)
 	pos.x = clampf(pos.x, -3.9, 3.9)
 	pos.z = clampf(pos.z, -3.9, 3.9)
-	return {"pos": pos, "on": on}
+	return {"pos": pos, "on": on, "carrier": carrier, "max_h": max_h}
 
 
 ## Sanft absetzen (Bogen, am Ende ein kleines Nachfedern), danach liegt das Ding still.
 func _set_down(uid: int, rest: Dictionary, seconds: float, height: float) -> void:
 	var it: Dictionary = items[uid]
 	var node: RigidBody3D = it["node"]
+	# Die Hand ist sofort frei (man kann gleich das Nächste nehmen), das Ding erledigt den Rest
+	it["holder"] = 0
 	it["busy"] = true
 	it["on"] = rest["on"]
+	var carrier: Node3D = rest.get("carrier")
 	var from := node.global_position
 	var target: Vector3 = rest["pos"]
+	# In der Schublade: Ziel relativ zu ihr merken, sie kann sich währenddessen bewegen
+	var local := carrier.to_local(target) if carrier != null else Vector3.ZERO
 	var q0 := node.global_basis.get_rotation_quaternion()
 	var q1 := Quaternion(Vector3.UP, node.global_rotation.y)
 	var tw := node.create_tween()
@@ -677,7 +722,10 @@ func _set_down(uid: int, rest: Dictionary, seconds: float, height: float) -> voi
 		node.quaternion = q0.slerp(q1, t), 0.0, 1.0, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_callback(func():
 		node.global_position = target
-		it["holder"] = 0
+		if carrier != null and is_instance_valid(carrier):
+			node.global_position = carrier.to_global(local)
+			it["carrier"] = carrier
+			it["carrier_at"] = local
 		it["busy"] = false
 		_set_loose(it, true)
 		_squash(it))
@@ -719,6 +767,7 @@ func _cut(who: int, uid: int) -> void:
 	node.global_position = _hand_anchor(who)
 	node.global_rotation = Vector3.ZERO
 	it["busy"] = true
+	it["cutting"] = true
 	_reach_fx(who, World.BOARD_POS)
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, World.BOARD_POS, 0.35, 0.15)
@@ -729,6 +778,12 @@ func _cut(who: int, uid: int) -> void:
 	tw.tween_callback(func():
 		_set_cut(it, true)
 		it["busy"] = false
+		it["cutting"] = false
+		if not _present(it["holder"]):
+			# wer geschnitten hat, ist inzwischen gegangen: das Ding bleibt auf dem Brett liegen
+			it["holder"] = 0
+			_set_loose(it, true)
+			return
 		var dish: Dictionary = Ing.DISH[recipe()["dish"]]
 		var wanted: bool = recipe()["items"].has(it["id"]) and not done.has(it["id"])
 		_tell(who, "Μπράβο!", ("Βάλε %s %s." % [d["acc"], dish["in"]]) if wanted else ""))
@@ -772,6 +827,8 @@ func _to_bowl(who: int, uid: int) -> void:
 	if Ing.style(id) != "":
 		_pour(who, uid, id)
 		return
+	# Die Hand lässt los (man kann schon das Nächste holen), das Ding fliegt allein ins Gefäß
+	it["holder"] = 0
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, World.BOWL_POS + Vector3(0, 0.03, 0), 0.5, 0.3)
 	# Im Gefäß wird das Ding zu den Stücken des Gerichts (dish.gd)
@@ -903,6 +960,21 @@ func _cap(text: String) -> String:
 	return text.left(1).to_upper() + text.substr(1)
 
 
+## Von vorn (nur wer die Küche leitet): erst nachfragen, beim zweiten Drücken alles zurücksetzen.
+## Ein versehentlicher Tipp auf den Knopf räumt so nicht die ganze Küche leer.
+func _ask_reset() -> void:
+	if online_role == "client" or hud.menu.visible or wardrobe.visible:
+		return
+	var now := Time.get_ticks_msec()
+	if now - _reset_asked < 3500:
+		_reset_asked = -100000
+		reset()
+		_tell(0, "Όλα από την αρχή!")
+	else:
+		_reset_asked = now
+		hud.say("Όλα από την αρχή;", "Πάτησε ξανά.")
+
+
 func reset() -> void:
 	_clear_items()
 	done.clear()
@@ -918,7 +990,8 @@ func _drop_items_of(who: int) -> void:
 		if not it["busy"]:
 			var at: Vector3 = it["node"].global_position
 			_set_down(uid, _rest_point(uid, at + Vector3(0, 0.5, 0), at), 0.35, 0.0)
-		else:
+		elif not it.get("cutting", false):
+			# (beim Schneiden legt das Ende des Schneidens es aufs Brett, siehe _cut)
 			it["holder"] = 0
 
 
@@ -1309,6 +1382,7 @@ func _hand_anchor(who: int) -> Vector3:
 
 func _process(delta: float) -> void:
 	player.controls_enabled = not hud.menu.visible and not wardrobe.visible
+	hud.overlay = wardrobe.visible
 	touch.paused = hud.menu.visible or wardrobe.visible
 	for id in peers:
 		var p: Dictionary = peers[id]
@@ -1326,11 +1400,19 @@ func _process(delta: float) -> void:
 			scout.hand_goal[1] = {}
 
 	held_label.visible = false
-	player.holding = held_by(my_id) != 0
+	var mine := held_by(my_id)
+	player.holding = mine != 0 and not items[mine]["busy"]
 	var my_held := ""
 	for uid in items:
 		var it: Dictionary = items[uid]
 		var held: bool = it["holder"] != 0 and not it["busy"]
+		# Was in einer Schublade liegt, fährt mit ihr mit
+		var carrier = it.get("carrier")
+		if carrier != null and not held and not it["busy"]:
+			if is_instance_valid(carrier):
+				it["node"].global_position = (carrier as Node3D).to_global(it["carrier_at"])
+			else:
+				it["carrier"] = null
 		if held and (not it["was_held"] or it.get("shown_holder", 0) != it["holder"]):
 			# gerade aufgehoben oder von einer anderen Hand bekommen: sanft hinüber statt springen
 			it["grab"] = 0.0
@@ -1362,19 +1444,45 @@ func _yaw_of(who: int) -> float:
 
 
 ## Nur das angeschaute Ding zeigt sein Wort (nur Griechisch).
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	var hit: Dictionary = player.look_hit()
 	var word := ""
-	# Schüssel/Teller haben schon ein festes Schild darüber
-	if not hit.is_empty() and str(hit.collider.get_meta("kind", "")) != "bowl":
-		word = str(hit.collider.get_meta("label", ""))
-	hover_label.visible = word != ""
 	var kind := "" if hit.is_empty() else str(hit.collider.get_meta("kind", ""))
+	# Schüssel/Teller haben schon ein festes Schild darüber, Figuren ihr Namensschild
+	if not hit.is_empty() and not kind in ["bowl", "player"]:
+		word = str(hit.collider.get_meta("label", ""))
 	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player"])
 	touch.set_context(_context(kind, hit))
-	if word != "":
+	hover_label.visible = word != ""
+	if word == "":
+		_hover_obj = null
+		return
+	var at := _label_point(hit)
+	if hit.collider != _hover_obj or hover_label.text != word:
+		# neues Ding: Wort springt kurz auf
+		_hover_obj = hit.collider
 		hover_label.text = word
-		hover_label.position = hit.position + Vector3(0, 0.14, 0)
+		hover_label.position = at
+		if _hover_tween and _hover_tween.is_valid():
+			_hover_tween.kill()
+		hover_label.scale = Vector3.ONE * 0.7
+		_hover_tween = hover_label.create_tween()
+		_hover_tween.tween_property(hover_label, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	else:
+		hover_label.position = hover_label.position.lerp(at, 1.0 - exp(-18.0 * delta))
+
+
+## Wo das Wort steht: bei kleinen Dingen ruhig über ihrer Mitte, bei großen (Türen) am angeschauten Punkt.
+func _label_point(hit: Dictionary) -> Vector3:
+	var body := hit.collider as Node3D
+	if body != null:
+		for c in body.get_children():
+			var cs := c as CollisionShape3D
+			if cs != null and cs.shape is BoxShape3D:
+				var size: Vector3 = (cs.shape as BoxShape3D).size * cs.global_basis.get_scale()
+				if maxf(size.x, size.z) < 0.6 and size.y < 0.6:
+					return cs.global_position + Vector3(0, size.y * 0.5 + 0.07, 0)
+	return hit.position + Vector3(0, 0.12, 0)
 
 
 # ---------------------------------------------------------------- Abgleich
@@ -1444,6 +1552,9 @@ func _apply_snapshot(s: Dictionary) -> void:
 			_set_cut(it, bool(e[2]))
 		it["holder"] = int(e[3])
 		it["busy"] = bool(e[4])
+		if is_new and it["holder"] != 0 and not it["busy"]:
+			# frisch genommen: kommt von seinem Platz in die Hand (nicht vom Nullpunkt des Raums)
+			it["node"].global_position = _source_point(it["id"], it["holder"])
 		it["node"].collision_layer = 2 if it["holder"] == 0 and not it["busy"] else 0
 		if it["holder"] == 0 or it["busy"]:
 			var pos := _vec(e, 5)

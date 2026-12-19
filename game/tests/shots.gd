@@ -130,6 +130,29 @@ func _init() -> void:
 		for i in k.world.doors.size():
 			k.world.set_door(i, false, true)
 		k.hud.visible = true
+	if only in ["", "props"]:
+		# Abgelegtes liegt auf den echten Flächen: Stuhl, Kühlschrankfächer, Schublade, Schrank
+		for i in k.world.doors.size():
+			k.world.set_door(i, true, true)
+		await physics_frame
+		await put("milo", Vector3(-1.05, 0, -0.9), Vector3(-1.0, 0.33, 0.5))
+		await put("ntomata", Vector3(-2.3, 0, -1.9), k.World.FRIDGE_POS + Vector3(0.1, 0.29, 0.2))
+		await put("portokali", Vector3(-2.3, 0, -1.9), k.World.FRIDGE_POS + Vector3(0.45, 0.93, -0.3))
+		await put("kerasi", Vector3(-2.3, 0, -1.9), k.World.FRIDGE_POS + Vector3(-0.1, 0.55, 0.15))
+		await put("fraoula", Vector3(2.2, 0, -2.0), k.world.drawers[3].global_position + Vector3(0.2, -0.08, 0.1))
+		await put("milo", Vector3(-2.2, 0, 2.6), Vector3(-3.62, 0.64, 2.85))
+		await put("banana", Vector3(-1.38, 0, -2.2), Vector3(-1.38, 1.0, -3.72))
+		look(Vector3(-1.2, 0, -1.2), Vector3(-1.0, 0.4, 0.5))
+		await snap("props_chair")
+		look(Vector3(-2.3, 0, -1.7), Vector3(-2.6, 0.7, -3.35))
+		await snap("props_fridge")
+		look(Vector3(2.2, 0, -2.0), k.world.drawers[3].global_position + Vector3(0.2, -0.08, 0.1))
+		await snap("props_drawer")
+		look(Vector3(-2.4, 0, 2.2), Vector3(-3.62, 0.64, 2.95))
+		await snap("props_dresser")
+		look(Vector3(-1.2, 0, -2.2), Vector3(-1.38, 1.0, -3.72))
+		await snap("props_toaster")
+		k.reset()
 	if only in ["", "dishes"] or only.begins_with("r"):
 		var list := range(6) if not only.begins_with("r") else [int(only.substr(1))]
 		var cam := Camera3D.new()
@@ -199,6 +222,18 @@ func cook_rest(r: int) -> void:
 		if i == ids.size() - 1:
 			await snap("dish%d_adding" % r, 0.55)
 		await create_timer(2.6).timeout
+
+
+func put(id: String, from: Vector3, at: Vector3) -> void:
+	_drop()
+	k.request("take", id)
+	look(from, at)
+	await physics_frame
+	await physics_frame
+	var hit: Dictionary = k.player.look_hit()
+	if not hit.is_empty():
+		k._put_down_at(hit)
+	await create_timer(0.6).timeout
 
 
 func _drop() -> void:
