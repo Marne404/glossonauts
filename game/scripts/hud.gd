@@ -328,7 +328,7 @@ func _build_hud() -> void:
 	# Tastenhilfe unten: kleine Tasten mit dem griechischen Verb daneben, direkt über dem Bild
 	var hints := HBoxContainer.new()
 	hints.add_theme_constant_override("separation", 18)
-	for h in [["Κλικ", "παίρνω · κόβω · βάζω · δίνω"], ["Δεξί κλικ", "αφήνω"], ["W A S D", "περπατάω"],
+	for h in [["Κλικ", "παίρνω · πλένω · κόβω · βάζω"], ["Δεξί κλικ", "αφήνω"], ["Q", "πετάω"], ["W A S D", "περπατάω"],
 			["E", "γεια · μπράβο"], ["C", "ο χαρακτήρας μου"], ["R", "ξανά"], ["Esc", "ποντίκι"]]:
 		var item := HBoxContainer.new()
 		item.add_theme_constant_override("separation", 6)

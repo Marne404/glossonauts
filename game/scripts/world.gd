@@ -49,8 +49,19 @@ var doors: Array[Dictionary] = []
 ## Eine Tür, Schublade, Klappe oder der Wasserhahn bewegt sich (nicht beim sofortigen Setzen)
 signal door_moved(index: int, open: bool)
 const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
+## Das Abtropfgestell mit den Tellern
+const RACK_POS := Vector3(0.5, COUNTER_Y, -3.74)
+const RACK_SCALE := 0.35
+const RACK_PLATE := 0.78
+## Die Spüle (KayKit-Modell): Mitte des Beckens auf Höhe der Arbeitsplatte, und sein Maßstab
+const SINK_POS := Vector3(1.1, COUNTER_Y, -3.6)
+const SINK_SCALE := 0.42
+## Tiefe des Beckens (das Modell ist tiefer; es wird flacher gemacht, damit es in die Platte passt)
+const SINK_DEPTH := 0.075
+## Wo das Wasser aus dem Hahn kommt
+const SPOUT_POS := Vector3(1.1, COUNTER_Y + 0.207, -3.638)
 ## Unter dem Wasserstrahl (dort wird gewaschen)
-const WASH_POS := Vector3(1.1, COUNTER_Y + 0.06, -3.66)
+const WASH_POS := Vector3(1.1, COUNTER_Y + 0.06, -3.638)
 const STOVE_POS := Vector3(3.32, 0.0, -3.54)
 ## Freie Kochplatten (auf der vierten steht der Eintopf): Oberseite, dort steht eine Pfanne
 const BURNERS: Array[Vector3] = [Vector3(3.06, 0.934, -3.32), Vector3(3.58, 0.934, -3.32), Vector3(3.58, 0.934, -3.76)]
@@ -70,9 +81,26 @@ var door_bin: Node3D
 const DOOR_BIN_LOW := -0.5 * FRIDGE_SCALE + 0.008
 const DOOR_BIN_MID := -0.05 * FRIDGE_SCALE + 0.008
 var dishes := {}   # "bowl"/"plate" -> {"node": Node3D, "body": StaticBody3D}
+## Die Teller im Abtropfgestell, von vorn nach hinten (kitchen.gd blendet sie aus, wenn sie genommen sind)
+var rack_plates: Array[MeshInstance3D] = []
 var dish_label: Label3D
-var _water: MeshInstance3D
+## Schalter „Wasser läuft“ (sichtbar = an); das Aussehen des Strahls macht _animate_water
+var _water: Node3D
 var _time := 0.0
+var _stream: MeshInstance3D
+var _stream_mat: StandardMaterial3D
+var _splash: CPUParticles3D
+var _puddle: MeshInstance3D
+var _rings: Array[MeshInstance3D] = []
+var _drip: MeshInstance3D
+## Strahl: unteres und oberes Ende als Abstand von der Öffnung (beim Aufdrehen wächst er nach unten,
+## beim Zudrehen reißt er oben ab und fällt)
+var _head := 0.0
+var _tail := 0.0
+var _wet := 0.0
+var _drip_t := -1.0
+## Höhe, auf der der Strahl endet: Beckenboden oder das, was man gerade darunter hält (setzt kitchen.gd)
+var stream_stop := COUNTER_Y - SINK_DEPTH
 
 
 func _ready() -> void:
@@ -85,10 +113,61 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	# fließendes Wasser: der Strahl zittert leicht
-	if _water and _water.visible:
-		_time += delta
-		_water.scale = Vector3(1.0 + sin(_time * 37.0) * 0.12, 1.0, 1.0 + cos(_time * 29.0) * 0.12)
+	_animate_water(delta)
+
+
+## Der Wasserstrahl: wächst beim Aufdrehen aus dem Hahn nach unten, fließt (wandernde Streifen), spritzt dort,
+## wo er auftrifft, und reißt beim Zudrehen oben ab. Danach tropft es noch kurz, und das Becken läuft leer.
+func _animate_water(delta: float) -> void:
+	if _stream == null:
+		return
+	var on := _water.visible
+	var length := maxf(SPOUT_POS.y - stream_stop, 0.03)
+	_time += delta
+	if on:
+		_tail = 0.0
+		_head = minf(_head + delta * 2.2, length)
+		_drip_t = 0.0
+	else:
+		_tail = minf(_tail + delta * 2.6, _head)
+		if _tail >= _head:
+			_head = 0.0
+			_tail = 0.0
+	_head = minf(_head, length)
+	var shown := _head - _tail
+	_stream.visible = shown > 0.004
+	if _stream.visible:
+		_stream.position = SPOUT_POS - Vector3(0, _tail, 0)
+		_stream.scale = Vector3(1.0 + sin(_time * 37.0) * 0.1, shown, 1.0 + cos(_time * 29.0) * 0.1)
+		_stream_mat.uv1_scale = Vector3(1.0, shown * 7.0, 1.0)
+		_stream_mat.uv1_offset = Vector3(_time * 0.35, -_time * 3.4, 0.0)
+	# Spritzer und Ringe, sobald das Wasser unten ankommt
+	var landing := _stream.visible and _head >= length - 0.003
+	var on_floor := stream_stop < COUNTER_Y - SINK_DEPTH + 0.01
+	_splash.emitting = landing
+	_splash.position = Vector3(SPOUT_POS.x, stream_stop + 0.006, SPOUT_POS.z)
+	_wet = move_toward(_wet, 1.0 if landing else 0.0, delta * (1.6 if landing else 0.55))
+	_puddle.visible = _wet > 0.01
+	(_puddle.material_override as StandardMaterial3D).albedo_color.a = 0.42 * _wet
+	for i in _rings.size():
+		var ring := _rings[i]
+		var phase := fposmod(_time * 1.5 + i * 0.5, 1.0)
+		ring.visible = landing and on_floor
+		ring.scale = Vector3.ONE * lerpf(0.25, 1.0, phase)
+		(ring.material_override as StandardMaterial3D).albedo_color.a = 0.6 * (1.0 - phase)
+	# Nachtropfen: drei Tropfen, immer langsamer
+	_drip.visible = false
+	if not on and _drip_t >= 0.0 and not _stream.visible:
+		_drip_t += delta
+		for at in [0.25, 0.85, 1.75]:
+			var t: float = _drip_t - at
+			var fall := 4.9 * t * t
+			if t >= 0.0 and fall < SPOUT_POS.y - (COUNTER_Y - SINK_DEPTH):
+				_drip.visible = true
+				_drip.position = SPOUT_POS - Vector3(0, fall + 0.008, 0)
+				_drip.scale = Vector3(1.0, 1.0 + minf(t * 6.0, 0.8), 1.0)
+		if _drip_t > 2.2:
+			_drip_t = -1.0
 
 
 func set_door(index: int, open: bool, instant := false) -> void:
@@ -505,6 +584,40 @@ func _to_world(node: Node3D) -> Transform3D:
 	return xf
 
 
+## Η πιατοθήκη: das Abtropfgestell auf der Arbeitsplatte. Das Modell ist ein Guss; hier wird es in Gestell und
+## vier einzelne Teller zerlegt, damit man die Teller herausnehmen kann.
+func _build_rack() -> void:
+	var k := RACK_SCALE
+	var holder := Node3D.new()
+	holder.position = RACK_POS
+	holder.scale = Vector3.ONE * k
+	add_child(holder)
+	var frame := Node3D.new()
+	holder.add_child(frame)
+	var plates: Array = []
+	for part in Items.parts(R + "dishrack_plates.gltf"):
+		var box: AABB = part["aabb"]
+		if box.size.y > 0.9:
+			plates.append(part)
+			continue
+		var mi := MeshInstance3D.new()
+		mi.mesh = part["mesh"]
+		frame.add_child(mi)
+	_surfaces(frame)
+	plates.sort_custom(func(a, b): return a["aabb"].position.z > b["aabb"].position.z)
+	for part in plates:
+		var box: AABB = part["aabb"]
+		# etwas kleiner, um den Fußpunkt herum: so groß wie die Teller, die man in der Hand hält
+		var foot := Vector3(box.get_center().x, box.position.y, box.get_center().z)
+		var mi := MeshInstance3D.new()
+		mi.mesh = part["mesh"]
+		mi.scale = Vector3.ONE * RACK_PLATE
+		mi.position = foot * (1.0 - RACK_PLATE)
+		mi.set_meta("centre", RACK_POS + (foot + Vector3(0, box.size.y * 0.5 * RACK_PLATE, 0)) * k)
+		holder.add_child(mi)
+		rack_plates.append(mi)
+
+
 ## Viel Liebe zum Detail: Regale mit Gläsern und Büchern, Dunstabzug, Abtropfgestell,
 ## Kommode mit Radio, Pflanzen, Teppich, Fußmatte. Alles nur zum Anschauen (keine Kollision außer bei Möbeln).
 func _build_decor() -> void:
@@ -526,7 +639,7 @@ func _build_decor() -> void:
 	_prop(F + "book_set.gltf", Vector3(-0.66, 1.71, -3.86), 0.0, 0.36)
 	# Abtropfgestell mit Tellern links neben der Spüle (rechts stehen Öl, Essig, Salz und Pfeffer frei),
 	# Toaster und Küchenrolle auf der Arbeitsplatte
-	_prop(R + "dishrack_plates.gltf", Vector3(0.5, COUNTER_Y, -3.74), 0.0, 0.42)
+	_build_rack()
 	_prop(KF + "toaster.glb", Vector3(-1.38, COUNTER_Y, -3.72), 0.25, 0.3)
 	_prop(R + "papertowel.gltf", Vector3(-0.3, COUNTER_Y, -3.8), 0.0, 0.32)
 	# Topf auf dem Herd mit Deckel daneben, Handtuch am Ofen
@@ -541,10 +654,13 @@ func _build_decor() -> void:
 	# Bank mit Kissen an der vorderen Wand, Bücherregal
 	_prop(KF + "bookcaseOpen.glb", Vector3(-0.5, 0, 3.78), PI, 1.25)
 	solid(self, Vector3(0.6, 1.3, 0.38), Vector3(-0.5, 0.65, 3.79), "", L_PLAYER)
-	for i in 3:
-		_prop(KF + "books.glb", Vector3(-0.5 + (i - 1) * 0.12, 0.33 + i * 0.29, 3.76), PI + (i - 1) * 0.1, 0.2)
+	# Bücher stehen auf den Regalböden: im Modell liegen die bei 0,10 / 0,34 / 0,58 / 0,82 (von 0,88 Höhe)
+	var shelf_k := 1.25 / 0.88
+	var rows := [[-0.09, 0.3, 0.0], [0.09, 0.3, 0.0], [-0.08, 0.3, 0.0], [0.04, 0.24, 0.12]]
+	for i in rows.size():
+		_prop(KF + "books.glb", Vector3(-0.5 + rows[i][0], (0.1 + 0.24 * i) * shelf_k, 3.78), PI + rows[i][2], rows[i][1])
 	# Fußmatte an der Haustür
-	_deco(KF + "rugDoormat.glb", Vector3(2.0, 0.005, 3.5), 0.0, 1.1)
+	_prop(KF + "rugDoormat.glb", Vector3(2.0, 0.005, 3.5), 0.0, 1.1)
 	# Töpfe auf den Fensterbänken: die Bank liegt in der Wandmitte (x = ±4.25) auf 1,20 m, ist 0,3 tief
 	for w in [[Vector3(-4.25, 1.2, -2.0), PI / 2.0], [Vector3(4.25, 1.2, 2.0), -PI / 2.0]]:
 		var base: Vector3 = w[0]
@@ -553,7 +669,11 @@ func _build_decor() -> void:
 			_deco([F + "cactus_small_B.gltf", F + "cactus_small_A.gltf", N + "Flower_4_Group.gltf"][k],
 					base + offs, w[1] + k, [0.28, 0.26, 0.36][k])
 	# Teppich unter dem Tisch
-	_deco(F + "rug_rectangle_stripes_B.gltf", TABLE_POS + Vector3(0, 0.004, 0), PI / 2.0, 3.0)
+	# (mit genauer Fläche: was herunterfällt, liegt auf dem Teppich und nicht darunter)
+	# Das Modell ist 10 cm dick: flacher, sonst stehen alle bis zu den Knöcheln darin.
+	var rug := _deco(F + "rug_rectangle_stripes_B.gltf", TABLE_POS + Vector3(0, 0.002, 0), PI / 2.0, 3.0)
+	rug.scale.y *= 0.25
+	_surfaces(rug)
 
 
 ## Höhe der Deckplatte der Kommode. Die Bounds reichen bis zur Spitze der Deko darauf (Bilderrahmen),
@@ -713,19 +833,20 @@ func _build_counter() -> void:
 	_stock(R + "pot_A.gltf", Vector3(-1.1, 0.06, z), 0.4, "η κατσαρόλα")
 	_stock(R + "jar_B_medium.gltf", Vector3(1.1, 0.06, z), 0.3, "το βάζο")
 
-	# Arbeitsplatte
-	Items.box(self, Vector3(4.44, 0.08, 0.96), Vector3(0.55, COUNTER_Y - 0.04, z), ORANGE)
+	# Arbeitsplatte, mit Ausschnitt für das Spülbecken (vier Stücke um das Loch herum)
+	var hole := Rect2(SINK_POS.x - 0.75 * SINK_SCALE, SINK_POS.z - 0.35 * SINK_SCALE, 1.5 * SINK_SCALE, 0.9 * SINK_SCALE)
+	for r in [Rect2(-1.67, -4.02, hole.position.x + 1.67, 0.96), Rect2(hole.end.x, -4.02, 2.77 - hole.end.x, 0.96),
+			Rect2(hole.position.x, -4.02, hole.size.x, hole.position.y + 4.02),
+			Rect2(hole.position.x, hole.end.y, hole.size.x, -3.06 - hole.end.y)]:
+		var size := Vector3(r.size.x, 0.08, r.size.y)
+		var at := Vector3(r.get_center().x, COUNTER_Y - 0.04, r.get_center().y)
+		Items.box(self, size, at, ORANGE)
+		solid(self, size, at)
 	Items.box(self, Vector3(4.44, 0.18, 0.08), Vector3(0.55, COUNTER_Y + 0.09, -3.96), ORANGE)
-	solid(self, Vector3(4.44, 0.08, 0.96), Vector3(0.55, COUNTER_Y - 0.04, z))
 	# Unter der Platte: der Spieler bleibt draußen; in die offenen Schränke kann man aber hineinschauen
 	# und etwas hineinstellen (Böden und Wände der Schränke sind eigene Flächen, siehe _carcass)
 	solid(self, Vector3(4.44, 0.82, 0.86), Vector3(0.55, 0.41, z), "", L_PLAYER)
-	# Spüle
-	Items.box(self, Vector3(0.66, 0.01, 0.46), Vector3(1.1, COUNTER_Y + 0.004, z), METAL)
-	Items.box(self, Vector3(0.56, 0.012, 0.36), Vector3(1.1, COUNTER_Y + 0.006, z), METAL.darkened(0.45))
-	# zum Anklicken: hier wäscht man Obst und Gemüse
-	solid(self, Vector3(0.62, 0.02, 0.42), Vector3(1.1, COUNTER_Y + 0.01, z), "sink").set_meta("label", "ο νεροχύτης")
-	_build_tap(TAP_POS)
+	_build_sink()
 
 	_build_stove(STOVE_POS)
 
@@ -934,49 +1055,154 @@ func set_dish(kind: String) -> void:
 	dish_label.position.y = BOWL_POS.y + (0.24 if kind == "bowl" else 0.18)
 
 
-## Η βρύση: Hebel dreht sich, Wasser läuft.
-func _build_tap(base: Vector3) -> void:
-	var chrome := METAL.lightened(0.3)
-	Items.disc(self, 0.025, 0.28, base + Vector3(0, 0.14, 0), chrome)
-	Items.box(self, Vector3(0.04, 0.04, 0.22), base + Vector3(0, 0.28, 0.09), chrome)
-	var lever := Node3D.new()
-	lever.position = base + Vector3(0, 0.3, 0)
-	add_child(lever)
-	Items.disc(lever, 0.03, 0.03, Vector3.ZERO, chrome)
-	Items.box(lever, Vector3(0.024, 0.024, 0.13), Vector3(0, 0.03, -0.06), chrome).rotation.x = -0.35
-	Items.mesh(lever, _ball(0.022), Vector3(0, 0.055, -0.12), Color(0.2, 0.45, 0.85))
+## Ο νεροχύτης και η βρύση: Becken, Hahn und die beiden Hebel stammen aus dem KayKit-Modell der Spüle
+## (ein Guss, hier in seine Teile zerlegt). Die Hebel drehen sich, das Wasser läuft (siehe _animate_water).
+func _build_sink() -> void:
+	var list := Items.parts(R + "kitchencounter_sink_backsplash.gltf")
+	var k := SINK_SCALE
+	# Becken: flacher als im Modell, hängt im Ausschnitt der Arbeitsplatte
+	var basin := MeshInstance3D.new()
+	basin.mesh = Items.part_at(list, Vector3(0, 0.89, 0.1))["mesh"]
+	var ky := SINK_DEPTH / 0.3
+	basin.scale = Vector3(k, ky, k)
+	basin.position = SINK_POS - Vector3(0, ky, 0)
+	add_child(basin)
+	# zum Anklicken und Hineinlegen: die genaue Form des Beckens
+	var faces := PackedVector3Array()
+	for v in basin.mesh.get_faces():
+		faces.append(basin.transform * v)
+	var body := StaticBody3D.new()
+	body.collision_layer = L_SURFACE
+	body.collision_mask = 0
+	body.set_meta("kind", "sink")
+	body.set_meta("label", "ο νεροχύτης")
+	var cs := CollisionShape3D.new()
+	var shape := ConcavePolygonShape3D.new()
+	shape.backface_collision = true
+	shape.set_faces(faces)
+	cs.shape = shape
+	body.add_child(cs)
+	add_child(body)
+	# Hahn
+	var spout := MeshInstance3D.new()
+	spout.mesh = Items.part_at(list, Vector3(0, 1.4, -0.38))["mesh"]
+	spout.scale = Vector3.ONE * k
+	spout.position = SINK_POS - Vector3(0, k, 0)
+	add_child(spout)
+	# Hebel: drehen sich um ihren Fuß nach vorn
+	var entries: Array = []
+	for side in [-1.0, 1.0]:
+		var foot := Vector3(side * 0.282, 1.0, -0.59)
+		var pivot := Node3D.new()
+		pivot.position = SINK_POS + Vector3(foot.x, 0, foot.z) * k
+		pivot.scale = Vector3.ONE * k
+		add_child(pivot)
+		var lever := MeshInstance3D.new()
+		lever.mesh = Items.part_at(list, Vector3(side * 0.371, 1.1, -0.59))["mesh"]
+		lever.position = -foot
+		pivot.add_child(lever)
+		entries.append({"node": pivot, "closed": 0.0, "open": -side * (1.0 if side > 0.0 else 0.75)})
+
 	var water_mat := StandardMaterial3D.new()
 	water_mat.albedo_color = Color(0.55, 0.8, 1.0, 0.6)
 	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	water_mat.emission_enabled = true
 	water_mat.emission = Color(0.3, 0.55, 0.8)
 	water_mat.emission_energy_multiplier = 0.4
-	var stream := CylinderMesh.new()
-	stream.top_radius = 0.011
-	stream.bottom_radius = 0.016
-	stream.height = 0.25
-	_water = MeshInstance3D.new()
-	_water.mesh = stream
-	_water.material_override = water_mat
-	_water.position = base + Vector3(0, 0.135, 0.19)
-	add_child(_water)
-	var splash := CPUParticles3D.new()
+	# Strahl: Zylinder der Höhe 1, oben an der Öffnung aufgehängt; die Streifen der Textur wandern nach unten
+	_stream_mat = StandardMaterial3D.new()
+	_stream_mat.albedo_color = Color(0.72, 0.9, 1.0, 0.9)
+	_stream_mat.albedo_texture = _flow_texture()
+	_stream_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_stream_mat.texture_repeat = true
+	_stream_mat.roughness = 0.15
+	_stream_mat.emission_enabled = true
+	_stream_mat.emission = Color(0.35, 0.6, 0.85)
+	_stream_mat.emission_energy_multiplier = 0.35
+	_stream_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var column := CylinderMesh.new()
+	column.top_radius = 0.0085
+	column.bottom_radius = 0.0125
+	column.height = 1.0
+	column.radial_segments = 12
+	column.rings = 1
+	column.cap_top = false
+	column.cap_bottom = false
+	# Ursprung an die Oberkante legen: so wächst der Strahl beim Skalieren nach unten
+	var arrays := column.get_mesh_arrays()
+	var pts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in pts.size():
+		pts[i].y -= 0.5
+	arrays[Mesh.ARRAY_VERTEX] = pts
+	var hanging := ArrayMesh.new()
+	hanging.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_stream = MeshInstance3D.new()
+	_stream.mesh = hanging
+	_stream.material_override = _stream_mat
+	_stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_stream.visible = false
+	add_child(_stream)
+	# Spritzer dort, wo der Strahl auftrifft
+	_splash = CPUParticles3D.new()
 	var drop := SphereMesh.new()
-	drop.radius = 0.008
-	drop.height = 0.016
+	drop.radius = 0.006
+	drop.height = 0.012
+	drop.radial_segments = 6
+	drop.rings = 3
 	drop.material = water_mat
-	splash.mesh = drop
-	splash.amount = 24
-	splash.lifetime = 0.35
-	splash.direction = Vector3.UP
-	splash.spread = 70.0
-	splash.initial_velocity_min = 0.4
-	splash.initial_velocity_max = 0.8
-	splash.gravity = Vector3(0, -6, 0)
-	splash.position = base + Vector3(0, 0.01, 0.19)
-	add_child(splash)
-	var body := solid(self, Vector3(0.16, 0.36, 0.34), base + Vector3(0, 0.18, 0.08), "door", 4)
-	_add_door("hinge", "η βρύση", "τη βρύση", [{"node": lever, "closed": 0.0, "open": 0.9}], [_water, splash], [body])
+	_splash.mesh = drop
+	_splash.amount = 26
+	_splash.lifetime = 0.32
+	_splash.direction = Vector3.UP
+	_splash.spread = 62.0
+	_splash.initial_velocity_min = 0.35
+	_splash.initial_velocity_max = 0.75
+	_splash.gravity = Vector3(0, -7, 0)
+	_splash.scale_amount_min = 0.5
+	_splash.scale_amount_max = 1.2
+	_splash.emitting = false
+	add_child(_splash)
+	# Wasser im Becken und Ringe um den Strahl
+	var floor_y := COUNTER_Y - SINK_DEPTH
+	_puddle = Items.box(self, Vector3(1.24 * k, 0.003, 0.64 * k), Vector3(SINK_POS.x, floor_y + 0.004, SINK_POS.z + 0.1 * k), Color(0.6, 0.85, 1.0, 0.0))
+	(_puddle.material_override as StandardMaterial3D).roughness = 0.1
+	_puddle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_puddle.visible = false
+	for i in 2:
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.05
+		torus.outer_radius = 0.058
+		torus.rings = 20
+		torus.ring_segments = 4
+		var ring := Items.mesh(self, torus, Vector3(SPOUT_POS.x, floor_y + 0.007, SPOUT_POS.z), Color(0.95, 0.99, 1.0, 0.6))
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		ring.visible = false
+		_rings.append(ring)
+	_drip = Items.mesh(self, _ball(0.007), SPOUT_POS, Color(0.6, 0.85, 1.0, 0.85))
+	_drip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_drip.visible = false
+	_water = Node3D.new()
+	add_child(_water)
+	# anklickbar: der Sockel mit den Hebeln und der Bogen des Hahns
+	var base := solid(self, Vector3(0.52, 0.16, 0.14), SINK_POS + Vector3(0, 0.07, -0.59 * k), "door", L_DOOR)
+	var arch := solid(self, Vector3(0.07, 0.3, 0.3), SINK_POS + Vector3(0, 0.2, -0.39 * k), "door", L_DOOR)
+	_add_door("hinge", "η βρύση", "τη βρύση", entries, [_water], [base, arch])
+
+
+## Kachelbare Textur für fließendes Wasser: helle und durchsichtigere Streifen, leicht schräg.
+func _flow_texture() -> ImageTexture:
+	var w := 32
+	var h := 64
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var u := float(x) / w * TAU
+			var v := float(y) / h * TAU
+			var streak := 0.5 + 0.5 * sin(u * 3.0 + sin(v) * 1.3)
+			var blob := 0.5 + 0.5 * sin(v * 2.0 + u * 2.0)
+			var light := clampf(0.55 + 0.3 * streak + 0.25 * blob * blob, 0.0, 1.0)
+			img.set_pixel(x, y, Color(light, light, 1.0, clampf(0.38 + 0.5 * streak * (0.6 + 0.4 * blob), 0.0, 1.0)))
+	return ImageTexture.create_from_image(img)
 
 
 ## Φρούτα und Λαχανικά: niedriges Regal an der rechten Wand mit zwei Kisten.

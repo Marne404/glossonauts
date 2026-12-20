@@ -34,6 +34,14 @@ const EMOTES := People.EMOTES
 const STEAL_GUARD_MS := 1500
 ## So nah muss man an einer anderen Figur stehen, um ihr etwas zu geben oder zu nehmen (m)
 const PLAYER_REACH := 2.6
+## Werfen: Anfangstempo, und was beim Aufprall zerbricht (ab welchem Tempo; an der Wand schon früher)
+const THROW_SPEED := 4.0
+const THROW_LIFT := 1.2
+const BREAKABLE := ["piato", "bol"]
+const BREAK_SPEED := 5.2
+const BREAK_SPEED_WALL := 3.5
+## So hoch über dem Gefäß steht beim Gießen die Öffnung von Flasche oder Streuer
+const POUR_HEIGHT := 0.17
 ## Kollisionsebene der anderen Figuren (nur zum Anklicken)
 const PEER_LAYER := 32
 
@@ -53,6 +61,8 @@ var items := {}
 var next_uid := 1
 ## id -> StaticBody3D der Quelle (dorthin kommen Flaschen und Streuer nach dem Benutzen zurück)
 var sources := {}
+## Die Teller im Abtropfgestell: 0 = steht da, uid = gerade draußen, -1 = zerbrochen (bis „von vorn“)
+var rack: Array[int] = [0, 0, 0, 0]
 ## Zutat im Gericht auf dem Tisch -> wer sie hineingelegt hat (Spieler-Nummer); danach sieht das Gericht aus
 var done := {}
 ## Erledigte Schritte des Rezepts: Schlüssel (Ing.step_keys, z. B. "0:patata" oder "5") -> wer es getan hat
@@ -142,6 +152,7 @@ func _ready() -> void:
 	player.touch = touch
 	touch.interact.connect(_touch_interact)
 	touch.put_down.connect(_touch_put_down)
+	touch.throw.connect(_throw_now)
 	touch.emotes.connect(func(): hud.toggle_emotes())
 	touch.restart.connect(_ask_reset)
 	touch.set_restart_visible(true)
@@ -185,6 +196,11 @@ func _build_sources() -> void:
 		_add_source(spices[i], Vector3(1.68 + i * 0.25, World.COUNTER_Y, -3.68), 1.0)
 	# Oberschränke: Teller und Schüssel links, Tomatensoße und Oregano rechts
 	_add_source("piato", Vector3(-0.22, 1.6, -3.74), 1.25, self, 3)
+	# auch aus dem Abtropfgestell kann man Teller nehmen
+	var rack_body := World.solid(self, Vector3(0.34, 0.34, 0.32), World.RACK_POS + Vector3(0, 0.22, -0.016), "source", 2)
+	rack_body.set_meta("id", "piato")
+	rack_body.set_meta("rack", true)
+	rack_body.set_meta("label", Ing.ITEMS["piato"]["gr"])
 	_add_source("bol", Vector3(0.22, 1.6, -3.74), 1.3, self, 2)
 	_add_source("saltsa", Vector3(1.98, 1.6, -3.74), 1.25)
 	_add_source("rigani", Vector3(2.42, 1.6, -3.74), 1.25)
@@ -444,8 +460,8 @@ func _on_message(from: int, data: Dictionary) -> void:
 			_refresh_steps()
 		elif data.has("emote") and data["emote"] is Array and data["emote"].size() == 2:
 			_show_emote(int(data["emote"][0]), str(data["emote"][1]))
-		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 4:
-			_pour_fx(str(data["fx"][0]), _vec(data["fx"], 1))
+		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 5:
+			_pour_fx(str(data["fx"][0]), _vec(data["fx"], 1), clampf(float(data["fx"][4]), 0.02, 1.0))
 		elif data.has("ev") and data["ev"] is Array and data["ev"].size() == 5:
 			_event(str(data["ev"][0]), _vec(data["ev"], 1), str(data["ev"][4]))
 
@@ -462,6 +478,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_touch_interact()
 			JOY_BUTTON_B:
 				_touch_put_down()
+			JOY_BUTTON_RIGHT_STICK:
+				_throw_now()
 			JOY_BUTTON_X:
 				request("emote", "wave")
 			JOY_BUTTON_Y:
@@ -483,6 +501,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			else:
 				_recapture()
+		elif key.physical_keycode == KEY_Q:
+			_throw_now()
 		elif key.physical_keycode == KEY_C:
 			open_wardrobe()
 		elif key.physical_keycode == KEY_M and online_role != "client":
@@ -520,6 +540,14 @@ func _touch_interact() -> void:
 		_interact(hit)
 
 
+## Q / Werfen-Knopf: das Gehaltene in Blickrichtung werfen.
+func _throw_now() -> void:
+	if hud.menu.visible or not held_by(my_id):
+		return
+	var aim: Vector3 = -player.camera.global_basis.z
+	request("throw", [_r(aim.x), _r(aim.y), _r(aim.z)])
+
+
 func _touch_put_down() -> void:
 	if hud.menu.visible:
 		return
@@ -555,7 +583,7 @@ func _interact(hit: Dictionary) -> void:
 		"door":
 			request("door", body.get_meta("door"))
 		"source":
-			request("take", body.get_meta("id"))
+			request("take", str(body.get_meta("id")) + ("@rack" if body.has_meta("rack") else ""))
 		"loose":
 			var target := int(body.get_meta("uid"))
 			request("into" if _goes_into(target) else "pick", target)
@@ -622,7 +650,11 @@ func perform(who: int, action: String, value: Variant) -> void:
 				_set_recipe(int(value))
 				_tell(0, recipe()["name"], "Νέα συνταγή!")
 		"take":
-			_take(who, str(value))
+			var from := str(value).split("@")
+			_take(who, from[0], from.size() > 1 and from[1] == "rack")
+		"throw":
+			if value is Array and value.size() == 3:
+				_throw(who, uid, _vec(value, 0))
 		"pick":
 			var other := int(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else 0
 			if uid:
@@ -686,11 +718,15 @@ func held_by(who: int) -> int:
 	return 0
 
 
-func _take(who: int, id: String) -> void:
+func _take(who: int, id: String, from_rack := false) -> void:
 	if not Ing.ITEMS.has(id):
 		return
 	if held_by(who):
 		_nope(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
+		return
+	var slot := rack.find(0) if from_rack and id == "piato" else -1
+	if from_rack and slot < 0:
+		_nope(who, "Δεν έχει άλλα πιάτα εδώ.", "Πάρε ένα από το ντουλάπι.")
 		return
 	if Ing.is_vessel(id) and items.values().any(func(it): return it["id"] == id):
 		# Pfanne und Blech gibt es nur einmal
@@ -706,6 +742,12 @@ func _take(who: int, id: String) -> void:
 	next_uid += 1
 	_create_item(uid, id, false)
 	items[uid]["node"].global_position = _source_point(id, who)
+	if slot >= 0:
+		# der vorderste Teller aus dem Gestell: er steht dort hochkant
+		rack[slot] = uid
+		var plate: Node3D = world.rack_plates[slot]
+		items[uid]["node"].global_position = plate.get_meta("centre")
+		items[uid]["node"].rotation = Vector3(PI / 2.0, 0, 0)
 	_hold(who, uid)
 	_tell(who, "Παίρνω %s." % Ing.ITEMS[id]["acc"], _item_hint(items[uid]))
 
@@ -715,6 +757,150 @@ func _source_point(id: String, who: int) -> Vector3:
 	if sources.has(id):
 		return (sources[id] as Node3D).global_position
 	return _hand_anchor(who)
+
+
+## Werfen: das Gehaltene fliegt in Blickrichtung im Bogen, bis es irgendwo auftrifft. Teller und Schüsseln
+## zerbrechen, wenn sie hart aufkommen (auf dem Boden, an der Wand); sanft auf Tisch oder Arbeitsplatte
+## geworfen bleiben sie heil. Alles andere landet einfach dort.
+func _throw(who: int, uid: int, aim: Vector3) -> void:
+	if not uid:
+		_nope(who, "Δεν κρατάς τίποτα.")
+		return
+	var it: Dictionary = items[uid]
+	if it["busy"] or aim.length() < 0.1:
+		return
+	if Ing.is_vessel(it["id"]):
+		_nope(who, "Αυτό δεν το πετάμε!")
+		return
+	var node: RigidBody3D = it["node"]
+	_tell(who, "Πετάω %s." % Ing.ITEMS[it["id"]]["acc"])
+	var from := _hand_anchor(who)
+	var v := aim.normalized() * THROW_SPEED + Vector3(0, THROW_LIFT, 0)
+	var g := Vector3(0, -9.8, 0)
+	# Flugbahn vorab in kleinen Stücken abtasten: Wände, Möbel (auch geschlossene Türen), Flächen, andere Dinge
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = [node.get_rid()]
+	var mask := World.L_SOLID | World.L_PLAYER | World.L_SURFACE | World.L_ITEM
+	var dt := 1.0 / 60.0
+	var t := 0.0
+	var at := from
+	var end := from
+	var normal := Vector3.UP
+	var flight := 0.0
+	while t < 3.0:
+		var next := from + v * (t + dt) + 0.5 * g * (t + dt) * (t + dt)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(at, next, mask, exclude))
+		if not hit.is_empty():
+			end = hit.position
+			normal = hit.normal
+			flight = t + dt * at.distance_to(end) / maxf(at.distance_to(next), 0.0001)
+			break
+		if next.y <= 0.0 or absf(next.x) > 3.95 or absf(next.z) > 3.95:
+			# aus dem Raum heraus gibt es nicht: am Rand ist Schluss
+			end = Vector3(clampf(next.x, -3.9, 3.9), maxf(next.y, 0.0), clampf(next.z, -3.9, 3.9))
+			normal = Vector3.UP if next.y <= 0.0 else Vector3(-signf(next.x), 0, 0)
+			flight = t + dt
+			break
+		at = next
+		t += dt
+		end = next
+		flight = t
+	var speed := (v + g * flight).length()
+	it["holder"] = 0
+	it["busy"] = true
+	it["on"] = 0
+	it["carrier"] = null
+	_reach_fx(who, from + aim.normalized() * 0.4)
+	_event_all("throw", from)
+	var q0 := node.global_basis.get_rotation_quaternion()
+	var axis := Vector3.UP.cross(aim).normalized() if absf(aim.normalized().y) < 0.95 else Vector3.RIGHT
+	var tw := node.create_tween()
+	tw.tween_method(func(s: float):
+		node.global_position = from + v * s + 0.5 * g * s * s
+		node.quaternion = Quaternion(axis, s * 11.0) * q0, 0.0, flight, maxf(flight, 0.02))
+	tw.tween_callback(_landed.bind(who, uid, end, normal, speed))
+
+
+func _landed(who: int, uid: int, at: Vector3, normal: Vector3, speed: float) -> void:
+	if not items.has(uid):
+		return
+	var it: Dictionary = items[uid]
+	var id: String = it["id"]
+	var wall := normal.y < 0.5
+	# von einer Wand prallt es ab und fällt davor herunter
+	var start := at + (Vector3(normal.x, 0, normal.z).normalized() * 0.12 if wall and Vector2(normal.x, normal.z).length() > 0.1 else Vector3.ZERO)
+	var rest := _rest_point(uid, start + Vector3(0, 0.3, 0), start)
+	if id in BREAKABLE and (speed > BREAK_SPEED or (wall and speed > BREAK_SPEED_WALL)):
+		var slot := rack.find(uid)
+		if slot >= 0:
+			rack[slot] = -1
+		_remove_item(uid)
+		_event_all("break", at, str(_r(rest["pos"].y)))
+		_tell(who, "Ωχ! Έσπασε %s!" % Ing.ITEMS[id]["gr"], "Πάρε ένα άλλο.")
+		return
+	_event_all("land", at)
+	it["busy"] = false
+	_set_down(uid, rest, clampf(sqrt(maxf(start.y - rest["pos"].y, 0.0) / 4.9), 0.1, 0.7), 0.0)
+
+
+## Scherben: fliegen vom Aufprall auseinander, bleiben auf der Fläche darunter liegen und verschwinden dann.
+func _shards(at: Vector3, ground: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var mat := Items.mat(Color(0.97, 0.97, 0.94))
+	mat.roughness = 0.35
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var count := 8
+	var angle := rng.randf() * TAU
+	for i in count:
+		var span := TAU / count * rng.randf_range(0.75, 1.25)
+		var piece := MeshInstance3D.new()
+		piece.mesh = _wedge(rng.randf_range(0.075, 0.11), span, 0.01)
+		piece.material_override = mat
+		add_child(piece)
+		var mid := angle + span * 0.5
+		angle += span
+		var away := Vector3(cos(mid), 0, sin(mid)) * rng.randf_range(0.1, 0.45)
+		var to := Vector3(clampf(at.x + away.x, -3.85, 3.85), ground + 0.007, clampf(at.z + away.z, -3.85, 3.85))
+		var hop := rng.randf_range(0.06, 0.2)
+		var spin := Vector3(rng.randf_range(-9, 9), rng.randf_range(-6, 6), rng.randf_range(-9, 9))
+		var yaw := -mid + rng.randf_range(-0.6, 0.6)
+		piece.position = at
+		var tw := piece.create_tween()
+		tw.tween_method(func(t: float):
+			piece.position = Vector3(lerpf(at.x, to.x, t), lerpf(at.y, to.y, t * t) + sin(t * PI) * hop, lerpf(at.z, to.z, t))
+			piece.rotation = spin * (1.0 - t) + Vector3(0, yaw, 0), 0.0, 1.0, rng.randf_range(0.3, 0.5) + sqrt(maxf(at.y - ground, 0.0)) * 0.25)
+		tw.tween_interval(7.0 + rng.randf() * 1.5)
+		tw.tween_property(piece, "scale", Vector3.ONE * 0.01, 0.4)
+		tw.tween_callback(piece.queue_free)
+
+
+## Eine Scherbe: Kreisausschnitt mit etwas Dicke, um seinen Schwerpunkt herum.
+func _wedge(radius: float, span: float, thick: float) -> ArrayMesh:
+	var rim: Array[Vector3] = []
+	for i in 4:
+		var a := span * i / 3.0
+		rim.append(Vector3(cos(a), 0, sin(a)) * radius)
+	var centre := Vector3.ZERO
+	for q in rim:
+		centre += q / 5.0
+	var up := Vector3(0, thick * 0.5, 0)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var outline: Array[Vector3] = [Vector3.ZERO]
+	outline.append_array(rim)
+	for i in range(1, outline.size() - 1):
+		for side in [1.0, -1.0]:
+			for q in [outline[0], outline[i], outline[i + 1]]:
+				st.add_vertex(q - centre + up * side)
+	for i in outline.size():
+		var a := outline[i] - centre
+		var b := outline[(i + 1) % outline.size()] - centre
+		for q in [a + up, b + up, b - up, a + up, b - up, a - up]:
+			st.add_vertex(q)
+	st.generate_normals()
+	return st.commit()
 
 
 func _hold(who: int, uid: int) -> void:
@@ -986,6 +1172,38 @@ func _chop_fx(at: Vector3, id: String) -> void:
 
 
 ## Ein paar kleine Stückchen, die kurz hochspringen (Schneiden, Hineinlegen).
+## Wassertropfen, die kurz wegspritzen (Waschen, Abschütteln).
+func _drops(at: Vector3, count: int, speed: float) -> void:
+	var p := CPUParticles3D.new()
+	var m := SphereMesh.new()
+	m.radius = 0.006
+	m.height = 0.012
+	m.radial_segments = 6
+	m.rings = 3
+	var water := Items.mat(Color(0.62, 0.86, 1.0, 0.75))
+	water.roughness = 0.1
+	water.emission_enabled = true
+	water.emission = Color(0.3, 0.55, 0.8)
+	water.emission_energy_multiplier = 0.4
+	m.material = water
+	p.mesh = m
+	p.amount = count
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.lifetime = 0.45
+	p.direction = Vector3.UP
+	p.spread = 75.0
+	p.initial_velocity_min = speed * 0.5
+	p.initial_velocity_max = speed
+	p.gravity = Vector3(0, -6.5, 0)
+	p.scale_amount_min = 0.6
+	p.scale_amount_max = 1.3
+	p.position = at
+	add_child(p)
+	p.emitting = true
+	get_tree().create_timer(1.0).timeout.connect(p.queue_free)
+
+
 func _bits(at: Vector3, color: Color, count := 7, speed := 1.1) -> void:
 	var p := CPUParticles3D.new()
 	var m := BoxMesh.new()
@@ -1095,12 +1313,15 @@ func _pour(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
 	var h: float = it.get("h", 0.15)
 	# Die Hand lässt los (man kann schon das Nächste nehmen), die Flasche erledigt den Rest.
 	it["holder"] = 0
-	var above := at + Vector3(0.08, 0.1 + h * 0.5, 0.0)
 	var tilt: float = {"pour": 2.0, "shake": 2.7, "scoop": 2.3}[style]
+	# Die Öffnung (oben am Ding) soll gekippt genau über der Mitte des Gefäßes stehen, nicht der Boden:
+	# gekippt wird um den Boden, also steht der so weit daneben und darüber, wie das Ding lang ist.
+	var mouth := at + Vector3(0, POUR_HEIGHT, 0)
+	var above := mouth + Vector3(h * sin(tilt), -h * cos(tilt), 0.0)
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, above, 0.45, 0.12)
 	tw.tween_property(node, "rotation", Vector3(0, 0, tilt), 0.3).set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(func(): _pour_fx_all(id, node, h))
+	tw.tween_callback(func(): _pour_fx_all(id, node, h, POUR_HEIGHT + 0.02))
 	if style == "pour":
 		tw.tween_interval(0.9)
 	else:
@@ -1146,12 +1367,23 @@ func _wash(who: int, uid: int) -> void:
 	it["cutting"] = true
 	_reach_fx(who, World.WASH_POS)
 	var under := World.WASH_POS - Vector3(0, minf(it["h"] * 0.5, 0.05), 0)
+	var yaw := node.rotation.y
 	var tw := node.create_tween()
 	_arc(tw, node, node.global_position, under, 0.35, 0.12)
+	# unter dem Strahl hin und her reiben und dabei drehen: das Wasser trifft das Ding (siehe _aim_stream)
 	for i in 3:
-		tw.tween_callback(_event_all.bind("wash", World.WASH_POS))
+		tw.tween_callback(_event_all.bind("wash", under + Vector3(0, it["h"], 0)))
 		tw.tween_callback(_reach_fx.bind(who, World.WASH_POS + Vector3(0, 0.08, 0)))
-		tw.tween_property(node, "rotation:y", node.rotation.y + 2.1 * (i + 1), 0.36).set_trans(Tween.TRANS_SINE)
+		tw.tween_method(func(t: float):
+			var sway := sin(t * TAU)
+			node.global_position = under + Vector3(sway * 0.022, absf(sway) * 0.012, 0)
+			node.rotation = Vector3(sway * 0.35, yaw + (i + t) * 2.1, cos(t * TAU) * 0.2 - 0.2), 0.0, 1.0, 0.36)
+	# hochnehmen und abschütteln: die Tropfen fliegen weg, am Ding bleibt nichts hängen
+	var up := under + Vector3(0, 0.1, 0.06)
+	tw.tween_callback(_event_all.bind("shake", up + Vector3(0, it["h"] * 0.5, 0)))
+	tw.tween_method(func(t: float):
+		node.global_position = under.lerp(up, minf(t * 3.0, 1.0)) + Vector3(sin(t * TAU * 3.0) * 0.018 * (1.0 - t), 0, 0)
+		node.rotation = Vector3(0, yaw + 6.3, sin(t * TAU * 3.0) * 0.3 * (1.0 - t)), 0.0, 1.0, 0.34)
 	tw.tween_callback(func():
 		it["washed"] = true
 		_restyle(it)
@@ -1236,15 +1468,16 @@ func _mix(who: int, uid: int) -> void:
 
 
 ## Gießen/Streuen sichtbar machen – hier und bei allen Mitspielenden.
-func _pour_fx_all(id: String, node: Node3D, h: float) -> void:
+func _pour_fx_all(id: String, node: Node3D, h: float, drop: float) -> void:
 	var spout := node.global_transform * Vector3(0, h, 0)
-	_pour_fx(id, spout)
+	_pour_fx(id, spout, drop)
 	if online_role == "host":
-		net.send({"fx": [id, spout.x, spout.y, spout.z]})
+		net.send({"fx": [id, _r(spout.x), _r(spout.y), _r(spout.z), _r(drop)]})
 
 
-## Strahl bzw. Krümel aus der Öffnung nach unten.
-func _pour_fx(id: String, at: Vector3) -> void:
+## Aus der Öffnung nach unten ins Gefäß: Flüssiges als durchgehender dünner Strahl, Gestreutes als Krümel.
+## drop = wie tief es fällt (bis zum Inhalt des Gefäßes), damit nichts durch Schüssel und Tisch hindurchfällt.
+func _pour_fx(id: String, at: Vector3, drop: float) -> void:
 	if not Ing.ITEMS.has(id):
 		return
 	var style := Ing.style(id)
@@ -1252,33 +1485,36 @@ func _pour_fx(id: String, at: Vector3) -> void:
 	var color: Color = {"ladi": Color(0.92, 0.75, 0.15), "ksidi": Color(0.45, 0.08, 0.12), "saltsa": Color(0.72, 0.12, 0.07),
 		"alati": Color(0.98, 0.98, 0.98), "piperi": Color(0.12, 0.1, 0.09), "rigani": Color(0.27, 0.45, 0.16),
 		"giaourti": Color(0.98, 0.98, 0.96), "elies": Items.OLIVE}.get(id, Color.WHITE)
+	if style == "pour":
+		_pour_stream(at, drop, color)
+		return
 	var p := CPUParticles3D.new()
 	var m: PrimitiveMesh
+	var speed := 0.35
 	if style == "shake":
 		var b := BoxMesh.new()
 		b.size = Vector3.ONE * 0.006
 		m = b
 		p.amount = 60
-		p.spread = 14.0
-		p.lifetime = 0.35
+		p.spread = 9.0
 	else:
 		var sp := SphereMesh.new()
-		var big := id in ["elies", "giaourti"]
-		sp.radius = 0.012 if big else 0.007
+		sp.radius = 0.012
 		sp.height = sp.radius * (2.6 if id == "elies" else 2.0)
 		sp.radial_segments = 8
 		sp.rings = 4
 		m = sp
-		p.amount = 8 if big else 70
-		p.spread = 6.0 if big else 2.0
-		p.lifetime = 0.3
+		p.amount = 8
+		p.spread = 5.0
+	# so lange fliegen, bis es unten angekommen ist
+	p.lifetime = (-speed + sqrt(speed * speed + 18.0 * drop)) / 9.0
 	var mat := Items.mat(color)
-	mat.roughness = 0.3 if style == "pour" else 0.8
+	mat.roughness = 0.8
 	m.material = mat
 	p.mesh = m
 	p.direction = Vector3.DOWN
-	p.initial_velocity_min = 0.3
-	p.initial_velocity_max = 0.6
+	p.initial_velocity_min = speed * 0.85
+	p.initial_velocity_max = speed
 	p.gravity = Vector3(0, -9.0, 0)
 	p.local_coords = false
 	p.position = at
@@ -1288,6 +1524,63 @@ func _pour_fx(id: String, at: Vector3) -> void:
 		if is_instance_valid(p):
 			p.emitting = false
 			get_tree().create_timer(0.6).timeout.connect(p.queue_free))
+
+
+## Ein durchgehender Strahl (Öl, Essig, Soße): läuft aus der Öffnung nach unten, steht kurz, wird dünner und
+## reißt oben ab. Unten, wo er ankommt, breitet sich ein kleiner Fleck aus.
+func _pour_stream(at: Vector3, drop: float, color: Color) -> void:
+	var mat := Items.mat(Color(color, 0.92))
+	mat.roughness = 0.12
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 0.25
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.0075
+	cyl.bottom_radius = 0.0045
+	cyl.height = 1.0
+	cyl.radial_segments = 10
+	cyl.rings = 1
+	var holder := Node3D.new()
+	holder.position = at
+	add_child(holder)
+	# der Zylinder hängt an der Öffnung: skaliert man den Halter, wächst der Strahl nach unten
+	var stream := MeshInstance3D.new()
+	stream.mesh = cyl
+	stream.material_override = mat
+	stream.position.y = -0.5
+	stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(stream)
+	holder.scale = Vector3(1.0, 0.001, 1.0)
+	var blot := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.03
+	disc.bottom_radius = 0.03
+	disc.height = 0.004
+	disc.radial_segments = 16
+	blot.mesh = disc
+	blot.material_override = mat
+	blot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	blot.position = at - Vector3(0, drop - 0.003, 0)
+	blot.scale = Vector3(0.01, 1.0, 0.01)
+	blot.visible = false
+	add_child(blot)
+	var tw := holder.create_tween()
+	tw.tween_property(holder, "scale:y", drop, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(func(): blot.visible = true)
+	tw.tween_property(blot, "scale", Vector3(1.0, 1.0, 1.0), 0.6).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	# leichtes Zittern, solange es läuft
+	tw.parallel().tween_method(func(t: float):
+		holder.scale.x = 1.0 + sin(t * 40.0) * 0.12
+		holder.scale.z = 1.0 + cos(t * 33.0) * 0.12, 0.0, 0.6, 0.6)
+	# abreißen: das obere Ende fällt nach unten
+	tw.tween_method(func(t: float):
+		holder.position = at - Vector3(0, drop * t, 0)
+		holder.scale = Vector3(1.0 - t * 0.5, maxf(drop * (1.0 - t), 0.001), 1.0 - t * 0.5), 0.0, 1.0, 0.16)
+	tw.tween_callback(holder.queue_free)
+	var fade := blot.create_tween()
+	fade.tween_interval(1.0)
+	fade.tween_property(blot, "scale", Vector3(0.01, 1.0, 0.01), 0.35)
+	fade.tween_callback(blot.queue_free)
 
 
 ## Zutat ist im Gericht auf dem Tisch angekommen.
@@ -1505,6 +1798,7 @@ func _ask_reset() -> void:
 
 func reset() -> void:
 	_clear_items()
+	rack.fill(0)
 	done.clear()
 	steps.clear()
 	_refresh_bowl()
@@ -1547,9 +1841,18 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("nope")
 		"chop":
 			_chop_fx(at, extra)
+		"throw":
+			sfx.play("throw", at)
+		"land":
+			sfx.play("put", at)
+		"break":
+			sfx.play("break", at)
+			_shards(at, float(extra))
 		"wash":
 			sfx.play("pour", at, 0.15)
-			_bits(at, Color(0.7, 0.88, 1.0), 9, 0.9)
+			_drops(at, 10, 0.7)
+		"shake":
+			_drops(at, 16, 1.3)
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -1613,7 +1916,7 @@ func _set_cut(it: Dictionary, cut: bool) -> void:
 	_restyle(it)
 
 
-## Aussehen und Wort neu aufbauen: geschnitten, gewaschen (Tropfen), Inhalt von Pfanne oder Blech.
+## Aussehen und Wort neu aufbauen: geschnitten, gewaschen (steht im Wort), Inhalt von Pfanne oder Blech.
 func _restyle(it: Dictionary) -> void:
 	var id: String = it["id"]
 	it["visual"].queue_free()
@@ -1625,9 +1928,6 @@ func _restyle(it: Dictionary) -> void:
 		word += " · " + Ing.cut_word(id)
 	elif it["washed"]:
 		word += " · " + Ing.washed_word(id)
-		# ein paar Wassertropfen obenauf
-		var drops := Items.specks(visual, 7, it["w"] * 0.28, it["h"] * 0.82, Color(0.78, 0.92, 1.0), Vector3.ONE * 0.009, 21, it["h"] * 0.12)
-		drops.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if Ing.is_vessel(id):
 		var inside := Dish.in_vessel(id, it["in"], it["cooked"])
 		inside.position.y = 0.013 if id == "tigani" else 0.004
@@ -1645,6 +1945,10 @@ func _set_loose(it: Dictionary, loose: bool) -> void:
 func _remove_item(uid: int) -> void:
 	items[uid]["node"].queue_free()
 	items.erase(uid)
+	# ein weggeräumter Teller steht wieder im Gestell (ein zerbrochener nicht, siehe _landed)
+	var slot := rack.find(uid)
+	if slot >= 0:
+		rack[slot] = 0
 
 
 func _clear_items() -> void:
@@ -2011,6 +2315,8 @@ func _process(delta: float) -> void:
 	player.holding = mine != 0 and not items[mine]["busy"]
 	if online_role != "client":
 		_cook_tick(delta)
+	for i in mini(rack.size(), world.rack_plates.size()):
+		world.rack_plates[i].visible = rack[i] == 0
 	# Pfanne und Blech gibt es nur einmal: sind sie draußen, ist ihr Platz im Schrank leer
 	for id in source_looks:
 		if Ing.is_vessel(id):
@@ -2063,8 +2369,25 @@ func _process(delta: float) -> void:
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
 	sfx.set_water(world.water_running(), World.TAP_POS)
+	_aim_stream()
 	sfx.set_sizzle(sizzle != Vector3.INF, sizzle)
 	_sync(delta)
+
+
+## Der Wasserstrahl endet auf dem, was unter dem Hahn liegt oder gehalten wird, sonst am Beckenboden.
+func _aim_stream() -> void:
+	var stop := World.COUNTER_Y - World.SINK_DEPTH
+	var spout := World.SPOUT_POS
+	for uid in items:
+		var it: Dictionary = items[uid]
+		var node: Node3D = it["node"]
+		if not is_instance_valid(node) or not node.visible:
+			continue
+		var at := node.global_position
+		var off := Vector2(at.x - spout.x, at.z - spout.z).length()
+		if off < maxf(float(it["w"]) * 0.5, 0.03) and at.y < spout.y - 0.02 and at.y > stop - 0.05:
+			stop = maxf(stop, minf(at.y + float(it["h"]) * 0.92, spout.y - 0.03))
+	world.stream_stop = stop
 
 
 ## Dampf und „Περίμενε… 4“ über Pfanne bzw. Ofen, solange gegart wird (bei allen).
@@ -2216,7 +2539,8 @@ func _snapshot() -> Dictionary:
 	for id in done:
 		done_list.append([id, done[id]])
 	return {"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done_list, "p": people, "r": recipe_i,
-		"c": competitive, "st": steps.keys().map(func(key): return [key, steps[key]])}
+		"c": competitive, "st": steps.keys().map(func(key): return [key, steps[key]]),
+		"rk": rack.map(func(v): return 1 if v == 0 else 0)}
 
 
 func _apply_snapshot(s: Dictionary) -> void:
@@ -2226,6 +2550,14 @@ func _apply_snapshot(s: Dictionary) -> void:
 	for i in mini(s["d"].size(), world.doors.size()):
 		if world.doors[i]["is_open"] != s["d"][i]:
 			world.set_door(i, s["d"][i])
+	# Teller im Gestell: fehlt seit eben einer, kommt der neue Teller in einer Hand von dort
+	var rack_from := -1
+	if s.get("rk") is Array:
+		for i in mini(rack.size(), s["rk"].size()):
+			var there := int(s["rk"][i]) == 1
+			if rack[i] == 0 and not there:
+				rack_from = i
+			rack[i] = 0 if there else -1
 	var seen := {}
 	for e in s["i"]:
 		var uid := int(e[0])
@@ -2257,6 +2589,10 @@ func _apply_snapshot(s: Dictionary) -> void:
 		if is_new and it["holder"] != 0 and not it["busy"]:
 			# frisch genommen: kommt von seinem Platz in die Hand (nicht vom Nullpunkt des Raums)
 			it["node"].global_position = _source_point(it["id"], it["holder"])
+			if it["id"] == "piato" and rack_from >= 0:
+				it["node"].global_position = world.rack_plates[rack_from].get_meta("centre")
+				it["node"].rotation = Vector3(PI / 2.0, 0, 0)
+				rack_from = -1
 		it["node"].collision_layer = 2 if it["holder"] == 0 and not it["busy"] else 0
 		if it["holder"] == 0 or it["busy"]:
 			var pos := _vec(e, 5)

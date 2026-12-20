@@ -26,6 +26,13 @@ func held() -> Dictionary:
 	return kitchen.items[uid] if uid else {}
 
 
+## Von `at` aus in Richtung `aim` werfen; Ergebnis: was danach unten steht.
+func throw_at(at: Vector3, aim: Array, wait: float) -> String:
+	kitchen.player.position = at
+	await act("throw", aim, wait)
+	return said()
+
+
 func said() -> String:
 	return kitchen.hud.feedback.text
 
@@ -309,5 +316,77 @@ func _init() -> void:
 	check("unbekanntes Emote ignoriert", said() == "Μπράβο!")
 	await act("player", 99, 0.1)
 	check("unbekannte Figur ignoriert", said() == "Μπράβο!")
+	# --- Teller aus dem Abtropfgestell; werfen; zerbrechen
+	kitchen.reset()
+	await create_timer(0.6).timeout
+	var k = kitchen
+	k.player.rotation.y = 0.0
+	check("vier Teller im Gestell", k.world.rack_plates.size() == 4 and k.rack == [0, 0, 0, 0])
+	check("werfen mit leeren Händen: Meldung", await throw_at(Vector3(0.5, 0, -2.0), [0.0, -0.3, 1.0], 0.1) == "Δεν κρατάς τίποτα.")
+	k.player.position = Vector3(0.5, 0, -2.4)
+	await act("take", "piato@rack", 0.3)
+	check("Teller aus dem Gestell in der Hand", held().get("id", "") == "piato" and k.rack[0] != 0 and not k.world.rack_plates[0].visible
+		and k.world.rack_plates[1].visible)
+	check("Wurf auf den Boden: „Ωχ! Έσπασε το πιάτο!“ (war: %s)" % await throw_at(Vector3(0.5, 0, -2.0), [0.0, -0.3, 1.0], 1.6),
+		said() == "Ωχ! Έσπασε το πιάτο!" and Cook.find(k, "piato") == 0)
+	check("zerbrochener Teller fehlt im Gestell", k.rack[0] == -1 and not k.world.rack_plates[0].visible)
+	await act("take", "piato@rack", 0.3)
+	await throw_at(Vector3(-0.6, 0, -2.5), [0.0, -0.55, -0.84], 1.6)
+	var plate: int = Cook.find(k, "piato")
+	check("sanft auf die Arbeitsplatte geworfen: heil (%s)" % said(), plate != 0 and not k.items[plate]["busy"]
+		and absf(k.items[plate]["node"].global_position.y - World.COUNTER_Y) < 0.03)
+	await act("take", "piato@rack", 0.3)
+	await throw_at(Vector3(-1.0, 0, 0.0), [-1.0, 0.0, 0.0], 1.8)
+	check("Wurf an die Wand: zerbrochen", said() == "Ωχ! Έσπασε το πιάτο!" and k.rack[2] == -1)
+	await act("take", "piato@rack", 0.3)
+	await act("place", [-1.0, World.COUNTER_Y, -3.4], 0.9)
+	await act("take", "piato@rack", 0.3)
+	check("Gestell leer: „Δεν έχει άλλα πιάτα εδώ.“ (war: %s)" % said(), said() == "Δεν έχει άλλα πιάτα εδώ." and held().is_empty())
+	await act("take", "piato", 0.3)
+	check("aus dem Schrank gibt es weiter Teller", held().get("id", "") == "piato")
+	await act("place", [-1.3, World.COUNTER_Y, -3.4], 0.9)
+	await act("take", "ntomata", 0.3)
+	await throw_at(Vector3(0, 0, 2.2), [0.0, -0.4, -1.0], 1.8)
+	var tom: int = Cook.find(k, "ntomata")
+	check("Tomate werfen: landet und bleibt ganz", tom != 0 and not k.items[tom]["busy"] and k.items[tom]["holder"] == 0)
+	await act("take", "tigani", 0.3)
+	check("Pfanne wirft man nicht (war: %s)" % await throw_at(Vector3(0, 0, 2.2), [0.0, -0.4, -1.0], 0.2),
+		said() == "Αυτό δεν το πετάμε!" and held().get("id", "") == "tigani")
+	kitchen.reset()
+	await create_timer(0.6).timeout
+	check("von vorn: alle Teller wieder im Gestell", k.rack == [0, 0, 0, 0] and k.world.rack_plates.all(func(p): return p.visible))
+
+	# --- Spüle: Strahl läuft, endet auf dem Ding darunter; Gewaschenes hat keine Tropfen-Teilchen
+	var floor_y: float = World.COUNTER_Y - World.SINK_DEPTH
+	await act("door", door_named("η βρύση"), 0.6)
+	check("Wasserstrahl sichtbar und bis zum Beckenboden", k.world._stream.visible and absf(k.world.stream_stop - floor_y) < 0.005
+		and k.world._splash.emitting)
+	k.player.position = Cook.AT_SINK
+	await act("take", "ntomata", 0.3)
+	await act("wash", null, 0.9)
+	check("beim Waschen endet der Strahl auf der Tomate", k.world.stream_stop > floor_y + 0.03)
+	await create_timer(1.2).timeout
+	check("gewaschen, ohne Tropfen-Teilchen am Ding", held().get("washed", false)
+		and (held()["visual"] as Node3D).find_children("*", "MultiMeshInstance3D", true, false).is_empty())
+	await act("door", door_named("η βρύση"), 0.7)
+	check("zugedreht: Strahl weg", not k.world._stream.visible and not k.world._splash.emitting)
+	kitchen.reset()
+	await create_timer(0.6).timeout
+
+	# --- Gießen: die Öffnung der Flasche steht über der Mitte der Schüssel
+	await act("recipe", 0, 0.1)
+	for i in 4:
+		for key in Ing.step_keys(k.recipe(), i):
+			k.steps[key] = 1
+	k.player.position = Cook.AT_TABLE
+	await act("take", "ladi", 0.2)
+	kitchen.request("bowl")
+	await create_timer(0.95).timeout
+	var bottle: int = Cook.find(k, "ladi")
+	var mouth: Vector3 = k.items[bottle]["node"].global_transform * Vector3(0, k.items[bottle]["h"], 0)
+	check("Öl: Flaschenöffnung über der Schüsselmitte (%.3f daneben)" % Vector2(mouth.x - World.BOWL_POS.x, mouth.z - World.BOWL_POS.z).length(),
+		Vector2(mouth.x - World.BOWL_POS.x, mouth.z - World.BOWL_POS.z).length() < 0.02 and mouth.y > World.BOWL_POS.y + 0.1)
+	await create_timer(2.0).timeout
+	check("Öl ist im Salat angekommen", k.done.has("ladi"))
 	print("RESULT: %s" % ("OK" if failed == 0 else "%d FEHLER" % failed))
 	quit(failed)

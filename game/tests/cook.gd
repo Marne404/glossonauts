@@ -56,7 +56,7 @@ static func add(k: Node, id: String, target: String) -> void:
 	await act(k, "take", id, 0.15)
 	if Ing.wash_needed(rec, id):
 		await set_door(k, door(k, "η βρύση"), true)
-		await act(k, "wash", null, 1.9)
+		await act(k, "wash", null, 2.1)
 	if Ing.needs_cut(id):
 		await act(k, "cut", null, 1.6)
 	var long := 2.4 if Ing.style(id) != "" else 0.9

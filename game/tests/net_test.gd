@@ -36,6 +36,18 @@ func pan_on_hob() -> bool:
 
 
 ## Was ich gerade halte (sonst leer).
+func plate_in_hand() -> bool:
+	return not mine().is_empty() and mine()["id"] == "piato"
+
+
+func rack_front_gone() -> bool:
+	return not k.world.rack_plates[0].visible and k.world.rack_plates[1].visible
+
+
+func no_plate() -> bool:
+	return k.items.values().all(func(it): return it["id"] != "piato")
+
+
 func mine() -> Dictionary:
 	var uid: int = k.held_by(k.my_id)
 	return k.items[uid] if uid else {}
@@ -117,6 +129,14 @@ func _init() -> void:
 				tap = i
 		k.request("door", tap)
 		check("Wasser läuft (vom Host bestätigt)", await until(func(): return k.world.water_running()))
+		# --- Teller aus dem Abtropfgestell nehmen und auf den Boden werfen
+		k.request("take", "piato@rack")
+		check("Teller aus dem Gestell in meiner Hand", await until(plate_in_hand))
+		check("im Gestell fehlt bei mir ein Teller", await until(rack_front_gone, 3))
+		k.request("throw", [0.0, -0.3, 1.0])
+		check("geworfen: Teller zerbrochen (vom Host bestätigt)", await until(no_plate))
+		await create_timer(0.4).timeout
+		check("zerbrochener Teller bleibt im Gestell weg", not k.world.rack_plates[0].visible)
 		k.request("take", "ntomata")
 		check("Tomate in meiner Hand", await until(func(): return k.held_by(k.my_id) != 0))
 		k.request("wash")

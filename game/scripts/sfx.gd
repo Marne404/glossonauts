@@ -26,6 +26,8 @@ const SOUNDS := {
 	"pour": [["pour_1.ogg", "pour_2.ogg"], -8.0],
 	"shake": [["shake.ogg"], -6.0],
 	"plop": [["plop_1.ogg", "plop_2.ogg"], -13.0],
+	"throw": [["throw.ogg"], -14.0],
+	"break": [["break.ogg"], -7.0],
 	"good": [["good.ogg"], -14.0],
 	"done": [["done.ogg"], -10.0],
 	"nope": [["nope.ogg"], -17.0],

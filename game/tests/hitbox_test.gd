@@ -246,5 +246,30 @@ func _init() -> void:
 	r = await put("karpouzi", Vector3(0.0, 0, 2.0), Vector3(0.0, 0.0, 3.0))
 	check("Boden: Wassermelone liegt auf dem Boden (y=%.2f)" % r.y, near(r.y, 0.0, 0.02))
 
+	# Abtropfgestell, Spüle und Hahn
+	k._clear_items()
+	var seen := await aim(Vector3(0.5, 0, -2.5), World.RACK_POS + Vector3(0, 0.22, 0))
+	check("Gestell: der Blick trifft die Teller (zum Nehmen)", not seen.is_empty() and str(seen.collider.get_meta("kind", "")) == "source"
+		and seen.collider.has_meta("rack"))
+	var basin := World.SINK_POS + Vector3(0.12, -World.SINK_DEPTH, 0.04)
+	seen = await aim(Vector3(1.1, 0, -2.75), basin)
+	check("Spüle: der Blick trifft das Becken", not seen.is_empty() and str(seen.collider.get_meta("kind", "")) == "sink")
+	seen = await aim(Vector3(1.1, 0, -2.5), World.SINK_POS + Vector3(0, 0.2, -0.16))
+	check("Hahn: anklickbar am Bogen", not seen.is_empty() and str(seen.collider.get_meta("kind", "")) == "door"
+		and k.world.doors[int(seen.collider.get_meta("door", 0))]["name"] == "η βρύση")
+	seen = await aim(Vector3(1.1, 0, -2.5), World.SINK_POS + Vector3(-0.13, 0.05, -0.25))
+	check("Hahn: anklickbar am Hebel", not seen.is_empty() and str(seen.collider.get_meta("kind", "")) == "door"
+		and k.world.doors[int(seen.collider.get_meta("door", 0))]["name"] == "η βρύση")
+	r = await put("ntomata", Vector3(1.1, 0, -2.75), basin)
+	check("Spüle: die Tomate liegt auf dem Beckenboden (y=%.3f)" % r.y, near(r.y, World.COUNTER_Y - World.SINK_DEPTH, 0.015))
+	k._clear_items()
+	r = await put("ntomata", Vector3(1.9, 0, -2.5), Vector3(1.75, World.COUNTER_Y, -3.4))
+	check("Arbeitsplatte neben der Spüle trägt weiter (y=%.3f)" % r.y, near(r.y, World.COUNTER_Y, 0.015))
+	k._clear_items()
+	r = await put("ntomata", Vector3(0.0, 0, 2.4), World.TABLE_POS + Vector3(0.9, 0.0, 0.9))
+	var mat := await put("karpouzi", Vector3(2.0, 0, 2.2), Vector3(2.0, 0.0, 3.5))
+	check("Fußmatte: flach (y=%.3f)" % mat.y, mat.y < 0.04)
+	check("Teppich: die Tomate liegt obenauf, nicht darunter (y=%.3f)" % r.y, r.y > 0.01 and r.y < 0.05)
+
 	print("RESULT: " + ("OK" if failed == 0 else "%d FAILED" % failed))
 	quit(failed)

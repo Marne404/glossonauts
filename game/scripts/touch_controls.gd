@@ -4,7 +4,7 @@ extends CanvasLayer
 ##   Rechts: wischen = umschauen, kurz tippen = anfassen (wie Linksklick).
 ##   Großer Knopf unten rechts: anfassen. Er zeigt, was passiert (Bild + Verb: παίρνω, κόβω, βάζω, δίνω …),
 ##     und man kann vom Knopf aus weiterwischen und sich dabei umschauen.
-##   Knopf mit dem Bild des Gehaltenen: ablegen (nur, wenn man etwas hält).
+##   Knopf mit dem Bild des Gehaltenen: ablegen (nur, wenn man etwas hält); darüber: werfen.
 ##   Kleine Knöpfe: Emotes, von vorn (nur Host).
 ## Alles halbtransparent, damit die Küche sichtbar bleibt. Die Größen wachsen mit der Bildschirmhöhe.
 ## Geräte mit Touchscreen UND Tastatur/Maus/Gamepad (z. B. ROG Ally, Laptops mit Touch): Die Knöpfe erscheinen
@@ -12,6 +12,7 @@ extends CanvasLayer
 
 signal interact            # Tippen / großer Knopf (Linksklick)
 signal put_down            # Ablegen (Rechtsklick)
+signal throw               # Werfen (Q)
 signal emotes              # Emote-Leiste auf und zu
 signal restart
 signal mode_changed(touch: bool)   # Touch-Knöpfe ein-/ausgeblendet
@@ -61,7 +62,7 @@ var _restart_visible := true
 ## Was der große Knopf gerade tut: {"icon": Texture2D, "verb": String}
 var _context := {}
 var _held_icon: Texture2D = null
-## Finger -> Rolle ("joy", "look", "act", "put", "emo", "again")
+## Finger -> Rolle ("joy", "look", "act", "put", "throw", "emo", "again")
 var _role := {}
 var _at := {}
 var _start := {}
@@ -150,6 +151,14 @@ func _put_r() -> float:
 	return 52.0 * _u()
 
 
+func _throw_at() -> Vector2:
+	return _root.size - Vector2(306, 252) * _u()
+
+
+func _throw_r() -> float:
+	return 42.0 * _u()
+
+
 func _emo_at() -> Vector2:
 	return _root.size - Vector2(78, 338) * _u()
 
@@ -234,6 +243,9 @@ func _touch_down(index: int, pos: Vector2) -> void:
 	elif _held_icon != null and pos.distance_to(_put_at()) < _put_r() * 1.25:
 		role = "put"
 		put_down.emit()
+	elif _held_icon != null and pos.distance_to(_throw_at()) < _throw_r() * 1.2:
+		role = "throw"
+		throw.emit()
 	elif pos.distance_to(_emo_at()) < _small_r() * 1.3:
 		role = "emo"
 		emotes.emit()
@@ -281,7 +293,7 @@ func _touch_drag(index: int, pos: Vector2) -> void:
 				d = _knob - _origin
 			move = d / r if d.length() > r * 0.12 else Vector2.ZERO
 			_root.queue_redraw()
-		"look", "act", "put":
+		"look", "act", "put", "throw":
 			# Delta aus der eigenen Fingerposition statt event.relative (im Browser verwechselt Godot
 			# dort die Finger, sobald zwei auf dem Bildschirm sind)
 			var step: Vector2 = pos - _at[index]
@@ -335,7 +347,7 @@ func _draw_controls() -> void:
 	if icon:
 		_icon(icon, a, _act_r() * 1.05)
 	else:
-		_hand(a, _act_r() * 0.62)
+		_hand(a + Vector2(0, _act_r() * 0.04), _act_r() * 0.8)
 	_word(str(_context.get("verb", "")), a + Vector2(0, _act_r() + 24 * u), 22)
 	# Ablegen: Bild des Gehaltenen
 	if _held_icon:
@@ -344,6 +356,12 @@ func _draw_controls() -> void:
 		_icon(_held_icon, p + Vector2(0, -4 * u), _put_r() * 0.95)
 		_arrow_down(p + Vector2(_put_r() * 0.55, _put_r() * 0.5), _put_r() * 0.32)
 		_word("αφήνω", p + Vector2(0, _put_r() + 20 * u), 18)
+		# Werfen: dasselbe Bild, im Bogen unterwegs
+		var t := _throw_at()
+		_button(t, _throw_r(), "throw" in _role.values(), false)
+		_icon(_held_icon, t + Vector2(-_throw_r() * 0.2, _throw_r() * 0.16), _throw_r() * 0.95)
+		_arc_arrow(t + Vector2(_throw_r() * 0.1, _throw_r() * 0.35), _throw_r() * 0.78)
+		_word("πετάω", t + Vector2(0, -_throw_r() - 22 * u), 18)
 	# Emotes: Gesicht
 	var e := _emo_at()
 	_button(e, _small_r(), "emo" in _role.values(), false)
@@ -356,13 +374,27 @@ func _draw_controls() -> void:
 
 
 func _button(c: Vector2, r: float, pressed: bool, primary: bool) -> void:
-	var fill := Color(UI.SUN, 0.62) if primary and not pressed else (LIGHT if pressed else DARK)
-	_root.draw_circle(c, r, fill)
-	_root.draw_arc(c, r, 0, TAU, 64, RIM, 2.5 * _u(), true)
+	if not primary:
+		_root.draw_circle(c, r, LIGHT if pressed else DARK)
+		_root.draw_arc(c, r, 0, TAU, 64, RIM, 2.5 * _u(), true)
+		return
+	# Der große gelbe Knopf: weicher Schatten, kräftiges Gelb mit hellerer Mitte, heller Glanzbogen oben
+	var u := _u()
+	_root.draw_circle(c + Vector2(0, 4 * u), r + 2 * u, Color(UI.INK, 0.22))
+	_root.draw_circle(c, r, Color(UI.SUN.darkened(0.12), 0.9) if not pressed else Color(UI.SUN.darkened(0.3), 0.95))
+	_root.draw_circle(c - Vector2(0, r * 0.06), r * 0.86, Color(UI.SUN.lightened(0.18), 0.55 if not pressed else 0.2))
+	_root.draw_arc(c, r * 0.9, PI * 1.12, PI * 1.88, 28, Color(1, 1, 1, 0.5), 3.0 * u, true)
+	_root.draw_arc(c, r, 0, TAU, 72, Color(UI.INK, 0.85), 3.0 * u, true)
 
 
+## Bild mit dunklem Rand ringsum: so heben sich auch weiße Dinge (Teller, Salz, Feta) vom Knopf ab.
 func _icon(tex: Texture2D, c: Vector2, side: float) -> void:
-	_root.draw_texture_rect(tex, Rect2(c - Vector2(side, side) / 2.0, Vector2(side, side)), false)
+	var rect := Rect2(c - Vector2(side, side) / 2.0, Vector2(side, side))
+	var edge := maxf(side * 0.028, 1.5)
+	for i in 12:
+		var off := Vector2.from_angle(TAU * i / 12.0) * edge
+		_root.draw_texture_rect(tex, Rect2(rect.position + off, rect.size), false, Color(UI.INK.r, UI.INK.g, UI.INK.b, 0.85))
+	_root.draw_texture_rect(tex, rect, false)
 
 
 func _word(text: String, at: Vector2, size: int) -> void:
@@ -376,19 +408,41 @@ func _word(text: String, at: Vector2, size: int) -> void:
 	_root.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, w, fs, UI.CREAM)
 
 
-## Hand wie bei den Figuren: Fäustling mit Daumen
+## Offene Hand (vier Finger, Daumen, Handballen) mit dunklem Rand: liest sich auch klein und auf Gelb.
 func _hand(c: Vector2, s: float) -> void:
-	var pts := PackedVector2Array()
-	for i in 24:
-		var t := TAU * i / 24.0
-		pts.append(c + Vector2(cos(t) * s * 0.58, sin(t) * s * 0.72 - s * 0.08))
-	_root.draw_colored_polygon(pts, WHITE)
-	var thumb := PackedVector2Array()
-	for i in 16:
-		var t := TAU * i / 16.0
-		thumb.append(c + Vector2(-s * 0.62, s * 0.05) + Vector2(cos(t) * s * 0.22, sin(t) * s * 0.34).rotated(-0.6))
-	_root.draw_colored_polygon(thumb, WHITE)
-	_root.draw_rect(Rect2(c + Vector2(-s * 0.34, s * 0.55), Vector2(s * 0.68, s * 0.42)), WHITE)
+	var o := c + Vector2(s * 0.04, s * 0.06)
+	# [von, bis, halbe Breite] in Einheiten von s
+	var bones := [
+		[Vector2(0.0, 0.14), Vector2(0.0, 0.4), 0.37],           # Handballen
+		[Vector2(-0.27, 0.05), Vector2(-0.33, -0.5), 0.105],     # kleiner Finger … Zeigefinger
+		[Vector2(-0.09, 0.0), Vector2(-0.11, -0.7), 0.11],
+		[Vector2(0.09, 0.0), Vector2(0.1, -0.76), 0.11],
+		[Vector2(0.27, 0.05), Vector2(0.31, -0.62), 0.108],
+		[Vector2(0.3, 0.32), Vector2(0.64, 0.0), 0.125],         # Daumen
+	]
+	for pass_i in 2:
+		var grow := s * 0.07 if pass_i == 0 else 0.0
+		var color := Color(UI.INK, 0.9) if pass_i == 0 else WHITE
+		for b in bones:
+			_capsule(o + b[0] * s, o + b[1] * s, b[2] * s + grow, color)
+	# feine Linien zwischen den Fingern
+	var line := Color(UI.INK, 0.3)
+	for x in [-0.18, 0.0, 0.18]:
+		_root.draw_line(o + Vector2(x, 0.12) * s, o + Vector2(x * 1.12, -0.2) * s, line, s * 0.035, true)
+
+
+func _capsule(a: Vector2, b: Vector2, r: float, color: Color) -> void:
+	_root.draw_line(a, b, color, r * 2.0, true)
+	_root.draw_circle(a, r, color)
+	_root.draw_circle(b, r, color)
+
+
+## Wurfbogen mit Pfeilspitze (von links unten nach rechts oben und wieder hinunter)
+func _arc_arrow(c: Vector2, s: float) -> void:
+	_root.draw_arc(c, s, PI * 1.15, PI * 1.9, 20, WHITE, s * 0.16, true)
+	var tip := c + Vector2(cos(PI * 1.9), sin(PI * 1.9)) * s
+	_root.draw_colored_polygon(PackedVector2Array([tip + Vector2(-s * 0.3, -s * 0.06), tip + Vector2(s * 0.22, -s * 0.14),
+		tip + Vector2(s * 0.06, s * 0.36)]), WHITE)
 
 
 func _arrow_down(c: Vector2, s: float) -> void:

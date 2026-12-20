@@ -272,6 +272,94 @@ static func tint(node: Node, color: Color) -> void:
 				mi.set_surface_override_material(i, dup)
 
 
+## Zerlegt ein Modell aus einem Guss in seine zusammenhängenden Teile (z. B. Hahn, Hebel und Becken der
+## KayKit-Spüle, einzelne Teller des Abtropfgestells). Ergebnis je Teil: {"mesh": ArrayMesh, "aabb": AABB}
+## in den Maßen des Modells, mit dessen Material.
+static func parts(path: String) -> Array:
+	var scene: Node = (load(path) as PackedScene).instantiate()
+	var out: Array = []
+	var list: Array = scene.find_children("*", "MeshInstance3D", true, false)
+	if scene is MeshInstance3D:
+		list.append(scene)
+	for m in list:
+		var mi := m as MeshInstance3D
+		for surface in mi.mesh.get_surface_count():
+			var arr := mi.mesh.surface_get_arrays(surface)
+			var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var has_n: bool = arr[Mesh.ARRAY_NORMAL] != null
+			var has_uv: bool = arr[Mesh.ARRAY_TEX_UV] != null
+			var idx := PackedInt32Array(range(vs.size()))
+			if arr[Mesh.ARRAY_INDEX] != null:
+				idx = arr[Mesh.ARRAY_INDEX]
+			# Punkte an derselben Stelle gehören zusammen; Dreiecke verbinden ihre Punkte
+			var first := {}
+			var parent := PackedInt32Array()
+			parent.resize(vs.size())
+			for i in vs.size():
+				var key := Vector3i(roundi(vs[i].x * 2000.0), roundi(vs[i].y * 2000.0), roundi(vs[i].z * 2000.0))
+				if not first.has(key):
+					first[key] = i
+				parent[i] = first[key]
+			for t in range(0, idx.size(), 3):
+				var a := _root_of(parent, idx[t])
+				for j in [1, 2]:
+					var b := _root_of(parent, idx[t + j])
+					if a != b:
+						parent[b] = a
+			var groups := {}
+			for t in range(0, idx.size(), 3):
+				var r := _root_of(parent, idx[t])
+				if not groups.has(r):
+					groups[r] = []
+				(groups[r] as Array).append(t)
+			for r in groups:
+				var pv := PackedVector3Array()
+				var pn := PackedVector3Array()
+				var pu := PackedVector2Array()
+				var box := AABB(vs[idx[groups[r][0]]], Vector3.ZERO)
+				for t in groups[r]:
+					for j in 3:
+						var i: int = idx[t + j]
+						pv.append(vs[i])
+						box = box.expand(vs[i])
+						if has_n:
+							pn.append(arr[Mesh.ARRAY_NORMAL][i])
+						if has_uv:
+							pu.append(arr[Mesh.ARRAY_TEX_UV][i])
+				var data := []
+				data.resize(Mesh.ARRAY_MAX)
+				data[Mesh.ARRAY_VERTEX] = pv
+				if has_n:
+					data[Mesh.ARRAY_NORMAL] = pn
+				if has_uv:
+					data[Mesh.ARRAY_TEX_UV] = pu
+				var am := ArrayMesh.new()
+				am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
+				am.surface_set_material(0, mi.get_active_material(surface))
+				out.append({"mesh": am, "aabb": box})
+	scene.free()
+	return out
+
+
+static func _root_of(parent: PackedInt32Array, i: int) -> int:
+	while parent[i] != i:
+		parent[i] = parent[parent[i]]
+		i = parent[i]
+	return i
+
+
+## Das Teil, dessen Mitte am nächsten an `centre` liegt (Modellmaße).
+static func part_at(list: Array, centre: Vector3) -> Dictionary:
+	var best := {}
+	var best_d := INF
+	for p in list:
+		var d: float = (p["aabb"] as AABB).get_center().distance_to(centre)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best
+
+
 ## Macht ein Modell durchsichtig wie Glas (Deckel bleibt, wie er ist, wenn er rot ist).
 static func glassify(node: Node) -> void:
 	for m in node.find_children("*", "MeshInstance3D", true, false):
