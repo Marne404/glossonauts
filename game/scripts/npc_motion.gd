@@ -974,6 +974,7 @@ func release() -> void:
 	quiet = false
 	haste = 1.0
 	scout.sprint = false
+	scout.bow = Vector3.ZERO
 	_look_for = 0.0
 	face_for({}, 0.0)
 	scout.attention_w = 0.0

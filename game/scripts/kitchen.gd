@@ -35,7 +35,7 @@ const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
-const VERSION := 2
+const VERSION := 3
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
