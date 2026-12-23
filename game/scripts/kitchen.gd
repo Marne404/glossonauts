@@ -2727,6 +2727,8 @@ func _process(delta: float) -> void:
 	var outside := {}
 	for uid in items:
 		outside[items[uid]["id"]] = true
+	for key in house.npcs:
+		outside[house.npcs[key]["held"]] = true
 	for id in source_looks:
 		if Ing.is_single(id):
 			var out: bool = outside.has(id)
