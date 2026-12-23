@@ -5,6 +5,7 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const AlarmClock := preload("res://scripts/alarm_clock.gd")
 const HO := "res://assets/house/"
 const SOIL := Color(0.42, 0.27, 0.17)
 
@@ -26,6 +27,7 @@ var _notes: Array[Label3D] = []
 var _screen: ShaderMaterial
 ## Das Spiel der Konsole auf dem Fernseher (tv_game.gdshader): Startbild; gespielt wird in missions/living_games.gd
 var game: ShaderMaterial
+var telly: Node3D          # tv.gd (nur im Wohnzimmer)
 var _dog: AnimationPlayer
 var _tw := {}
 
@@ -315,6 +317,9 @@ func _living() -> void:
 		l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 		names.append(l)
 	_parts["movie_names"] = names
+	telly = preload("res://scripts/tv.gd").new()
+	add_child(telly)
+	telly.setup(self, _screen, names, screen.position)
 	# Sofa, Teppich, Tisch
 	_prop(F + "couch.gltf", SOFA_AT, PI, 2.7)
 	_block(Vector3(2.7, 1.1, 1.3), SOFA_AT + Vector3(0, 0.55, 0.05))
@@ -423,6 +428,7 @@ func _living() -> void:
 		_notes.append(n)
 	# Lichtschalter neben der Küchentür
 	_switch("light", Vector3(0.75, 1.25, -3.97), 0.0)
+	_moonlight(Vector3(-2.0, 2.0, 3.97), Vector3(1.35, 0.0, 0.75))
 	# Fenster zum Garten
 	thing("window", Vector3(1.7, 1.7, 0.3), Vector3(-2.0, 2.0, 4.1))
 	spots["window"] = Vector3(-2.0, 1.9, 4.0)
@@ -462,6 +468,50 @@ func _switch(id: String, at: Vector3, yaw: float) -> void:
 	var rocker := Items.box(h, Vector3(0.07, 0.12, 0.024), Vector3(0, 0, 0.014), UI.SUN)
 	_parts["rocker"] = rocker
 	thing(id, Vector3(0.3, 0.36, 0.14), at)
+
+
+## Mondschein, wenn das Licht aus ist (_lights): Schimmer auf der Scheibe, ein Fenster aus Licht auf dem Boden und ein Lichtkegel
+## ohne Schatten, der von dort die Umrisse zeigt. window = Mitte der Scheibe (Wand in +z), floor_at = Fleck am Boden.
+func _moonlight(window: Vector3, floor_at: Vector3) -> void:
+	var spot := SpotLight3D.new()
+	spot.position = window + Vector3(0, 0.5, -0.1)
+	spot.light_color = Color(0.55, 0.72, 1.0)
+	spot.spot_range = 8.5
+	spot.spot_angle = 45.0
+	spot.spot_angle_attenuation = 1.6
+	spot.spot_attenuation = 0.6
+	# bleibt immer an (nur ohne Kraft): sonst übersetzt der Browser beim ersten Dunkelwerden alle Shader des Raums neu
+	spot.light_energy = 0.0
+	add_child(spot)
+	spot.basis = Basis.looking_at(floor_at + Vector3(-0.5, 0.6, -0.6) - spot.position)
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			# vier Scheiben mit weichem Rand
+			var p := Vector2(absf(x - 31.5), absf(y - 31.5))
+			var a := smoothstep(1.0, 4.0, p.x) * smoothstep(1.0, 4.0, p.y) * (1.0 - smoothstep(24.0, 31.0, p.x)) * (1.0 - smoothstep(24.0, 31.0, p.y))
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.albedo_color = Color(0.5, 0.68, 1.0, 0.0)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# am Boden in Richtung des Mondlichts gestreckt
+	var away := Vector3(floor_at.x - window.x, 0, floor_at.z - window.z).normalized()
+	var panes: Array = []
+	for xf: Transform3D in [Transform3D(Basis(Vector3(1.5, 0, 0), Vector3(0, 1.5, 0), Vector3(0, 0, 1)), window + Vector3(0, 0, -0.02)),
+			Transform3D(Basis(Vector3(1.2, 0, 0), away * 1.9, Vector3.UP), Vector3(floor_at.x, 0.008, floor_at.z))]:
+		var q := MeshInstance3D.new()
+		q.mesh = QuadMesh.new()
+		q.transform = xf
+		q.material_override = mat
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.visible = false
+		add_child(q)
+		panes.append(q)
+	_parts["moon"] = [spot, mat, panes]
 
 
 # ---------------------------------------------------------------- Το υπνοδωμάτιο
@@ -512,15 +562,20 @@ func _bedroom() -> void:
 	_prop(F + "cabinet_small.gltf", ns, PI, 0.72)
 	_block(Vector3(0.72, 0.72, 0.72), ns + Vector3(0, 0.36, 0))
 	thing("nightstand", Vector3(0.7, 0.68, 0.7), ns + Vector3(0, 0.33, 0))
-	var lamp := _prop(F + "lamp_table.gltf", ns + Vector3(0.14, 0.72, 0.08), 0.0, 0.42)
+	var lamp := _prop(F + "lamp_table.gltf", ns + Vector3(0.22, 0.72, 0.1), 0.0, 0.42)
 	_parts["shade2"] = _shine(lamp, Color(1.0, 0.8, 0.5), 0.9)
-	thing("lamp", Vector3(0.36, 0.44, 0.36), ns + Vector3(0.14, 0.93, 0.08))
-	_prop(HO + "ksypnitiri.glb", ns + Vector3(-0.19, 0.72, -0.12), PI, 0.27)
-	thing("alarm", Vector3(0.26, 0.3, 0.22), ns + Vector3(-0.19, 0.86, -0.12))
-	spots["alarm"] = ns + Vector3(-0.19, 0.95, -0.12)
-	var clock := label(self, "4:00", ns + Vector3(-0.19, 1.1, -0.12), 0.0026)
-	clock.modulate = UI.SUN_LIGHT
+	thing("lamp", Vector3(0.36, 0.44, 0.36), ns + Vector3(0.22, 0.93, 0.1))
+	# großer Wecker mit gehenden Zeigern: leicht nach hinten gelehnt und zu dem gedreht, der davorsteht
+	var clock := AlarmClock.new()
+	clock.position = ns + Vector3(-0.115, 0.72, -0.14)
+	clock.rotation = Vector3(0.16, -0.14, 0)
+	clock.scale = Vector3.ONE * AlarmClock.BIG
+	add_child(clock)
 	_parts["clock"] = clock
+	var alarm := thing("alarm", Vector3(0.5, 0.58, 0.26), ns + Vector3(-0.115, 1.05, -0.12))
+	# gegriffen wird das Rädchen an der Seite, damit die Hand nicht vor den Zeigern steht
+	alarm.set_meta("touch", clock.position + clock.basis * AlarmClock.KNOB - alarm.position)
+	spots["alarm"] = alarm.position
 	# Kleiderschrank: zwei Türen, darin die Kleidung auf den Böden
 	var kw := 2.3
 	var ward := _deco(KF + "bookcaseClosedDoors.glb", WARD_AT, 0.0, kw)
@@ -1040,8 +1095,8 @@ func show_state(what: String, v: int, instant := false) -> void:
 	var sec := 0.0 if instant else 0.45
 	match key + "/" + what:
 		"living/tv", "living/console":
+			# das Bild selbst stellt tv.gd
 			var tv := int(shown.get("tv", 0))
-			_screen.set_shader_parameter("mode", tv)
 			for i in 3:
 				(_parts["movie_names"][i] as Label3D).visible = tv == 1
 				(things["movie%d" % (i + 1)] as StaticBody3D).collision_layer = L_DOOR if tv == 1 else 0
@@ -1054,7 +1109,17 @@ func show_state(what: String, v: int, instant := false) -> void:
 		"living/light", "bedroom/lamp":
 			_lights(v == 1, sec)
 			if _parts.has("rocker"):
-				(_parts["rocker"] as Node3D).rotation.x = -0.18 if v == 1 else 0.18
+				# die Wippe kippt; im Dunkeln glimmt sie, damit man sie findet
+				var rocker := _parts["rocker"] as MeshInstance3D
+				var glim := rocker.material_override as StandardMaterial3D
+				glim.emission_enabled = true
+				glim.emission = Color(1.0, 0.72, 0.25)
+				glim.emission_energy_multiplier = 0.0 if v == 1 else 0.75
+				var tip := -0.24 if v == 1 else 0.24
+				if instant:
+					rocker.rotation.x = tip
+				else:
+					_ease("rocker", rocker, "rotation:x", tip, 0.09)
 		"living/cushion":
 			(_parts["cushion"] as Node3D).visible = v == 1
 		"bedroom/wardrobe":
@@ -1075,7 +1140,7 @@ func show_state(what: String, v: int, instant := false) -> void:
 			for m in _parts["pillows"]:
 				(m as Node3D).visible = v & 2 != 0
 		"bedroom/alarm":
-			(_parts["clock"] as Label3D).text = "%d:00" % maxi(v, 1)
+			(_parts["clock"] as AlarmClock).show_hour(v, instant)
 		"bathroom/tap":
 			(_parts["stream"] as Node3D).visible = v == 1
 		"bathroom/shower":
@@ -1177,22 +1242,44 @@ func _soil_look(part: String, wet: bool, sec: float) -> void:
 		_ease(part, m, "albedo_color", c, 0.9)
 
 
-## Raumlicht an/aus (die Helligkeit draußen und das Umgebungslicht regelt house.gd).
+## Raumlicht an/aus (die Helligkeit draußen und das Umgebungslicht regelt house.gd). Beim Einschalten wird zuerst der Schirm
+## warm, dann breitet sich das Licht von der Lampe her aus.
 func _lights(on: bool, sec: float) -> void:
 	var list: Array = [_lamp]
 	list.append_array(_fills)
 	for i in list.size():
 		var l := list[i] as OmniLight3D
-		var e: float = l.get_meta("energy") if on else 0.0
-		if sec <= 0.0:
-			l.light_energy = e
-		else:
-			_ease("l%d" % i, l, "light_energy", e, sec)
+		_glide("l%d" % i, l, "light_energy", float(l.get_meta("energy")) if on else 0.0, sec * (1.0 if on else 0.6))
+	if on and sec > 0.0:
+		_lamp.omni_range = 3.0
+	_glide("lr", _lamp, "omni_range", 7.5, sec * 1.4)
 	for part in ["shade", "shade2"]:
-		for m in _parts.get(part, []):
-			(m as BaseMaterial3D).emission_energy_multiplier = float(m.get_meta("energy")) if on else 0.0
+		for i in (_parts.get(part, []) as Array).size():
+			var m := _parts[part][i] as BaseMaterial3D
+			_glide(part + str(i), m, "emission_energy_multiplier", float(m.get_meta("energy")) if on else 0.0, sec * (0.4 if on else 0.6))
 	if _parts.has("ceiling"):
-		(_parts["ceiling"] as StandardMaterial3D).emission_energy_multiplier = 0.42 if on else 0.02
+		_glide("ceiling", _parts["ceiling"], "emission_energy_multiplier", 0.42 if on else 0.0, sec * (1.2 if on else 0.6))
+
+	if _parts.has("moon"):
+		var moon: Array = _parts["moon"]
+		for pane in moon[2]:
+			(pane as Node3D).visible = not on or sec > 0.0
+		_glide("moon", moon[0], "light_energy", 0.0 if on else 1.1, sec * (0.6 if on else 1.5))
+		_glide("moon2", moon[1], "albedo_color:a", 0.0 if on else 0.3, sec * (0.6 if on else 1.5))
+		if on and sec > 0.0:
+			(_tw["moon2"] as Tween).tween_callback(func():
+				for pane in moon[2]:
+					(pane as Node3D).visible = false)
+
+
+## Wie _ease, aber mit sec = 0 sofort.
+func _glide(name: String, node: Object, prop: String, value: float, sec: float) -> void:
+	if sec > 0.0:
+		_ease(name, node, prop, value, sec)
+	else:
+		if _tw.has(name) and (_tw[name] as Tween).is_valid():
+			(_tw[name] as Tween).kill()
+		node.set_indexed(prop, value)
 
 
 ## Bild auf dem Puzzle-Tisch.
