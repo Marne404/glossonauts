@@ -12,6 +12,7 @@ const MissionFx := preload("res://scripts/missions/mission_fx.gd")
 const NpcMotion := preload("res://scripts/npc_motion.gd")
 const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const HouseWindow := preload("res://scripts/house_window.gd")
+const Teddy := preload("res://scripts/kitchen_fx/teddy.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -60,8 +61,9 @@ var _links: Array = []       # [Raum a, Raum b, Nummer der Tür]
 var _window: HouseWindow       # Flügel und Vorhänge am Gartenfenster
 var _visible := {}
 var _seen := {}              # Raum -> bis wann noch sichtbar (die Tür fällt erst zu)
-var _bear: Node3D
+var _bear: Node3D            # der Ort des Verstecks; was man sieht, ist teddy
 var _bear_body: StaticBody3D
+var teddy: Teddy
 var _env: Environment
 var _sun: DirectionalLight3D
 var _day := {}
@@ -305,11 +307,10 @@ func _make_npc(key: String) -> void:
 func _make_bear() -> void:
 	_bear = Node3D.new()
 	add_child(_bear)
-	Items.fit(_bear, "res://assets/house/arkoudaki.glb", 0.3)
-	_bear_body = solid(_bear, Vector3(0.3, 0.32, 0.26), Vector3(0, 0.16, 0), "use", L_ITEM)
-	_bear_body.set_meta("id", "bear")
-	_bear_body.set_meta("room", "")
-	_bear_body.set_meta("label", Rooms.HIDE["gr"])
+	teddy = Teddy.new()
+	add_child(teddy)
+	teddy.setup(self, k)
+	_bear_body = teddy.body
 	_show_bear()
 
 
@@ -364,7 +365,7 @@ func tick(delta: float) -> void:
 	for key in npcs:
 		_fx_tick(key, delta)
 		_move_npc(key, delta)
-	_bear.visible = not hide_game.is_empty() and _visible.has(str(hide_game.get("room", "")))
+	teddy.tick(delta)
 	if k.online_role != "client":
 		for key in rooms:
 			_check(key)
@@ -599,13 +600,12 @@ func _show_wish(key: String) -> void:
 
 
 func _show_bear() -> void:
-	var on := not hide_game.is_empty()
-	_bear_body.collision_layer = L_ITEM if on else 0
-	if on:
-		var spot: Array = Rooms.HIDES[hide_game["room"]][int(hide_game["i"]) % Rooms.HIDES[hide_game["room"]].size()]
-		_bear.position = Rooms.center(hide_game["room"]) + spot[0]
-		_bear.rotation.y = spot[1]
-		_bear_body.set_meta("room", hide_game["room"])
+	if hide_game.is_empty():
+		teddy.show_spot("", 0)
+		return
+	var i := int(hide_game["i"]) % (Rooms.HIDES[hide_game["room"]] as Array).size()
+	_bear.position = Rooms.center(hide_game["room"]) + Rooms.HIDES[hide_game["room"]][i][0]
+	teddy.show_spot(hide_game["room"], i)
 
 
 # ---------------------------------------------------------------- Aufträge (nur Host)
@@ -796,7 +796,9 @@ func use(who: int, id: String) -> void:
 		return
 	var held: String = k.items[uid]["id"] if uid else ""
 	if what == "bear":
-		_found(who)
+		# ohne Raum: der Teddy tanzt gerade; anderer Raum: jemand war schneller
+		if key == str(hide_game.get("room", "")):
+			_found(who)
 		return
 	if not state.has(key) or not rooms[key].things.has(what) and what != "npc":
 		return
@@ -1197,8 +1199,13 @@ func _hide_again() -> void:
 	var list: Array = Rooms.HIDES.keys().filter(func(r): return unlocked.has(r))
 	if list.size() > 1:
 		list.erase(hide_game["room"])
+	var old := [hide_game["room"], hide_game["i"]]
 	hide_game["room"] = list[randi() % list.size()]
-	hide_game["i"] = randi() % (Rooms.HIDES[hide_game["room"]] as Array).size()
+	var n := (Rooms.HIDES[hide_game["room"]] as Array).size()
+	hide_game["i"] = randi() % n
+	if old == [hide_game["room"], hide_game["i"]]:
+		# nur ein Raum offen: wenigstens ein anderes Versteck
+		hide_game["i"] = (int(hide_game["i"]) + 1 + randi() % (n - 1)) % n
 	hide_game["t"] = 0.0
 	hide_game["hint"] = false
 	_changed_hide()
@@ -1216,7 +1223,7 @@ func _found(who: int) -> void:
 	_hide_ms = Time.get_ticks_msec()
 	var hint: String = Rooms.HIDES[hide_game["room"]][hide_game["i"]][2]
 	hide_game["found"][who] = int(hide_game["found"].get(who, 0)) + 1
-	k._event_all("found", _bear.global_position)
+	k._event_all("bear", _bear.global_position, "%s|%d|%d|%d" % [hide_game["room"], hide_game["i"], teddy.stage(hide_game["room"], hide_game["i"], who), who])
 	k._tell(who, "Μπράβο! Βρήκες το αρκουδάκι!", hint.replace("Είναι", "Ήταν"))
 	for other in [k.my_id] + k.peers.keys():
 		if other != who:
@@ -1228,6 +1235,10 @@ func _found(who: int) -> void:
 func hide_text() -> Array:
 	if hide_game.is_empty():
 		return []
+	var was: Array = teddy.was()
+	if not was.is_empty():
+		# gerade gefunden: der Satz bleibt stehen, solange er tanzt
+		return ["Μπράβο!", str(Rooms.HIDES[was[0]][was[1]][2]).replace("Είναι", "Ήταν")]
 	var where := "Είναι %s." % Rooms.ROOMS[hide_game["room"]]["in"]
 	if hide_game["hint"]:
 		where += " " + str(Rooms.HIDES[hide_game["room"]][int(hide_game["i"])][2])

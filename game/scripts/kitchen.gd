@@ -852,9 +852,13 @@ func house_changed(key: String) -> void:
 			if n > int(_house_steps.get(key, 0)) and not house.finished[key]:
 				sfx.play("good", Vector3.INF, 0.0)
 			_house_steps[key] = n
-	hud.set_hide(house.hide_text(), _hide_scores(), online_role != "client")
+	show_hide()
 	books.show_puzzle(house.puzzle)
 	house.rooms["living"].set_puzzle_picture(books.picture(house.puzzle))
+
+
+func show_hide() -> void:
+	hud.set_hide(house.hide_text(), _hide_scores(), online_role != "client")
 
 
 func _hide_scores() -> String:
@@ -2228,6 +2232,9 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			_bits(at, Color(0.45, 0.7, 0.3), 10, 1.0)
 		"squeeze":
 			sfx.play("plop", at)
+		"bear":
+			var b := (extra + "|||").split("|")
+			house.teddy.found(b[0], int(b[1]), int(b[2]), int(b[3]))
 		"found":
 			sfx.play("done", Vector3.INF, 0.0)
 			_paper(at + Vector3(0, 0.3, 0))
