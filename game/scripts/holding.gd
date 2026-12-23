@@ -70,6 +70,9 @@ func open_door(who: int, i: int) -> void:
 	var d: Dictionary = k.world.doors[i]
 	var free := 0 if k.held_by(who) else 1
 	var spot := _handle(d, k._player_pos(who))
+	if d["name"] == "η βρύση" and free == 1:
+		# zwei Hebel: jede Hand nimmt den auf ihrer Seite und greift nicht durch den Strahl
+		spot = [d["nodes"][1]["node"], Vector3(0.09, 0.1, 0.02)]
 	guide(who, spot[0], 0.4 if d["type"] != "knob" else 0.32, {"hand": free, "at": spot[1]})
 
 
@@ -92,7 +95,8 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 	var g := _grip(it)
 	var who: int = it["holder"]
 	var held: bool = who != 0 and not it["busy"]
-	var ground := 1.0 if g["stand"] else 0.0
+	# below: bleibt von unten gehalten, auch in Arbeit (Waschen)
+	var ground := 1.0 if g["stand"] or it.has("below") else 0.0
 	var scale := 1.0
 	if it.get("wind", 0) != 0:
 		# ausholen: noch in der Hand
@@ -137,6 +141,7 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 		node.global_transform = goal
 	elif it["busy"] and (who != 0 or float(it.get("let_go", 0.0)) > 0.0):
 		it["m"] = move_toward(float(it.get("m", ground)), ground, delta * 5.0)
+		scale = it.get("grow", 1.0)
 	if held or it.get("wind", 0) != 0 or (it["busy"] and who != 0):
 		it["let_go"] = LET_GO
 	else:

@@ -32,6 +32,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const WashFx := preload("res://scripts/kitchen_fx/waschen.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -64,6 +65,8 @@ var player
 ## Dinge in den Händen (holding.gd): wo sie sind und wo die Hände sitzen
 var holding
 var sfx: Node
+## Waschen: Bewegung, Wasser über dem Ding, nasser Glanz
+var wash_fx: Node3D
 var wardrobe: CanvasLayer
 var net: Node
 var hud: CanvasLayer
@@ -141,6 +144,10 @@ func _ready() -> void:
 	pantry = Node3D.new()
 	add_child(pantry)
 	world.door_moved.connect(_on_door_moved)
+	world.dripped.connect(func(at: Vector3): sfx.play("plop", at, 0.25, -9.0))
+	wash_fx = WashFx.new()
+	add_child(wash_fx)
+	wash_fx.setup(self)
 	_build_sources()
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
@@ -1713,40 +1720,26 @@ func _wash(who: int, uid: int) -> void:
 		_nope(who, "Άνοιξε πρώτα τη βρύση!")
 		return
 	_tell(who, "Πλένω %s." % d["acc"])
-	var node: RigidBody3D = it["node"]
-	node.global_position = _hand_anchor(who) - Vector3(0, it["h"] * 0.5, 0)
 	it["busy"] = true
 	it["cutting"] = true
-	_reach_fx(who, World.WASH_POS)
-	var under := World.WASH_POS - Vector3(0, minf(it["h"] * 0.5, 0.05), 0)
-	var yaw := node.rotation.y
-	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, under, 0.35, 0.12)
-	# unter dem Strahl hin und her reiben und dabei drehen: das Wasser trifft das Ding (siehe _aim_stream)
-	for i in 3:
-		tw.tween_callback(_event_all.bind("wash", under + Vector3(0, it["h"], 0)))
-		tw.tween_callback(_reach_fx.bind(who, World.WASH_POS + Vector3(0, 0.08, 0)))
-		tw.tween_method(func(t: float):
-			var sway := sin(t * TAU)
-			node.global_position = under + Vector3(sway * 0.022, absf(sway) * 0.012, 0)
-			node.rotation = Vector3(sway * 0.35, yaw + (i + t) * 2.1, cos(t * TAU) * 0.2 - 0.2), 0.0, 1.0, 0.36)
-	# hochnehmen und abschütteln: die Tropfen fliegen weg, am Ding bleibt nichts hängen
-	var up := under + Vector3(0, 0.1, 0.06)
-	tw.tween_callback(_event_all.bind("shake", up + Vector3(0, it["h"] * 0.5, 0)))
-	tw.tween_method(func(t: float):
-		node.global_position = under.lerp(up, minf(t * 3.0, 1.0)) + Vector3(sin(t * TAU * 3.0) * 0.018 * (1.0 - t), 0, 0)
-		node.rotation = Vector3(0, yaw + 6.3, sin(t * TAU * 3.0) * 0.3 * (1.0 - t)), 0.0, 1.0, 0.34)
-	tw.tween_callback(func():
-		it["washed"] = true
-		_restyle(it)
-		it["busy"] = false
-		it["cutting"] = false
-		if not _present(it["holder"]):
-			# wer gewaschen hat, ist inzwischen gegangen: das Ding bleibt in der Spüle liegen
-			it["holder"] = 0
-			_settle(uid, under + Vector3(0, 0.3, 0))
-		if not _mark(Ing.find_step(recipe(), "wash", id), who, id) and _present(it["holder"]):
-			_tell(who, "Μπράβο!", _item_hint(it)))
+	# Bewegung, Wasser und Glanz macht jedes Gerät selbst; am Ende ruft es hier _wash_done
+	_event_all("wash", World.WASH_POS, "%d|%d" % [who, uid])
+
+
+## Fertig gewaschen (nur Host, aus kitchen_fx/waschen.gd).
+func _wash_done(who: int, uid: int) -> void:
+	var it: Dictionary = items[uid]
+	var id: String = it["id"]
+	it["washed"] = true
+	_restyle(it)
+	it["busy"] = false
+	it["cutting"] = false
+	if not _present(it["holder"]):
+		# wer gewaschen hat, ist inzwischen gegangen: das Ding bleibt in der Spüle liegen
+		it["holder"] = 0
+		_settle(uid, World.WASH_POS + Vector3(0, 0.25, 0))
+	if not _mark(Ing.find_step(recipe(), "wash", id), who, id) and _present(it["holder"]):
+		_tell(who, "Μπράβο!", _item_hint(it))
 
 
 ## Fertig Gebratenes oder Gebackenes aus Pfanne bzw. Blech auf dem Tisch anrichten.
@@ -2212,10 +2205,7 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			var p := (extra + "|0|0").split("|")
 			_shards(at, float(p[0]), Vector3(float(p[1]), 0, float(p[2])))
 		"wash":
-			sfx.play("pour", at, 0.15)
-			_drops(at, 10, 0.7)
-		"shake":
-			_drops(at, 16, 1.3)
+			wash_fx.start(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
 		"act":
 			house.act(extra)
 		"switch":
@@ -2329,6 +2319,8 @@ func _restyle(it: Dictionary) -> void:
 		inside.position.y = 0.013 if id == "tigani" else 0.004
 		visual.add_child(inside)
 	(it["node"] as Node).set_meta("label", word)
+	if wash_fx != null:
+		wash_fx.dress(it)
 
 
 ## Liegt das Ding frei herum (anklickbar)? Es bleibt immer eingefroren: keine Physik, kein Zittern.
@@ -2813,6 +2805,7 @@ func _process(delta: float) -> void:
 				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
 	var my_held := ""
 	var sizzle := Vector3.INF
+	wash_fx.tick(delta)
 	for uid in items:
 		var it: Dictionary = items[uid]
 		var held: bool = it["holder"] != 0 and not it["busy"]
@@ -2877,13 +2870,13 @@ func _aim_stream() -> void:
 	for uid in items:
 		var it: Dictionary = items[uid]
 		var node: Node3D = it["node"]
-		if not is_instance_valid(node) or not node.visible:
+		if not is_instance_valid(node) or not node.visible or wash_fx.moves(uid):
 			continue
 		var at := node.global_position
 		var off := Vector2(at.x - spout.x, at.z - spout.z).length()
 		if off < maxf(float(it["w"]) * 0.5, 0.03) and at.y < spout.y - 0.02 and at.y > stop - 0.05:
 			stop = maxf(stop, minf(at.y + float(it["h"]) * 0.92, spout.y - 0.03))
-	world.stream_stop = stop
+	world.stream_stop = wash_fx.stream_stop(stop)
 
 
 ## Dampf und „Περίμενε… 4“ über Pfanne bzw. Ofen, solange gegart wird (bei allen).
@@ -2958,6 +2951,9 @@ func _physics_process(delta: float) -> void:
 	house.npc_aimed = ""
 	if not hit.is_empty() and str(hit.collider.get_meta("id", "")) == "npc":
 		house.npc_aimed = str(hit.collider.get_meta("room", ""))
+		word = ""
+	if kind == "sink" and not wash_fx.jobs.is_empty():
+		# das Wort stünde mitten auf dem, was gerade gewaschen wird
 		word = ""
 	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "use"]
 		or (kind == "station" and held_by(my_id) != 0))
@@ -3108,7 +3104,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 				it["node"].rotation = Vector3(PI / 2.0, 0, 0)
 				rack_from = -1
 		it["node"].collision_layer = 2 if it["holder"] == 0 and not it["busy"] else 0
-		if it["holder"] == 0 or it["busy"]:
+		if (it["holder"] == 0 or it["busy"]) and not wash_fx.moves(uid):
 			var pos := _vec(e, 5)
 			var rot := _vec(e, 8)
 			var node: Node3D = it["node"]

@@ -52,6 +52,8 @@ var doors: Array[Dictionary] = []
 var common: Array[Node] = []
 ## Eine Tür, Schublade, Klappe oder der Wasserhahn bewegt sich (nicht beim sofortigen Setzen)
 signal door_moved(index: int, open: bool)
+## Ein letzter Tropfen aus dem Hahn trifft unten auf
+signal dripped(at: Vector3)
 const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
 ## Das Abtropfgestell mit den Tellern
 const RACK_POS := Vector3(0.5, COUNTER_Y, -3.74)
@@ -105,6 +107,10 @@ var _head := 0.0
 var _tail := 0.0
 var _wet := 0.0
 var _drip_t := -1.0
+## Wie weit der Hahn offen ist (0–1, folgt dem Hebel): danach fließt es dünn oder voll
+var _open := 0.0
+var _ring_t := -1.0
+const DRIPS := [0.3, 0.95, 1.9]
 ## Höhe, auf der der Strahl endet: Beckenboden oder das, was man gerade darunter hält (setzt kitchen.gd)
 var stream_stop := COUNTER_Y - SINK_DEPTH
 
@@ -127,9 +133,11 @@ func _process(delta: float) -> void:
 func _animate_water(delta: float) -> void:
 	if _stream == null:
 		return
-	var on := _water.visible
 	var length := maxf(SPOUT_POS.y - stream_stop, 0.03)
 	_time += delta
+	# erst dreht sich der Hebel, dann kommt das Wasser; beim Zudrehen wird der Strahl dünn, bevor er abreißt
+	_open = move_toward(_open, 1.0 if _water.visible else 0.0, delta * (3.2 if _water.visible else 4.5))
+	var on := _open > 0.3
 	if on:
 		_tail = 0.0
 		_head = minf(_head + delta * 2.2, length)
@@ -144,7 +152,8 @@ func _animate_water(delta: float) -> void:
 	_stream.visible = shown > 0.004
 	if _stream.visible:
 		_stream.position = SPOUT_POS - Vector3(0, _tail, 0)
-		_stream.scale = Vector3(1.0 + sin(_time * 37.0) * 0.1, shown, 1.0 + cos(_time * 29.0) * 0.1)
+		var full := lerpf(0.35, 1.0, smoothstep(0.3, 1.0, _open))
+		_stream.scale = Vector3(full * (1.0 + sin(_time * 37.0) * 0.1), shown, full * (1.0 + cos(_time * 29.0) * 0.1))
 		_stream_mat.uv1_scale = Vector3(1.0, shown * 7.0, 1.0)
 		_stream_mat.uv1_offset = Vector3(_time * 0.35, -_time * 3.4, 0.0)
 	# Spritzer und Ringe, sobald das Wasser unten ankommt
@@ -161,19 +170,34 @@ func _animate_water(delta: float) -> void:
 		ring.visible = landing and on_floor
 		ring.scale = Vector3.ONE * lerpf(0.25, 1.0, phase)
 		(ring.material_override as StandardMaterial3D).albedo_color.a = 0.6 * (1.0 - phase)
-	# Nachtropfen: drei Tropfen, immer langsamer
+	# Nachtropfen: drei Tropfen, immer langsamer. Jeder schwillt am Hahn an, fällt und macht unten einen Ring.
 	_drip.visible = false
 	if not on and _drip_t >= 0.0 and not _stream.visible:
+		var before := _drip_t
 		_drip_t += delta
-		for at in [0.25, 0.85, 1.75]:
-			var t: float = _drip_t - at
-			var fall := 4.9 * t * t
-			if t >= 0.0 and fall < SPOUT_POS.y - (COUNTER_Y - SINK_DEPTH):
+		var deep := SPOUT_POS.y - (COUNTER_Y - SINK_DEPTH)
+		var fall_s := sqrt(deep / 4.9)
+		for at: float in DRIPS:
+			var t := _drip_t - at
+			if t > -0.28 and t < fall_s:
+				var fall := 4.9 * t * t if t > 0.0 else 0.0
+				var grown := maxf(smoothstep(-0.28, 0.0, t), 0.05)
 				_drip.visible = true
-				_drip.position = SPOUT_POS - Vector3(0, fall + 0.008, 0)
-				_drip.scale = Vector3(1.0, 1.0 + minf(t * 6.0, 0.8), 1.0)
-		if _drip_t > 2.2:
+				_drip.position = SPOUT_POS - Vector3(0, fall + 0.006 * grown, 0)
+				_drip.scale = Vector3(grown, grown * (1.0 + clampf(t * 6.0, 0.0, 0.8)), grown)
+			if before < at + fall_s and _drip_t >= at + fall_s:
+				_ring_t = 0.0
+				dripped.emit(SPOUT_POS - Vector3(0, deep, 0))
+		if _drip_t > DRIPS[-1] + 0.5:
 			_drip_t = -1.0
+	if _ring_t >= 0.0 and not landing:
+		_ring_t += delta * 2.2
+		var ring := _rings[0]
+		ring.visible = _ring_t < 1.0
+		ring.scale = Vector3.ONE * lerpf(0.1, 0.75, minf(_ring_t, 1.0))
+		(ring.material_override as StandardMaterial3D).albedo_color.a = 0.6 * maxf(1.0 - _ring_t, 0.0)
+		if _ring_t >= 1.0:
+			_ring_t = -1.0
 
 
 func set_door(index: int, open: bool, instant := false) -> void:
@@ -203,6 +227,11 @@ func set_door(index: int, open: bool, instant := false) -> void:
 ## Läuft gerade Wasser?
 func water_running() -> bool:
 	return _water != null and _water.visible
+
+
+## Kommt der Strahl gerade unten (oder auf dem Ding darunter) an?
+func water_lands() -> bool:
+	return _stream != null and _stream.visible and _tail <= 0.0 and _head > 0.02
 
 
 ## Satz, der beim Öffnen/Schließen erscheint, z. B. „Ανοίγω το ψυγείο“ (Schalter: „Ανάβω το μάτι“).
