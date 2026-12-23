@@ -4,6 +4,7 @@ extends RefCounted
 ##   items  – jedes Ding der Küche ganz und geschnitten nebeneinander, nah
 ##   dishes – jedes Gericht Zutat für Zutat, dazu Pfanne und Blech (roh und fertig)
 ##   room   – die Küche aus den Augen des Spielers, dazu Zeichenaufrufe und Dreiecke
+##   compare – je Ding links das Paketmodell, rechts das selbst gebaute, gleiches Licht, gleiche Größe
 ##   paths  – beliebige Modelle: PATHS="res://a.glb res://b.scn"
 
 const Items := preload("res://scripts/items.gd")
@@ -71,6 +72,62 @@ func _paths() -> void:
 		Items.fit(h, p, 0.17)
 		nodes.append([p.get_file().get_basename().replace("food_ingredient_", ""), h])
 	await _grid("paths", nodes, 6, 0.24)
+
+
+## [Name im Bild, Größe, Paket, was gezeigt wird: Dinge (id oder id geschnitten = "id/")]
+const COMPARE := [
+	["Zwiebel", "KayKit", "kremmydi", 0.17], ["Kartoffel", "KayKit", "patata", 0.17], ["Ketchup", "KayKit", "ketsap", 0.2], ["Joghurt", "KayKit", "giaourti", 0.15],
+	["Oregano", "KayKit", "rigani", 0.16], ["Olivenöl", "Kenney", "ladi", 0.24], ["Essig", "Kenney", "ksidi", 0.24], ["Tomatensoße", "Kenney", "saltsa", 0.16],
+	["Salz", "Kenney", "alati", 0.15], ["Pfeffer", "Kenney", "piperi", 0.15], ["Orange", "Kenney", "portokali", 0.16], ["Wassermelone", "Kenney", "karpouzi", 0.2],
+	["Erdbeere", "Kenney", "fraoula", 0.15], ["Kirschen", "Kenney", "kerasi", 0.16], ["Paprika", "Kenney", "piperia", 0.18], ["Salami", "Kenney", "salami", 0.22],
+	["Löffel", "Kenney", "koutali", 0.22], ["Gabel", "Kenney", "pirouni", 0.22], ["Knoblauch", "Poly by Google", "skordo", 0.15], ["Gurke", "Quaternius", "angouri", 0.22],
+	["Zwiebel geschn.", "KayKit", "kremmydi/", 0.19], ["Kartoffel geschn.", "KayKit", "patata/", 0.17], ["Tomate geschn.", "KayKit", "ntomata/", 0.2], ["Käse geschn.", "KayKit", "tyri/", 0.17],
+	["Melone geschn.", "Kenney", "karpouzi/", 0.21], ["Paprika geschn.", "Kenney", "piperia/", 0.2]]
+
+
+func _compare() -> void:
+	const COLS := 3   # Paare je Zeile
+	const PER := 6    # Paare je Bild
+	var k: Node3D = f.k
+	k.world.visible = true
+	for page in ceili(COMPARE.size() / float(PER)):
+		if stage:
+			stage.free()
+		stage = Node3D.new()
+		stage.position = AT + Vector3(0, 0.0, 0)
+		k.add_child(stage)
+		k.world.dish_label.visible = false
+		Items.box(stage, Vector3(3.4, 0.02, 3.4), Vector3(0, -0.01, -0.5), Color(0.86, 0.82, 0.74))
+		for i in PER:
+			var n := page * PER + i
+			if n >= COMPARE.size():
+				break
+			var c: Array = COMPARE[n]
+			var at := Vector3((i % COLS - 1) * 0.7, 0, (i / COLS - 0.5) * 0.56)
+			Items.box(stage, Vector3(0.68, 0.004, 0.54), at + Vector3(0, 0.0, 0.0), Color(0.97, 0.95, 0.9) if (i + i / COLS) % 2 else Color(0.92, 0.89, 0.82))
+			for side in 2:
+				Items.own_now = side == 1
+				var id: String = c[2]
+				var v := Items.visual(id.trim_suffix("/"), id.ends_with("/"))
+				Items.own_now = Items.OWN
+				var b := Items.bounds(v, Transform3D())
+				var fit: float = c[3] / b.get_longest_axis_size()
+				v.scale = Vector3.ONE * fit
+				v.position = at + Vector3(-0.17 if side == 0 else 0.17, 0.003, 0.02) - Vector3(b.get_center().x, 0, b.get_center().z) * fit
+				stage.add_child(v)
+				_text("Paket: " + str(c[1]) if side == 0 else "selbst gebaut", at + Vector3(-0.17 if side == 0 else 0.17, 0.006, 0.235), 0.0006)
+			_text(c[0], at + Vector3(0, 0.006, 0.16), 0.00095)
+		# ohne Fluchtung: überall gleich groß, Schrift gerade
+		f.cam(AT + Vector3(0, 1.4, 1.2), AT + Vector3(0, 0.04, 0.0), 36.0)
+		f._cam.set_orthogonal(1.2, 0.03, 20.0)
+		await _shot("compare_%d" % (page + 1))
+		f._cam.set_perspective(45.0, 0.03, 1000.0)
+
+
+func _text(t: String, at: Vector3, px: float) -> void:
+	var l := World.label(stage, t, at, px)
+	l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	l.rotation.x = -PI / 2.0
 
 
 func _items() -> void:
