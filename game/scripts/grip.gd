@@ -45,7 +45,7 @@ const TABLE := {
 	"piato": {"pos": Vector3(0.21, -0.27, -0.5)},
 	"bol": {"pos": Vector3(0.21, -0.27, -0.49)},
 	"feta": {"pos": Vector3(0.21, -0.26, -0.48)},
-	"tigani": {"kind": "fist", "at": Vector3(0, 0.05, 0.21), "r": 0.014, "rigid": true, "s": 0.8, "heavy": 0.6,
+	"tigani": {"kind": "fist", "at": Vector3(0, 0.066, 0.21), "r": 0.014, "rigid": true, "s": 0.8, "heavy": 0.6,
 		"pos": Vector3(0.24, -0.27, -0.4), "hand": Vector3(0.1, 0.1, -0.5), "spin": 0.35},
 	"tapsi": {"kind": "two", "at": Vector3(0, 0.006, 0), "w": 0.17, "s": 0.85, "heavy": 0.4},
 	# Weiches und Großes: unten, mit beiden Händen
