@@ -4,12 +4,15 @@ extends RefCounted
 ## (Scheiben, Oliven, Gewürzkrümel), für die es keine passenden Modelle gibt.
 
 const Ing := preload("res://scripts/ingredients.gd")
+const Mesh3 := preload("res://scripts/scout/mesh3.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const H := "res://assets/house/"
+const F := "res://assets/furniture/"
 ## BloxBits-Modelle: dürfen ins Spiel, aber nicht als Dateien weitergegeben werden, deshalb fehlen sie im öffentlichen
 ## Repo (siehe .gitignore, tools/fetch_bloxbits.md). Immer über pick() laden, damit das Spiel auch ohne sie läuft.
 const BB := "res://assets/bloxbits/"
+const KK := "res://assets/kaykit/"
 
 const OLIVE := Color(0.2, 0.09, 0.16)          # Kalamata-Olive, dunkelviolett
 const SALAMI := Color(0.62, 0.13, 0.13)
@@ -65,14 +68,53 @@ static func model(path: String, size: float, cut_id := "") -> Node3D:
 			tint(fit(holder, K + "bottle-oil.glb", size), Color(1.0, 0.78, 0.16), true)
 		"blanket_red", "blanket_blue":
 			# zusammengelegte Decke
-			tint(fit(holder, H + "petseta.glb", size), Color("d9604f") if path == "blanket_red" else Color("5b82d0"), true)
+			var cloth := fit(holder, KK + "Textiles_A.gltf", size)
+			cloth.scale.y *= 0.7
+			tint(cloth, Color("d9604f") if path == "blanket_red" else Color("5b82d0"), true)
+		"towel":
+			# gefaltetes Handtuch, blau-weiß gestreift
+			fit(holder, KK + "towel_striped.scn", size).scale *= Vector3(1.35, 0.8, 1.0)
 		"clothes":
 			pass   # Farbe je nach Ding, siehe visual()
 		"toothpaste":
-			# Tube, die auf dem Deckel steht
-			fit(holder, H + "sampouan.glb", size, Vector3(0, 0, PI)).scale.z = 0.7
+			_toothpaste(holder, size)
 		"dogfood":
+			# Dose mit einem Knochen auf dem Etikett
 			tint(fit(holder, K + "can.glb", size), Color(0.45, 0.8, 0.95))
+			var bone := fit(holder, KK + "bone_A.gltf", size * 0.62)
+			bone.rotation.z = 0.35
+			bone.position += Vector3(size * 0.12, size * 0.38, size * 0.44)
+		"watering_can":
+			# Die Tülle zeigt nach +x. „Water“ ist das Wasser darin; decorate() in house.gd färbt es, wenn sie voll ist
+			var can := pick("farm/watering_can_parts", H + "potistiri.glb")
+			water_look(fit(holder, can, size, Vector3(0, -PI / 2.0 if can.begins_with(BB) else 0.0, 0)), false)
+		"basket":
+			var weave := pick("farm/basket", H + "kalathi.glb")
+			if weave.begins_with(BB):
+				fit(holder, weave, size).scale.y *= 1.5
+				# Henkel über die schmale Seite: ohne ihn sieht der Korb aus wie eine Schüssel
+				var arch: Array = []
+				for i in 13:
+					var a := PI * i / 12.0
+					arch.append(Vector3(cos(a) * size * 0.36, size * 0.34 + sin(a) * size * 0.42, 0))
+				gloss(mesh(holder, Mesh3.tube(arch, size * 0.028, 8), Vector3.ZERO, Color(0.86, 0.6, 0.27)), 0.7)
+			else:
+				fit(holder, weave, size)
+		"soap":
+			# rundes Stück Seife mit eingeprägtem Oval
+			gloss(mesh(holder, Mesh3.blob(Vector3(0.33, 0.17, 0.5) * size, 3.2, 14, 28), Vector3(0, size * 0.17, 0), Color(1.0, 0.62, 0.66)), 0.3)
+			gloss(mesh(holder, Mesh3.blob(Vector3(0.21, 0.05, 0.34) * size, 2.4, 8, 24), Vector3(0, size * 0.31, 0), Color(1.0, 0.78, 0.8)), 0.3)
+		"comb":
+			# türkis: das Braun des Modells verschwand auf dem braunen Schränkchen
+			tint(fit(holder, H + "xtena.glb", size), Color(0.2, 0.78, 0.74), true)
+		"seeds":
+			fit(holder, pick("farm/seed_bag", H + "sporoi.glb"), size)
+		"ball":
+			fit(holder, pick("beach/beach_ball", H + "bala.glb"), size)
+		"book":
+			# steht aufrecht, der Rücken zeigt nach +z
+			var book := pick("school/book", F + "book_single.gltf")
+			fit(holder, book, size, Vector3(0, 0, PI / 2.0) if book.begins_with(BB) else Vector3.ZERO)
 		"olive_jar":
 			# Glas mit Oliven darin
 			var jar := fit(holder, "res://assets/extra/jar_glass.glb", size)
@@ -128,6 +170,51 @@ static func model(path: String, size: float, cut_id := "") -> Node3D:
 			else:
 				fit(holder, path, size)
 	return holder
+
+
+## Wasser in der Gießkanne: voll = hellblau, leer = dunkel wie das Innere. Ergebnis: Gibt es das Teil überhaupt?
+static func water_look(node: Node, full: bool) -> bool:
+	var w := node.find_child("Water", true, false) as MeshInstance3D
+	if w == null:
+		return false
+	w.material_override = mat(Color(0.5, 0.82, 1.0) if full else Color(0.02, 0.16, 0.1))
+	if full:
+		gloss(w, 0.15)
+	return true
+
+
+static var _tube_mesh: ArrayMesh
+
+## Zahnpasta: weiße Tube mit rotem Streifen, steht auf dem Deckel, oben flach zugepresst.
+static func _toothpaste(parent: Node3D, size: float) -> void:
+	if _tube_mesh == null:
+		# Ringe: [Höhe, halbe Breite, halbe Tiefe, Farbe]
+		var white := Color(0.97, 0.97, 0.98)
+		var red := Color(0.9, 0.24, 0.24)
+		var mint := Color(0.3, 0.75, 0.72)
+		var rings := [[0.0, 0.0, 0.0, mint], [0.0, 0.095, 0.095, mint], [0.17, 0.09, 0.09, mint], [0.17, 0.14, 0.13, white], [0.21, 0.17, 0.15, white],
+			[0.42, 0.176, 0.14, white], [0.42, 0.177, 0.141, red], [0.6, 0.182, 0.115, red], [0.6, 0.181, 0.114, white], [0.9, 0.19, 0.03, white],
+			[0.9, 0.195, 0.014, mint], [1.0, 0.195, 0.014, mint], [1.0, 0.0, 0.0, mint]]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var n := 20
+		for r in rings.size() - 1:
+			for i in n:
+				for q in [[r, i], [r, i + 1], [r + 1, i + 1], [r, i], [r + 1, i + 1], [r + 1, i]]:
+					var ring: Array = rings[q[0]]
+					var a: float = TAU * float(q[1]) / n
+					var slope := Vector2(rings[r + 1][1] - rings[r][1], rings[r + 1][0] - rings[r][0]).normalized()
+					var flat := absf(slope.y) < 0.01
+					st.set_color(rings[r + 1][3] if r in [0, 2, 5, 7, 9] else ring[3])
+					st.set_normal(Vector3(0, -1.0 if r == 0 else 1.0, 0) if flat else Vector3(cos(a) / maxf(ring[1], 0.02), -slope.x / 0.17, sin(a) / maxf(ring[2], 0.02)).normalized())
+					st.add_vertex(Vector3(cos(a) * ring[1], ring[0], sin(a) * ring[2]))
+		st.index()
+		_tube_mesh = st.commit()
+	var m := mesh(parent, _tube_mesh, Vector3.ZERO, Color.WHITE)
+	m.scale = Vector3.ONE * size
+	(m.material_override as StandardMaterial3D).vertex_color_use_as_albedo = true
+	(m.material_override as StandardMaterial3D).vertex_color_is_srgb = true
+	gloss(m, 0.35)
 
 
 # ---------------------------------------------------------------- kleine Stücke

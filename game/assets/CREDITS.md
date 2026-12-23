@@ -1,5 +1,11 @@
 # 3D-Assets
 - KayKit Restaurant Bits, Furniture Bits – Kay Lousberg, CC0 (www.kaylousberg.com)
+- KayKit (kaykit/) – Kay Lousberg, CC0 (kaylousberg.itch.io): Resource Bits (Decke, Handtuch), Forest Nature Pack (Bäume,
+  Büsche, Gras), Mixed Bag 1 (Gitarre, Stoffhuhn, Zauberwürfel), Halloween Bits (Knochen,
+  Laterne am Pfosten). towel_striped.scn ist ein Teil von Textiles_Stack_Large_Colored aus Resource Bits
+- BloxBits (bloxbits/, nicht im Repo: darf nur im fertigen Spiel weitergegeben werden) – bloxbits.itch.io, kostenlose Fassungen:
+  Cartoon Farm, Beach, School, Office, Christmas, RPG Starter Kit, Food und Stylized Nature Pack
+- Bilder in den Rahmen und Spiegelglas (house/bilder.png, spiegel.png) – selbst gezeichnet (docs/bilder.svg)
 - Food Kit 2.0, Furniture Kit 2.0 (Hängelampe, Pflanzen, Toaster, Radio, Regal in kfurn/) – Kenney, CC0 (www.kenney.nl)
 - Stylized Nature MegaKit (Garten vor den Fenstern, nature/) – Quaternius, CC0 (quaternius.com)
 - Ultimate Food Pack (ChickenLeg) – Quaternius, CC0 laut OpenGameArt (das ZIP enthält keine Lizenzdatei)

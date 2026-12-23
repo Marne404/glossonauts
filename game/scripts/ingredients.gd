@@ -71,7 +71,7 @@ const ITEMS := {
 	"tilekontrol": {"gr": "το τηλεκοντρόλ", "acc": "το τηλεκοντρόλ", "g": "n", "color": Color(0.3, 0.3, 0.34), "model": H + "tilekontrol.glb", "size": 0.2, "single": true, "room": "living"},
 	"maxilari": {"gr": "το μαξιλάρι", "acc": "το μαξιλάρι", "g": "n", "color": Color(0.95, 0.8, 0.4), "model": F + "pillow_A.gltf", "size": 0.48, "single": true, "room": "living"},
 	"kouverta": {"gr": "η κουβέρτα", "acc": "την κουβέρτα", "g": "f", "color": Color(0.85, 0.35, 0.3), "model": "blanket_red", "size": 0.46, "single": true, "room": "living"},
-	"vivlio": {"gr": "το βιβλίο", "acc": "το βιβλίο", "g": "n", "color": Color(0.3, 0.5, 0.8), "model": F + "book_single.gltf", "size": 0.3, "single": true, "room": "living"},
+	"vivlio": {"gr": "το βιβλίο", "acc": "το βιβλίο", "g": "n", "color": Color(0.3, 0.5, 0.8), "model": "book", "size": 0.3, "single": true, "room": "living"},
 	"xeiristirio": {"gr": "το χειριστήριο", "acc": "το χειριστήριο", "g": "n", "color": Color(0.9, 0.9, 0.92), "model": H + "xeiristirio.glb", "size": 0.2, "single": true, "room": "living"},
 	# Το υπνοδωμάτιο (Kissen und Decke gibt es auch hier: gleiche Wörter, eigene Dinge)
 	"maxilari_y": {"gr": "το μαξιλάρι", "acc": "το μαξιλάρι", "g": "n", "color": Color(0.6, 0.75, 0.95), "model": F + "pillow_B.gltf", "size": 0.5, "single": true, "room": "bedroom"},
@@ -81,17 +81,17 @@ const ITEMS := {
 	"roucha_prasina": {"gr": "τα πράσινα ρούχα", "acc": "τα πράσινα ρούχα", "g": "np", "color": Color(0.31, 0.56, 0.29), "model": "clothes", "size": 0.34, "single": true, "room": "bedroom"},
 	"roucha_kitrina": {"gr": "τα κίτρινα ρούχα", "acc": "τα κίτρινα ρούχα", "g": "np", "color": Color(0.95, 0.77, 0.24), "model": "clothes", "size": 0.34, "single": true, "room": "bedroom"},
 	# Το μπάνιο
-	"sapouni": {"gr": "το σαπούνι", "acc": "το σαπούνι", "g": "n", "color": Color(0.95, 0.7, 0.65), "model": H + "sapouni.glb", "size": 0.13, "single": true, "room": "bathroom"},
+	"sapouni": {"gr": "το σαπούνι", "acc": "το σαπούνι", "g": "n", "color": Color(0.95, 0.7, 0.65), "model": "soap", "size": 0.13, "single": true, "room": "bathroom"},
 	"odontovourtsa": {"gr": "η οδοντόβουρτσα", "acc": "την οδοντόβουρτσα", "g": "f", "color": Color(0.45, 0.7, 0.95), "model": H + "odontovourtsa.glb", "size": 0.21, "single": true, "room": "bathroom"},
 	"odontokrema": {"gr": "η οδοντόκρεμα", "acc": "την οδοντόκρεμα", "g": "f", "color": Color(0.95, 0.3, 0.3), "model": "toothpaste", "size": 0.19, "single": true, "room": "bathroom"},
-	"petseta": {"gr": "η πετσέτα", "acc": "την πετσέτα", "g": "f", "color": Color(0.6, 0.8, 0.95), "model": H + "petseta.glb", "size": 0.32, "single": true, "room": "bathroom"},
+	"petseta": {"gr": "η πετσέτα", "acc": "την πετσέτα", "g": "f", "color": Color(0.3, 0.62, 0.92), "model": "towel", "size": 0.32, "single": true, "room": "bathroom"},
 	"sampouan": {"gr": "το σαμπουάν", "acc": "το σαμπουάν", "g": "n", "color": Color(0.93, 0.55, 0.7), "model": H + "dispenser.glb", "size": 0.24, "single": true, "room": "bathroom"},
-	"xtena": {"gr": "η χτένα", "acc": "τη χτένα", "g": "f", "color": Color(0.85, 0.5, 0.35), "model": H + "xtena.glb", "size": 0.2, "single": true, "room": "bathroom"},
+	"xtena": {"gr": "η χτένα", "acc": "τη χτένα", "g": "f", "color": Color(0.2, 0.78, 0.74), "model": "comb", "size": 0.2, "single": true, "room": "bathroom"},
 	# Ο κήπος
-	"potistiri": {"gr": "το ποτιστήρι", "acc": "το ποτιστήρι", "g": "n", "color": Color(0.95, 0.8, 0.35), "model": H + "potistiri.glb", "size": 0.42, "single": true, "room": "garden"},
-	"sporoi": {"gr": "οι σπόροι", "acc": "τους σπόρους", "g": "mp", "color": Color(0.85, 0.75, 0.55), "model": H + "sporoi.glb", "size": 0.2, "single": true, "room": "garden"},
-	"bala": {"gr": "η μπάλα", "acc": "την μπάλα", "g": "f", "color": Color(0.95, 0.95, 0.95), "model": H + "bala.glb", "size": 0.26, "single": true, "room": "garden"},
-	"kalathi": {"gr": "το καλάθι", "acc": "το καλάθι", "g": "n", "color": Color(0.85, 0.6, 0.45), "model": H + "kalathi.glb", "size": 0.38, "single": true, "room": "garden"},
+	"potistiri": {"gr": "το ποτιστήρι", "acc": "το ποτιστήρι", "g": "n", "color": Color(0.15, 0.62, 0.42), "model": "watering_can", "size": 0.42, "single": true, "room": "garden"},
+	"sporoi": {"gr": "οι σπόροι", "acc": "τους σπόρους", "g": "mp", "color": Color(0.85, 0.75, 0.55), "model": "seeds", "size": 0.2, "single": true, "room": "garden"},
+	"bala": {"gr": "η μπάλα", "acc": "την μπάλα", "g": "f", "color": Color(0.2, 0.45, 0.9), "model": "ball", "size": 0.26, "single": true, "room": "garden"},
+	"kalathi": {"gr": "το καλάθι", "acc": "το καλάθι", "g": "n", "color": Color(0.93, 0.72, 0.4), "model": "basket", "size": 0.38, "single": true, "room": "garden"},
 	"trofi": {"gr": "η σκυλοτροφή", "acc": "τη σκυλοτροφή", "g": "f", "color": Color(0.35, 0.6, 0.7), "model": "dogfood", "size": 0.17, "single": true, "room": "garden"},
 }
 
