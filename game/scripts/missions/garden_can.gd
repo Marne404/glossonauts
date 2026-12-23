@@ -532,6 +532,9 @@ func _soil_tick(delta: float) -> void:
 		return
 	if _dying < 0.0 and _front >= 0.0:
 		_wet = move_toward(_wet, 1.0, delta * 5.0)
+	if _dying < 0.0 and _t > _for:
+		# Kanne mittendrin weggelegt: der Rest wird trotzdem nass
+		_front = move_toward(maxf(_front, 0.0), 1.0, delta * 1.5)
 	var c: Vector3 = room.to_global(room.spots[_bed])
 	var end := _front if _front < 0.97 else 1.3
 	var a := c.x + _dir * -(BED.x + 0.4)

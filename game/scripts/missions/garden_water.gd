@@ -52,6 +52,9 @@ func end() -> void:
 	if is_instance_valid(can):
 		can.release()
 	bed.nod(SMELL, Vector3.ZERO, 0.0)
+	# mitten im Gießen abgebrochen: was schon wach war, richtet sich wieder nach dem Stand
+	if int(house.state[key]["flowers"]) == 0:
+		bed.show_all(false)
 
 
 ## Eine Blume nach der anderen, sobald das Wasser bei ihr ist
