@@ -790,6 +790,11 @@ func _place_of(key: String, what: String) -> Vector3:
 	return (rooms[key].things[what] as Node3D).global_position
 
 
+## Liegt dieser Weltpunkt auf dem Bildschirm?
+func is_tv(point: Vector3) -> bool:
+	return point.distance_to(rooms["living"].to_global(rooms["living"].spots["tv"])) < 0.8
+
+
 ## Passt der Klick zum Auftrag? Dann Schritt erledigen; kommt er zu früh, sagen, was zuerst dran ist.
 func _use_for_mission(who: int, key: String, what: String, uid: int, held: String) -> bool:
 	if finished[key]:
