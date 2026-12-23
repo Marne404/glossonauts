@@ -35,7 +35,7 @@ const ROOMS := {
 const PEOPLE := {
 	"living": {"gr": "ο Νίκος", "acc": "τον Νίκο", "name": "Νίκος", "look": {"skin": 0, "outfit": 7, "pants": 0, "hat": 0, "extra": 1, "face": 0, "pack": 0}},
 	"bedroom": {"gr": "η Ελένη", "acc": "την Ελένη", "name": "Ελένη", "look": {"skin": 3, "outfit": 3, "pants": 1, "hat": 0, "extra": 0, "face": 1, "pack": 0}},
-	"bathroom": {"gr": "ο Γιάννης", "acc": "τον Γιάννη", "name": "Γιάννης", "look": {"skin": 5, "outfit": 5, "pants": 2, "hat": 0, "extra": 0, "face": 2, "pack": 0}},
+	"bathroom": {"gr": "ο Γιάννης", "acc": "τον Γιάννη", "name": "Γιάννης", "hair": Color("743d1e"), "look": {"skin": 5, "outfit": 5, "pants": 2, "hat": 0, "extra": 0, "face": 2, "pack": 0}},
 	"garden": {"gr": "η Σοφία", "acc": "τη Σοφία", "name": "Σοφία", "look": {"skin": 1, "outfit": 1, "pants": 3, "hat": 2, "extra": 3, "face": 0, "pack": 0}},
 }
 

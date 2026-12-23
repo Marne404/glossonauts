@@ -10,6 +10,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Room := preload("res://scripts/room.gd")
 const MissionFx := preload("res://scripts/missions/mission_fx.gd")
 const NpcMotion := preload("res://scripts/npc_motion.gd")
+const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -271,6 +272,8 @@ func _make_npc(key: String) -> void:
 	var holder := Node3D.new()
 	rooms[key].add_child(holder)
 	holder.add_child(scout)
+	if who.has("hair"):
+		ScoutHair.put_on(scout, who["hair"])
 	var tag := label(holder, who["name"], Vector3(0, 1.86, 0), 0.0021)
 	tag.modulate = UI.SUN_LIGHT
 	# Sprechblase: der Wunsch steht über dem Kopf, bis er erfüllt ist
