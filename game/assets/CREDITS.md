@@ -67,6 +67,7 @@ gleich laut ausgesteuert; sonst unverändert.
 - Adding salt, Cut & peel a pumpkin – TinyWorlds, CC0 (https://opengameart.org/content/adding-salt,
   https://opengameart.org/content/cut-peel-a-pumpkin): shake, chop_2
 - radio_loop – eigene kleine Melodie, selbst erzeugt
+- ring (Wecker) – selbst erzeugt
 
 # Schriften (Lizenzen in ../fonts)
 - M PLUS Rounded 1c – The M+ FONTS Project Authors, SIL Open Font License 1.1
