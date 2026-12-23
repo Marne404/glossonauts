@@ -1,3 +1,5 @@
 game/.godot/
 game/build/
 *.tmp
+# BloxBits: nur im Build weitergeben, nicht als Dateien (Lizenz)
+game/assets/bloxbits/

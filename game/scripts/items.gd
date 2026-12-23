@@ -7,6 +7,9 @@ const Ing := preload("res://scripts/ingredients.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const H := "res://assets/house/"
+## BloxBits-Modelle: dürfen ins Spiel, aber nicht als Dateien weitergegeben werden, deshalb fehlen sie im öffentlichen
+## Repo (siehe .gitignore, tools/fetch_bloxbits.md). Immer über pick() laden, damit das Spiel auch ohne sie läuft.
+const BB := "res://assets/bloxbits/"
 
 const OLIVE := Color(0.2, 0.09, 0.16)          # Kalamata-Olive, dunkelviolett
 const SALAMI := Color(0.62, 0.13, 0.13)
@@ -240,6 +243,12 @@ static func specks(parent: Node3D, count: int, radius: float, y: float, color: C
 
 
 # ---------------------------------------------------------------- Modelle laden
+
+## Das BloxBits-Modell (z. B. "farm/watering_can"), wenn es da ist, sonst das bisherige.
+static func pick(bloxbits: String, old: String) -> String:
+	var p := BB + bloxbits + ".scn"
+	return p if ResourceLoader.exists(p) else old
+
 
 ## Lädt ein Modell, dreht es (`rot`), skaliert die längste Seite auf `size` und stellt es mittig auf den Ursprung.
 static func fit(parent: Node3D, path: String, size: float, rot := Vector3.ZERO) -> Node3D:

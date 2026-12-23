@@ -1,0 +1,28 @@
+# Animationen: wie sie gebaut und geprüft werden
+
+## Aufbau
+- **Aufträge** (Wohnzimmer, Schlafzimmer, Bad, Garten): je Auftrag eine Datei `scripts/missions/<raum>_<auftrag>.gd`, die
+  `mission_fx.gd` erweitert (dort steht jeder Einstiegspunkt: `begin, step_done, act, tick, hands, finish, end` und das Werkzeug
+  `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
+- **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
+- **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
+- **Eigene Hände** (Ego-Sicht): `player.gd`. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
+
+## Regeln
+- Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
+  Was die Klasse sehen soll, muss aus dem Zustand (`block()`) oder einem Ereignis (`_event_all`, `_act_all`) folgen.
+- Jede Animation kann jederzeit abgebrochen werden (anderer Auftrag, von vorn, Raum verlassen, Spieler weg): alles aufräumen,
+  keine Zugriffe auf freigegebene Nodes (in der Release-Version ein stiller Absturz): Tweens an den Node binden, `is_instance_valid`.
+- Läuft auf dem iPad im Browser (Compatibility-Renderer, keine Threads): je Bild nichts neu anlegen (keine Meshes, Materialien, Nodes),
+  CPUParticles3D statt GPU, höchstens ~60 Teilchen auf einmal, keine neuen Lichter mit Schatten, Durchsichtiges sparsam.
+- Schritte dürfen nicht spürbar langsamer werden: Der Spieler kann weitermachen, während die Animation ausklingt.
+- Text im Spiel nur Griechisch, in Unterrichtssprache; vorhandene Sätze (Vorgaben der Lehrkraft) nicht ändern. Keine Sprachausgabe.
+- Kommentare und Commits deutsch, knapp. Modelle nur aus lizenzierten Paketen; BloxBits nur über `Items.pick("farm/watering_can", altes_modell)`.
+- Stil: weich, rund, freundlich, mit Gewicht: Ausholen, Nachschwingen, Kontakt (Dinge liegen wirklich in der Hand, Füße auf dem Boden,
+  nichts schwebt oder steckt ineinander). Keine Blitze, kein Weißblenden, keine harten Striche.
+
+## Prüfen (immer unsichtbar, nie ein Fenster öffnen)
+- `tools/film.sh living/nap [ordner]` filmt einen Auftrag, `tools/film.sh cut` ein Drehbuch aus `tests/films/cut.gd`. Danach die PNG-Bögen ansehen
+  (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
+- Tests: `godot --headless --path . -s res://tests/house_test.gd` (Aufträge), `kitchen_logic_test.gd`, `kitchen_click_test.gd`, `hitbox_test.gd`, `input_test.gd`,
+  `net_test.gd` (Mehrspieler, Aufruf steht oben in der Datei). Neue Dateien mit `class_name` oder neue Assets: vorher `godot --headless --path . --import`.

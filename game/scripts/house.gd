@@ -8,6 +8,7 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Room := preload("res://scripts/room.gd")
+const MissionFx := preload("res://scripts/missions/mission_fx.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort, Drehung, Haltung]
@@ -58,6 +59,10 @@ var _dim := 1.0
 var _acts: Array = []        # laufende Handgriffe der Figuren: {"room", "act", "t", "for"}
 var _hide_ms := 0
 var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
+var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
+## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
+var fx_hides := {}
+var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
 var _turn := {}              # zählt mit, wie oft ein Auftrag begonnen hat (späte Handgriffe verfallen)
 
 
@@ -338,6 +343,7 @@ func tick(delta: float) -> void:
 		if _acts[i]["t"] > _acts[i]["for"]:
 			_acts.remove_at(i)
 	for key in npcs:
+		_fx_tick(key, delta)
 		_move_npc(key, delta)
 	_bear.visible = not hide_game.is_empty() and _visible.has(str(hide_game.get("room", "")))
 	if k.online_role != "client":
@@ -348,6 +354,53 @@ func tick(delta: float) -> void:
 			if hide_game["t"] > HINT_AFTER:
 				hide_game["hint"] = true
 				_changed_hide()
+
+
+## Animationen des laufenden Auftrags: vergleicht den Stand mit dem zuletzt gezeigten und ruft die passenden Stellen
+## auf. Läuft bei allen gleich, weil auch der Stand bei allen gleich ist.
+func _fx_tick(key: String, delta: float) -> void:
+	var seen: Dictionary = _fx_seen.get(key, {})
+	var now: Array = steps[key].keys()
+	if seen.is_empty() or seen["i"] != int(mission[key]) or (seen["done"] and not finished[key]) \
+			or not (seen["steps"] as Array).all(func(s): return now.has(s)):
+		if fx.has(key):
+			(fx[key] as MissionFx).drop_prop()
+			(fx[key] as MissionFx).end()
+			(fx[key] as Node).queue_free()
+		var path := "res://scripts/missions/%s_%s.gd" % [key, current(key)["key"]]
+		var f: MissionFx = (load(path) if ResourceLoader.exists(path) else MissionFx).new()
+		f.house = self
+		f.k = k
+		f.room = rooms[key]
+		f.key = key
+		f.m = current(key)
+		f.npc = npcs[key]
+		f.scout = npcs[key]["scout"]
+		rooms[key].add_child(f)
+		fx[key] = f
+		seen = {"i": int(mission[key]), "steps": [], "done": false}
+		_fx_seen[key] = seen
+		f.begin()
+	var f: MissionFx = fx[key]
+	for s in now:
+		if not (seen["steps"] as Array).has(s):
+			seen["steps"].append(s)
+			var parts := str(s).split(":")
+			f.step_done(int(parts[0]), int(steps[key][s]), parts[1] if parts.size() > 1 else "")
+	if finished[key] and not seen["done"]:
+		seen["done"] = true
+		f.finish()
+	f.t += delta
+	f.act_name = ""
+	for a in _acts:
+		if a["room"] == key:
+			f.act_name = a["act"]
+			f.act_t = a["t"]
+			f.act_for = a["for"]
+	if f.act_name == "" and f.prop_id != "" and f.prop_auto:
+		f.drop_prop()
+	if (rooms[key] as Node3D).visible:
+		f.tick(delta)
 
 
 func _move_npc(key: String, delta: float) -> void:
@@ -424,6 +477,15 @@ func _npc_hands(key: String, n: Dictionary) -> void:
 	scout.hand_goal[0] = goals[0]
 	scout.hand_goal[1] = goals[1]
 	# sichtbares Ding in der Hand
+	_npc_visual(key, n)
+	if fx.has(key) and (rooms[key] as Node3D).visible:
+		(fx[key] as MissionFx).hands(get_process_delta_time())
+
+
+func _npc_visual(key: String, n: Dictionary) -> void:
+	var scout: Scout = n["scout"]
+	var at := func(p: Vector3) -> Dictionary:
+		return {"pos": scout.to_global(p), "w": 1.0, "open": false}
 	if n["held"] != n["visual_id"]:
 		n["visual_id"] = n["held"]
 		if n["visual"] != null:
@@ -776,7 +838,8 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 	k._tell(who, text + ".")
 	var seconds := float(step.get("seconds", 0.0))
 	var to := _place_of(key, what)
-	if step.has("act"):
+	var flies: bool = step.get("item_to", "") in ["home", "npc"]
+	if step.has("act") and not flies:
 		_act_all(key, step["act"], seconds)
 	var finish := func():
 		for s in step.get("set", {}):
@@ -791,7 +854,7 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 			_mark(key, i, who, item)
 	match str(step.get("item_to", "")):
 		"home", "npc":
-			_give(uid, key, to, seconds, step["item_to"] == "home", finish)
+			_give(uid, key, to, seconds, step["item_to"] == "home", finish, step.get("act", ""))
 		_:
 			if seconds > 0.0:
 				if uid:
@@ -804,7 +867,7 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 
 
 ## Das Gehaltene geht zur Figur bzw. an seinen Bestimmungsort, bleibt dort `seconds` und kehrt dann an seinen Platz zurück.
-func _give(uid: int, key: String, to: Vector3, seconds: float, home: bool, finish: Callable) -> void:
+func _give(uid: int, key: String, to: Vector3, seconds: float, home: bool, finish: Callable, act_name := "") -> void:
 	var it: Dictionary = k.items[uid]
 	var node: Node3D = it["node"]
 	node.global_position = k._hand_anchor(it["holder"]) - Vector3(0, it["h"] * 0.5, 0)
@@ -812,6 +875,9 @@ func _give(uid: int, key: String, to: Vector3, seconds: float, home: bool, finis
 	it["holder"] = 0
 	var tw := node.create_tween()
 	k._arc(tw, node, node.global_position, to, 0.45, 0.2)
+	if act_name != "":
+		# der Handgriff beginnt, wenn das Ding bei der Figur angekommen ist
+		tw.tween_callback(_act_all.bind(key, act_name, seconds))
 	if seconds > 0.0:
 		# an den Händen der Figur mitbewegen
 		var scout: Scout = npcs[key]["scout"]
@@ -822,8 +888,10 @@ func _give(uid: int, key: String, to: Vector3, seconds: float, home: bool, finis
 	if home and k.sources.has(it["id"]):
 		var back: Vector3 = (k.source_looks[it["id"]] as Node3D).global_position
 		if seconds > 0.0:
+			var from := [to]
+			tw.tween_callback(func(): from[0] = node.global_position)
 			tw.tween_method(func(t: float):
-				node.global_position = to.lerp(back, t) + Vector3(0, sin(t * PI) * 0.3, 0), 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE)
+				node.global_position = (from[0] as Vector3).lerp(back, t) + Vector3(0, sin(t * PI) * 0.3, 0), 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE)
 	tw.tween_callback(func():
 		if k.items.has(uid):
 			k._remove_item(uid))
@@ -1006,6 +1074,13 @@ func act(text: String) -> void:
 	var room: Node3D = rooms[p[0]]
 	var seconds := clampf(float(p[2]), 0.2, 6.0)
 	_acts.append({"room": p[0], "act": p[1], "t": 0.0, "for": seconds})
+	if fx.has(p[0]):
+		var f: MissionFx = fx[p[0]]
+		f.act_name = p[1]
+		f.act_t = 0.0
+		f.act_for = seconds
+		if f.act(p[1], seconds):
+			return
 	if not room.visible:
 		return
 	var at := (npcs[p[0]]["node"] as Node3D).to_global(Vector3(0, 0.92, -0.42))

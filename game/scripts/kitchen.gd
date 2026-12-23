@@ -2768,7 +2768,8 @@ func _process(delta: float) -> void:
 			node.global_transform = goal
 			if it["holder"] == my_id:
 				my_held = it["id"]
-		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position)
+		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) \
+			and not (house.fx_hides.has(it["id"]) and int(it["holder"]) == 0)
 
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
