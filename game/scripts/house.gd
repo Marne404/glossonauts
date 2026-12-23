@@ -11,6 +11,7 @@ const Room := preload("res://scripts/room.gd")
 const MissionFx := preload("res://scripts/missions/mission_fx.gd")
 const NpcMotion := preload("res://scripts/npc_motion.gd")
 const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
+const HouseWindow := preload("res://scripts/house_window.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -56,7 +57,7 @@ var open_all := false
 
 var _walls: Array = []       # [Knoten, [Räume]]
 var _links: Array = []       # [Raum a, Raum b, Nummer der Tür]
-var _window := {}            # "open"/"closed" -> Wandstück
+var _window: HouseWindow       # Flügel und Vorhänge am Gartenfenster
 var _visible := {}
 var _seen := {}              # Raum -> bis wann noch sichtbar (die Tür fällt erst zu)
 var _bear: Node3D
@@ -190,8 +191,12 @@ func _build_walls() -> void:
 	_solid_wall(true, 4.25, -4.0, 4.0, 2.0)
 	_door("living", "kitchen", Vector3(2.8, 0, 4.25), PI, -1.5)
 	# Wohnzimmer | Garten
-	_window["open"] = _wall_piece("wall_window_open", -2, 12.75, PI, ["living", "garden"])
-	_window["closed"] = _wall_piece("wall_window_closed", -2, 12.75, PI, ["living", "garden"])
+	_wall_piece("wall_window_open", -2, 12.75, PI, ["living", "garden"])
+	_window = HouseWindow.new()
+	_window.position = Vector3(-2, 0, 12.75)
+	_window.sfx = k.sfx
+	add_child(_window)
+	_walls.append([_window, ["living", "garden"]])
 	_wall_piece("wall_doorway", 2, 12.75, PI, ["living", "garden"])
 	_solid_wall(true, 12.75, -4.0, 4.0, 2.0)
 	_door("garden", "living", Vector3(2.8, 0, 12.75), PI, -1.5)
@@ -338,18 +343,10 @@ func _look_around(force := false) -> void:
 		(rooms[key] as Node3D).visible = vis.has(key)
 	for w in _walls:
 		(w[0] as Node3D).visible = (w[1] as Array).any(func(r): return vis.has(r))
-	_show_window()
 
 
 func sees(at: Vector3) -> bool:
 	return _visible.has(Rooms.room_at(at))
-
-
-func _show_window() -> void:
-	var on := _visible.has("living") or _visible.has("garden")
-	var open: bool = int(state["living"]["window"]) == 1
-	(_window["open"] as Node3D).visible = on and open
-	(_window["closed"] as Node3D).visible = on and not open
 
 
 ## Jedes Bild (bei allen): Sichtbarkeit, Licht, Figuren, Handgriffe, Suchspiel.
@@ -506,7 +503,7 @@ func _npc_visual(key: String, n: Dictionary) -> void:
 func _show(key: String, what: String, instant := false) -> void:
 	var v := int(state[key][what])
 	if key == "living" and what == "window":
-		_show_window()
+		_window.set_open(v == 1, instant)
 		(rooms[key] as Node).shown["window"] = v
 		return
 	if key == "living" and what == "blanket":
@@ -651,6 +648,9 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	# im Dunkeln fände man für den nächsten Auftrag nichts
 	if key == "living" and not (m["setup"] as Dictionary).has("light"):
 		_put(key, "light", 1, 0)
+	# die Decke bleibt bei dem Auftrag, in dem man sie bekommt
+	if state[key].has("blanket") and not m["setup"].has("blanket"):
+		_put(key, "blanket", 0, 0)
 	# die Dinge dieses Raums liegen wieder an ihrem Platz (außer jemand hält sie)
 	for uid in k.items.keys():
 		var it: Dictionary = k.items[uid]

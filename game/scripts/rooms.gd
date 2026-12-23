@@ -113,7 +113,7 @@ const MISSIONS := {
 		{"key": "cold", "icon": "kouverta", "name": "Κρυώνω!", "setup": {"window": 1, "blanket": 0, "cushion": 0}, "mood": "cold", "npc": "sofa_sit", "done": "Ευχαριστώ! Τώρα δεν κρυώνω.", "steps": [
 			{"do": "set", "thing": "window", "is": [0], "text": "Κλείνω το παράθυρο"},
 			{"do": "take", "item": "kouverta", "text": "Παίρνω μια κουβέρτα"},
-			{"do": "use", "thing": "sofa", "item": "kouverta", "text": "Βάζω την κουβέρτα επάνω μου", "item_to": "home", "set": {"blanket": 1}, "mood": ""},
+			{"do": "use", "thing": ["sofa", "npc"], "item": "kouverta", "text": "Βάζω την κουβέρτα επάνω μου", "item_to": "home", "set": {"blanket": 1}, "mood": ""},
 		]},
 		{"key": "hot", "icon": "window", "name": "Ζεσταίνομαι!", "setup": {"window": 0, "blanket": 0}, "mood": "hot", "done": "Αχ, τι ωραία! Τώρα έχει δροσιά.", "steps": [
 			{"do": "set", "thing": "window", "is": [1], "text": "Ανοίγω το παράθυρο", "mood": ""},
