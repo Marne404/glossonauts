@@ -25,6 +25,8 @@ var _lamp: OmniLight3D
 var _fills: Array[OmniLight3D] = []
 var radio: Node3D          # radio.gd (nur im Wohnzimmer)
 var _screen: ShaderMaterial
+## Das Spiel der Konsole auf dem Fernseher (tv_game.gdshader): Startbild; gespielt wird in missions/living_games.gd
+var game: ShaderMaterial
 var telly: Node3D          # tv.gd (nur im Wohnzimmer)
 var _dog: AnimationPlayer
 var _tw := {}
@@ -287,6 +289,16 @@ func _living() -> void:
 	screen.position = TV_AT + Vector3(0, top + 0.2622 * kt, 0.0214 * kt + 0.006)
 	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(screen)
+	# Bild der Konsole: liegt vor dem Fernsehbild, solange sie an ist; sonst winzig dahinter (so ist der Shader schon übersetzt)
+	var play := MeshInstance3D.new()
+	play.mesh = q
+	game = ShaderMaterial.new()
+	game.shader = preload("res://scripts/tv_game.gdshader")
+	play.material_override = game
+	play.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	play.position = screen.position
+	add_child(play)
+	_parts["game"] = play
 	spots["tv"] = screen.position
 	thing("tv", Vector3(1.5, 0.95, 0.12), screen.position - Vector3(0, 0, 0.05))
 	var names: Array = []
@@ -345,7 +357,7 @@ func _living() -> void:
 	shell.position.y = 0.045
 	shell.material_override = Items.mat(Color(0.93, 0.94, 0.96))
 	con.add_child(shell)
-	Items.box(con, Vector3(0.3, 0.012, 0.004), Vector3(0, 0.045, 0.131), Color(0.14, 0.15, 0.2))
+	_parts["strip"] = Items.box(con, Vector3(0.3, 0.012, 0.004), Vector3(0, 0.045, 0.131), Color(0.14, 0.15, 0.2)).material_override
 	var led := Items.mesh(con, _ball(0.012), Vector3(0.13, 0.066, 0.127), Color(0.3, 0.33, 0.36))
 	_parts["led"] = led.material_override
 	thing("console", Vector3(0.44, 0.18, 0.32), con.position + Vector3(0, 0.08, 0))
@@ -1085,6 +1097,7 @@ func show_state(what: String, v: int, instant := false) -> void:
 			led.albedo_color = Color(0.3, 1.0, 0.45) if on else Color(0.3, 0.33, 0.36)
 			led.emission_enabled = on
 			led.emission = Color(0.2, 1.0, 0.4)
+			_show_game(on, tv, instant)
 		"living/light", "bedroom/lamp":
 			_lights(v == 1, sec)
 			if _parts.has("rocker"):
@@ -1173,6 +1186,32 @@ func show_state(what: String, v: int, instant := false) -> void:
 			(_parts["food"] as Node3D).visible = v == 1
 			if _dog != null:
 				_dog.play("Eating" if v == 1 else "Idle", 0.3)
+
+
+## Konsole an oder aus: Leuchtstreifen vorn am Gerät, und das Spiel erscheint auf dem Fernseher (außer es läuft ein Film).
+func _show_game(on: bool, tv: int, instant: bool) -> void:
+	var strip := _parts["strip"] as StandardMaterial3D
+	strip.emission_enabled = true
+	strip.emission = Color(0.25, 0.75, 1.0)
+	var pic := _parts["game"] as Node3D
+	var was := pic.scale.x > 0.5
+	var see := on and tv == 0
+	if instant:
+		strip.emission_energy_multiplier = 1.6 if on else 0.0
+	else:
+		_ease("strip", strip, "emission_energy_multiplier", 1.6 if on else 0.0, 0.7)
+	if see == was and not instant:
+		return
+	pic.scale = Vector3.ONE * (1.0 if see else 0.01)
+	pic.position.z = (spots["tv"] as Vector3).z + (0.002 if see else -0.02)
+	if instant or not see:
+		if _tw.has("boot"):
+			(_tw["boot"] as Tween).kill()
+		game.set_shader_parameter("boot", 1.0 if see else 0.0)
+	else:
+		game.set_shader_parameter("boot", 0.0)
+		_ease("boot", game, "shader_parameter/boot", 1.0, 1.5)
+		k.sfx.play("emote", to_global(pic.position))
 
 
 ## Pflanze da oder nicht; grow: nach delay Sekunden aus der Erde wachsen (mit leichtem Überschwingen).
