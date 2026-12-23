@@ -192,7 +192,7 @@ func _press_tick(delta: float) -> void:
 	var k := smoothstep(0.0, 0.09, _press) * (1.0 - smoothstep(0.14, PRESS, _press))
 	if _press > PRESS:
 		k = 0.0
-	v.rotation = Vector3(-0.2 * k, 0, 0)
+	v.rotation = Vector3(-0.12 * k, 0, 0)
 	v.position = Vector3(0, -0.008 * k, 0)
 	_lamp.visible = k > 0.15
 	if _lamp.visible:
@@ -208,8 +208,8 @@ func _press_tick(delta: float) -> void:
 func _remote() -> Node3D:
 	for uid in _room.k.items:
 		var it: Dictionary = _room.k.items[uid]
-		if it["id"] == "tilekontrol" and is_instance_valid(it["node"]) and (it["node"] as Node).get_child_count() > 0:
-			return (it["node"] as Node).get_child(0) as Node3D
+		if it["id"] == "tilekontrol" and is_instance_valid(it["visual"]):
+			return it["visual"] as Node3D
 	return null
 
 

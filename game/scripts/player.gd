@@ -4,11 +4,7 @@ extends CharacterBody3D
 const Items := preload("res://scripts/items.gd")
 const World := preload("res://scripts/world.gd")
 const SCOUT_SHADER := preload("res://shaders/scout.gdshader")
-## Drehung der Hand (Neigen, Gieren, Rollen um den Unterarm): in Ruhe Handrücken oben, Daumen innen;
-## beim Halten zur Seite gedreht, das Ding liegt an der Handinnenseite
-var pose_idle := Vector3(0.42, 0.42, -0.35)
-var pose_hold := Vector3(0.35, 0.3, -1.25)
-var pose_reach := Vector3(0.15, 0.1, -0.5)
+const HAND_SHADER := preload("res://shaders/hand.gdshader")
 const SPEED := 2.4
 ## Anlaufen und Abbremsen (m/s²): weich, aber ohne Rutschen
 const ACCEL := 16.0
@@ -18,9 +14,10 @@ const EYE := 1.6
 signal stepped
 const MOUSE_SENS := 0.002
 const GRAVITY := 9.8
-const PRESS := 0.42
-## Ruhelage der Hände relativ zur Kamera (links, rechts)
-const REST := [Vector3(-0.25, -0.25, -0.44), Vector3(0.24, -0.24, -0.45)]
+## Dicke der Hand bis zur Handfläche
+const PALM := 0.036
+## Leere Hände warten unten außerhalb des Bildes
+const AWAY := Vector3(0.3, -0.62, -0.34)
 
 var camera: Camera3D
 var pitch := 0.0
@@ -36,12 +33,15 @@ const TURN_SPEED := 2.1
 var controls_enabled := true
 const PAD_LOOK_SPEED := 2.6
 const PAD_DEADZONE := 0.2
-var hands: Array[Node3D] = []
+## Die beiden Hände (links, rechts): node, mitten, thumb, arm, sleeve, Materialien und ihr Zustand
+var hands: Array[Dictionary] = []
 var hand_goal := Vector3.INF   # Weltpunkt, nach dem die rechte Hand greift
 var hand_time := 0.0
-var press_time := 0.0          # drückt gerade einen Knopf auf dem, was sie hält (press)
+var _wave := 0.0               # winken (Emote)
 ## Hält die rechte Hand gerade etwas? (setzt kitchen.gd)
 var holding := false
+## Folgt eine Hand gerade einem Ding in der Welt? (dann zieht holding.gd sie nach den Tweens noch einmal nach)
+var touching := false
 ## Haut- und Ärmelfarbe wie bei der eigenen Spielfigur (Scout, siehe kitchen.gd)
 var _skin_mat := ShaderMaterial.new()
 var _sleeve_mat := ShaderMaterial.new()
@@ -49,10 +49,19 @@ var _bob := 0.0      # Schrittphase
 var _steps := 0      # schon gemeldete Schritte
 var _bob_w := 0.0    # wie stark gerade gegangen wird
 var _t := 0.0
-var _hand_parts: Array[Dictionary] = []
-## Wie in „Fern“: leere Hände sind nicht im Bild. Die rechte Hand kommt von unten herein, wenn sie
-## nach etwas greift oder etwas hält, und gleitet danach wieder hinaus (0 = weg, 1 = ganz da).
-var _show: Array[float] = [0.0, 0.0]
+## Trägheit: Gehaltenes bleibt beim Drehen etwas zurück, gibt beim Ankommen und Landen nach (Federn)
+var _lag := Vector3.ZERO
+var _lag_v := Vector3.ZERO
+var _turned := 0.0
+var _tilted := 0.0
+var _fall := 0.0
+var _dip := 0.0      # Blick gibt beim Landen nach
+var _dip_v := 0.0
+var _lunge := Vector3.ZERO
+var _glow := 0.18
+var _outside := false
+var _skin := Color.WHITE
+var _outfit := Color.WHITE
 
 
 func _ready() -> void:
@@ -61,14 +70,16 @@ func _ready() -> void:
 	add_child(camera)
 	camera.current = true
 	camera.near = 0.03
-	for m in [_skin_mat, _sleeve_mat]:
-		m.shader = SCOUT_SHADER
+	_skin_mat.shader = SCOUT_SHADER
+	_sleeve_mat.shader = SCOUT_SHADER
 	_sleeve_mat.set_shader_parameter("cloth", 1.0)
 	# Die Hände sind dicht vor der Kamera und oft im eigenen Schatten: etwas Eigenleuchten,
 	# damit die Hautfarbe überall wie bei der Figur aussieht (im Browser sonst grau)
-	var glow := 0.5 if OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK") else 0.18
+	_glow = 0.5 if OS.has_feature("web") or OS.has_environment("GLOSSO_WEB_LOOK") else 0.18
 	for m in [_skin_mat, _sleeve_mat]:
-		m.set_shader_parameter("emission", glow)
+		m.set_shader_parameter("emission", _glow)
+	for i in 2:
+		_build_hand(i, _glow)
 	set_look(Scout.SKIN_COLORS[10], Scout.OUTFIT_COLORS[2])
 	# 1 = Wände und Möbel, 8 = offene Türen und Schubladen
 	collision_mask = 1 | 8
@@ -82,47 +93,49 @@ func _ready() -> void:
 	cs.shape = cap
 	cs.position = Vector3(0, 0.9, 0)
 	add_child(cs)
-	for i in 2:
-		_build_hand(i)
+	# vor kitchen.gd: erst der Blick, dann die Dinge in der Hand, dann die Hände
+	process_priority = -1
 
 
-## Hände im Stil der Spielfiguren: Fäustling mit Daumen am Unterarm (wie Scout._build_arm).
-## Aufbau: hand (Position vor der Kamera) -> mirror (links gespiegelt) -> pivot (Drehung am Handgelenk)
-## Achsen im Pivot: Finger nach vorn (-Z), Handrücken nach oben (+Y), Daumen nach innen (-X bei der rechten Hand)
-func _build_hand(i: int) -> void:
-	var hand := Node3D.new()
-	hand.position = REST[i]
-	camera.add_child(hand)
+## Hände im Stil der Spielfiguren: Fäustling mit Daumen am Unterarm (wie Scout._build_arm), die Finger biegen sich
+## (hand.gdshader). Achsen: Finger nach vorn (-Z), Handrücken nach oben (+Y), Daumen nach innen (-X bei der rechten Hand);
+## die linke Hand ist gespiegelt. Der Unterarm hängt nicht starr daran, sondern läuft vom Handgelenk zur Schulter.
+func _build_hand(i: int, glow: float) -> void:
+	var node := Node3D.new()
+	node.visible = false
+	camera.add_child(node)
 	var mirror := Node3D.new()
 	mirror.scale = Vector3(-1.0 if i == 0 else 1.0, 1.0, 1.0)
-	hand.add_child(mirror)
-	var pivot := Node3D.new()
-	mirror.add_child(pivot)
-	# Unterarm wie bei den Figuren (kurze Ärmel): vom Ellbogen (hinten unten) zum Handgelenk schmaler
-	var arm := _part(pivot, Mesh3.capsule(0.052, 0.038, 0.34, 20), _skin_mat)
-	arm.rotation.x = PI / 2.0
-	arm.position = Vector3(0, -0.004, 0.34)
-	# Ärmel der Kochjacke am Ellbogen (meist schon außerhalb des Bildes)
-	var sleeve := _part(pivot, Mesh3.capsule(0.075, 0.072, 0.08, 20), _sleeve_mat)
-	sleeve.rotation.x = PI / 2.0
-	sleeve.position = Vector3(0, 0, 0.42)
-	# Fäustling wie bei den Figuren: rund, etwas flach, die Finger leicht nach unten gekrümmt
-	var mitten := _part(pivot, Mesh3.blob(Vector3(0.058, 0.044, 0.064), 2.2, 12, 18), _skin_mat)
-	mitten.position = Vector3(0, -0.002, -0.052)
-	mitten.rotation.x = -0.12
-	# Daumen: eigener runder Finger an der Innenseite, schräg nach vorn
-	var thumb_root := Node3D.new()
-	thumb_root.position = Vector3(-0.047, -0.012, -0.022)
-	pivot.add_child(thumb_root)
-	var thumb := _part(thumb_root, Mesh3.blob(Vector3(0.021, 0.02, 0.034), 2.0, 8, 12), _skin_mat)
-	thumb.position = Vector3(0, 0, -0.026)
-	# Griffpunkt: an der Handinnenseite
-	var grip := Node3D.new()
-	grip.name = "Grip"
-	grip.position = Vector3(0.0, -0.068, -0.062)
-	pivot.add_child(grip)
-	hands.append(hand)
-	_hand_parts.append({"pivot": pivot, "mitten": mitten, "thumb": thumb_root, "grip": grip, "curl": 0.3})
+	node.add_child(mirror)
+	var mats: Array[ShaderMaterial] = []
+	for j in 2:
+		var m := ShaderMaterial.new()
+		m.shader = HAND_SHADER
+		m.set_shader_parameter("emission", glow)
+		mats.append(m)
+	mats[1].set_shader_parameter("start", -0.012)
+	mats[1].set_shader_parameter("len", 0.06)
+	# Fäustling: rund, etwas flach; die Pole der Kugel liegen an Fingerspitzen und Handgelenk, damit er sich glatt biegt
+	var along := Transform3D(Basis(Vector3.RIGHT, PI / 2.0))
+	var mitten := _part(mirror, Mesh3.blob(Vector3(0.054, 0.079, PALM + 0.002), 2.25, 20, 18, along), mats[0])
+	mitten.position = Vector3(0, 0, -0.064)
+	mats[0].set_shader_parameter("start", 0.018)
+	mats[0].set_shader_parameter("len", 0.1)
+	var thumb := Node3D.new()
+	thumb.position = Vector3(-0.04, -0.008, -0.022)
+	mirror.add_child(thumb)
+	var tip := _part(thumb, Mesh3.blob(Vector3(0.02, 0.041, 0.019), 2.1, 12, 12, along), mats[1])
+	tip.position = Vector3(0, 0, -0.03)
+	# Unterarm: Länge 1 in -Y, wird auf den Abstand zur Schulter gestreckt; Ärmel der Kochjacke am Ellbogen
+	var arm := _part(camera, Mesh3.lathe([Vector2(0.058, -1.0), Vector2(0.054, -0.6), Vector2(0.046, -0.3), Vector2(0.038, -0.08),
+		Vector2(0.036, 0.0), Vector2(0.03, 0.02), Vector2(0.0, 0.03)], 20), _skin_mat)
+	var sleeve := _part(camera, Mesh3.lathe([Vector2(0.07, -1.0), Vector2(0.074, -0.75), Vector2(0.073, -0.7), Vector2(0.066, -0.68),
+		Vector2(0.045, -0.685)], 20), _sleeve_mat)
+	arm.visible = false
+	sleeve.visible = false
+	hands.append({"node": node, "arm": arm, "sleeve": sleeve, "thumb": thumb, "mats": mats, "curl": 0.3, "bend": -1.0,
+		"meshes": [mitten, tip, arm, sleeve],
+		"key": "", "from": _away(i), "cur": _away(i), "goal": _away(i), "k": 1.0, "for": 0.3})
 
 
 func _part(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
@@ -134,34 +147,51 @@ func _part(parent: Node3D, mesh: Mesh, mat: Material) -> MeshInstance3D:
 	return mi
 
 
-## Greifen: 0 = offen (Daumen abgespreizt, Hand flach), 1 = zu (Daumen anliegend, Hand gewölbt).
-func _apply_curl(part: Dictionary, curl: float) -> void:
-	var thumb: Node3D = part["thumb"]
-	thumb.rotation = Vector3(lerpf(0.05, -0.35, curl), lerpf(0.75, 0.15, curl), 0.0)
-	var mitten: Node3D = part["mitten"]
-	mitten.rotation.x = lerpf(0.0, -0.4, curl)
-	mitten.scale = Vector3(1.0, 1.0, lerpf(1.06, 0.92, curl))
-
-
 func set_look(skin: Color, outfit: Color) -> void:
+	_skin = skin
+	_outfit = outfit
+	if _outside:
+		skin = skin.darkened(0.3)
+		outfit = outfit.darkened(0.3)
 	_skin_mat.set_shader_parameter("color", skin)
+	for h in hands:
+		for m in h["mats"]:
+			(m as ShaderMaterial).set_shader_parameter("color", skin)
 	_sleeve_mat.set_shader_parameter("color", outfit)
 
 
-## Punkt, an dem ein gehaltenes Ding sitzt (zwischen den Fingern der rechten Hand).
+## Im Garten scheint die Sonne auf die Hände: dort kein Eigenleuchten und etwas dunkler (sonst werden sie weiß).
+func set_outside(on: bool) -> void:
+	if on == _outside:
+		return
+	_outside = on
+	set_look(_skin, _outfit)
+	var mats: Array = [_skin_mat, _sleeve_mat]
+	for h in hands:
+		mats.append_array(h["mats"])
+	for m: ShaderMaterial in mats:
+		m.set_shader_parameter("emission", 0.05 if on else _glow)
+
+
+## Mitte der rechten Handfläche in der Welt
 func grip_point() -> Vector3:
-	return (_hand_parts[1]["grip"] as Node3D).global_position
+	return camera.global_transform * ((hands[1]["cur"] as Transform3D) * Vector3(0, -PALM, -0.066))
 
 
-## Die rechte Hand greift kurz zu einem Punkt in der Welt.
+## Kurz zu einem Punkt in der Welt greifen: leer mit den Fingerspitzen, sonst rückt das Gehaltene dorthin.
 func reach(point: Vector3, seconds := 0.45) -> void:
 	hand_goal = point
 	hand_time = seconds
 
 
-## Die rechte Hand hält etwas nach vorn und drückt darauf einen Knopf (Fernbedienung).
-func press() -> void:
-	press_time = PRESS
+## Die rechte Hand winkt (Emotes)
+func wave(seconds := 1.1) -> void:
+	_wave = seconds
+
+
+## Kleiner Stoß für das Gehaltene (Ankommen, Abbremsen), in Blickrichtung (x rechts, y hoch, z zurück)
+func kick(v: Vector3) -> void:
+	_lag_v += v
 
 
 func _process(delta: float) -> void:
@@ -177,46 +207,183 @@ func _process(delta: float) -> void:
 		pitch = clampf(pitch - look.y, -1.2, 1.2)
 		camera.rotation.x = pitch
 	hand_time -= delta
-	press_time = maxf(press_time - delta, 0.0)
+	_wave -= delta
 	# leichtes Atmen und Mitschwingen beim Gehen
 	_t += delta
 	var walk := clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
 	_bob_w = lerpf(_bob_w, walk, 1.0 - exp(-6.0 * delta))
 	_bob += delta * 9.0 * _bob_w
+	_springs(delta)
 	# Der Blick wippt beim Gehen ganz leicht mit (kaum sichtbar, aber die Bewegung fühlt sich echter an)
-	camera.position = Vector3(cos(_bob) * 0.006 * _bob_w, EYE - absf(sin(_bob)) * 0.014 * _bob_w, 0)
+	camera.position = Vector3(cos(_bob) * 0.006 * _bob_w, EYE - absf(sin(_bob)) * 0.014 * _bob_w + _dip, 0)
 	if int(_bob / PI) != _steps:
 		_steps = int(_bob / PI)
 		if _bob_w > 0.4 and is_on_floor():
 			stepped.emit()
-	for i in 2:
-		var side := -1.0 if i == 0 else 1.0
-		var sway := Vector3(sin(_t * 1.1 + i) * 0.003, sin(_t * 2.2 + i * 0.7) * 0.004, 0.0)
-		sway += Vector3(cos(_bob + i * PI) * 0.008 * side, -absf(sin(_bob + i * PI)) * 0.016, sin(_bob + i * PI) * 0.01) * _bob_w
-		var want := 1.0 if i == 1 and (holding or hand_time > 0.0) else 0.0
-		_show[i] = move_toward(_show[i], want, delta * (6.0 if want > 0.0 else 3.0))
-		var hide := 1.0 - _show[i]
-		hide = hide * hide * (3.0 - 2.0 * hide)
-		var target: Vector3 = REST[i] + sway + Vector3(0.04 * side, -0.32, 0.06) * hide
-		hands[i].visible = _show[i] > 0.0
-		if i == 1 and hand_time > 0.0:
-			var local := camera.to_local(hand_goal)
-			# Armlänge begrenzen, damit die Hand am Arm bleibt
-			target = REST[i] + (local - REST[i]).limit_length(0.75)
-		if i == 1 and press_time > 0.0 and hand_time <= 0.0:
-			target += Vector3(-0.045, 0.045, -0.055) * smoothstep(0.0, 0.16, press_time)
-		hands[i].position = hands[i].position.lerp(target, 1.0 - exp(-14.0 * delta))
-		var part: Dictionary = _hand_parts[i]
-		var reaching := i == 1 and hand_time > 0.0
-		var hold := i == 1 and holding and not reaching
-		var curl_goal := 0.05 if reaching else (0.62 if hold else 0.28)
-		if hold and press_time > 0.12 and press_time < 0.3:
-			curl_goal = 1.0
-		part["curl"] = lerpf(part["curl"], curl_goal, 1.0 - exp(-12.0 * delta))
-		_apply_curl(part, part["curl"])
-		var pivot: Node3D = part["pivot"]
-		var pose: Vector3 = pose_reach if reaching else (pose_hold if hold else pose_idle)
-		pivot.quaternion = pivot.quaternion.slerp(Quaternion.from_euler(pose), 1.0 - exp(-12.0 * delta))
+
+
+## Trägheit der Hände und des Blicks (in kleinen Schritten, damit es auch bei wenigen Bildern je Sekunde ruhig bleibt).
+func _springs(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	var turn := clampf(angle_difference(_turned, rotation.y) / delta, -7.0, 7.0)
+	var nod := clampf((pitch - _tilted) / delta, -5.0, 5.0)
+	_turned = rotation.y
+	_tilted = pitch
+	var v := global_basis.inverse() * velocity
+	var goal := Vector3(clampf(turn * 0.0085 - v.x * 0.007, -0.05, 0.05), clampf(-nod * 0.007, -0.03, 0.03), clampf(v.z * 0.006, -0.02, 0.02))
+	if is_on_floor():
+		if _fall < -1.2:
+			_dip_v += maxf(_fall, -5.0) * 0.12
+			_lag_v.y += maxf(_fall, -5.0) * 0.12
+		_fall = 0.0
+	else:
+		_fall = velocity.y
+	var reachto := Vector3.ZERO
+	if holding and hand_time > 0.0:
+		reachto = (camera.to_local(hand_goal) - Vector3(0.2, -0.22, -0.45)).limit_length(0.2)
+	var left := minf(delta, 0.1)
+	while left > 0.0:
+		var d := minf(left, 1.0 / 120.0)
+		left -= d
+		_lag_v += ((goal - _lag) * 130.0 - _lag_v * 15.0) * d
+		_lag += _lag_v * d
+		_dip_v += (-_dip * 150.0 - _dip_v * 18.0) * d
+		_dip += _dip_v * d
+		_lunge = _lunge.lerp(reachto, 1.0 - exp(-13.0 * d))
+
+
+# ---------------------------------------------------------------- Hände (gerechnet in holding.gd)
+
+## Schulter (Weltpunkt): von hier kommt der Arm ins Bild, von hier aus zählt seine Reichweite.
+func shoulder(h: int) -> Vector3:
+	return camera.to_global(_shoulder(h))
+
+
+func _shoulder(h: int) -> Vector3:
+	return Vector3((0.27 if h == 1 else -0.27) * lerpf(_narrow(), 1.0, 0.5), -0.52, 0.1)
+
+
+## Schmales Bild (Tablet hochkant, 4:3): alles rückt etwas zur Mitte, damit die Hand nicht aus dem Bild fällt.
+func _narrow() -> float:
+	var size := get_viewport().get_visible_rect().size
+	return clampf(size.x / maxf(size.y, 1.0) / 1.6, 0.5, 1.12)
+
+
+## Drehung für Gehaltenes: aufrecht, dem Körper nach; vom Nicken des Kopfs geht nur wenig mit.
+func hold_frame() -> Basis:
+	return Basis(Vector3.UP, rotation.y + _lag.x * 1.6) * Basis(Vector3.RIGHT, pitch * 0.2 - _lag.y * 1.5) * Basis(Vector3.BACK, -_lag.x * 1.2)
+
+
+## Wo der Griffpunkt eines Dings vor der Kamera hängt (Welt), mit Atmen, Schritten und Trägheit.
+func hold_point(g: Dictionary, shift := Vector3.ZERO) -> Vector3:
+	var at: Vector3 = g["pos"]
+	at.x *= _narrow()
+	var heavy: float = 1.0 + 0.5 * float(g["heavy"])
+	at += Vector3(sin(_t * 1.1) * 0.002, sin(_t * 1.9) * 0.0035, 0.0)
+	at += Vector3(cos(_bob) * 0.007, -absf(sin(_bob)) * 0.013 * heavy, sin(_bob) * 0.005) * _bob_w
+	return camera.to_global(at + _lag * heavy + _lunge + shift)
+
+
+## Hand h greift von vorn oben an einen Punkt der Welt (r = so dick ist es dort).
+func over(h: int, point: Vector3, r := 0.0) -> Transform3D:
+	var sd := 1.0 if h == 1 else -1.0
+	var dir := (point - shoulder(h)).normalized()
+	if absf(dir.y) > 0.96:
+		dir = (dir - global_basis.z * 0.3).normalized()
+	var b := Basis.looking_at(dir, Vector3.UP) * Basis.from_euler(Vector3(0.1, 0.12 * sd, -0.35 * sd))
+	return Transform3D(b, point - b * Vector3(0, -PALM - r, -0.085))
+
+
+func _away(h: int) -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(0.6, 0.3 if h == 1 else -0.3, -0.5 if h == 1 else 0.5)),
+		AWAY * Vector3(1.0 if h == 1 else -1.0, 1, 1))
+
+
+## Ziele der beiden Hände für dieses Bild. goals[h] = {} (nichts zu tun) oder {xf (Welt), bend, key, fast}.
+## Wechselt der Schlüssel, gleitet die Hand von dort, wo sie gerade ist, zum neuen Ziel; danach sitzt sie fest daran.
+func pose(goals: Array, delta: float) -> void:
+	touching = false
+	var inv := camera.global_transform.affine_inverse()
+	for h in 2:
+		var hand: Dictionary = hands[h]
+		var g: Dictionary = goals[h]
+		var key = "away"
+		var goal := _away(h)
+		var bend := 0.35
+		var secs := 0.34
+		if not g.is_empty():
+			key = g["key"]
+			goal = inv * (g["xf"] as Transform3D)
+			bend = g["bend"]
+			secs = g.get("secs", 0.13 if g.get("fast", false) else 0.17)
+			touching = true
+		elif h == 1 and _wave > 0.0:
+			key = "wave"
+			goal = Transform3D(Basis.from_euler(Vector3(1.35, 0.0, 0.1 + sin(_t * 13.0) * 0.38)), Vector3(0.2 * _narrow(), -0.1, -0.48))
+			bend = 0.1
+			secs = 0.2
+		elif h == 1 and hand_time > 0.0 and not holding:
+			key = "reach"
+			var to := camera.to_local(hand_goal)
+			to = _shoulder(h) + (to - _shoulder(h)).limit_length(1.15)
+			goal = inv * over(h, camera.to_global(to))
+			goal.origin += goal.basis * Vector3(0, -0.01, 0.045)
+			bend = 0.3
+			secs = 0.14
+		if typeof(key) != typeof(hand["key"]) or key != hand["key"]:
+			hand["key"] = key
+			hand["from"] = hand["cur"]
+			hand["k"] = 0.0
+			hand["for"] = secs
+		hand["goal"] = goal
+		hand["k"] = minf(float(hand["k"]) + delta / float(hand["for"]), 1.0)
+		var e: float = hand["k"]
+		# hinaus: weich anfahren; hin: sofort los und sanft ankommen
+		e = e * e * (3.0 - 2.0 * e) if key is String and key == "away" else 1.0 - pow(1.0 - e, 2.4)
+		var cur := goal
+		if hand["k"] < 1.0:
+			var a: Transform3D = hand["from"]
+			cur = Transform3D(Basis(a.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), e)), a.origin.lerp(goal.origin, e))
+		hand["cur"] = cur
+		var on: bool = not (key is String and key == "away" and hand["k"] >= 1.0)
+		var node: Node3D = hand["node"]
+		if node.visible != on:
+			node.visible = on
+			(hand["arm"] as Node3D).visible = on
+			(hand["sleeve"] as Node3D).visible = on
+		if on:
+			_draw_hand(h, cur, bend, delta)
+
+
+func _draw_hand(h: int, cur: Transform3D, bend: float, delta: float) -> void:
+	var hand: Dictionary = hands[h]
+	(hand["node"] as Node3D).transform = cur
+	var wrist := cur * Vector3(0, 0, -0.004)
+	var to := _shoulder(h) - wrist
+	var y := -to.normalized()
+	var x := y.cross(Vector3.BACK if absf(y.z) < 0.9 else Vector3.UP).normalized()
+	var arm := Transform3D(Basis(x, y * to.length(), x.cross(y)), wrist)
+	(hand["arm"] as Node3D).transform = arm
+	(hand["sleeve"] as Node3D).transform = arm
+	# Finger schließen sich beim Zugreifen und öffnen sich beim Loslassen schnell
+	hand["curl"] = lerpf(float(hand["curl"]), bend, 1.0 - exp(-20.0 * delta))
+	var c: float = hand["curl"]
+	if absf(c - float(hand["bend"])) > 0.004:
+		hand["bend"] = c
+		(hand["mats"][0] as ShaderMaterial).set_shader_parameter("bend", c)
+		(hand["mats"][1] as ShaderMaterial).set_shader_parameter("bend", clampf(c * 0.6, 0.0, 1.0))
+		# Daumen: offen abgespreizt, zu = den Fingern gegenüber
+		var shut := clampf((c - 0.2) / 1.6, 0.0, 1.0)
+		(hand["thumb"] as Node3D).rotation = Vector3(lerpf(-0.25, -1.05, shut) + 0.4 * clampf(1.0 - c * 5.0, 0.0, 1.0), lerpf(0.65, -0.25, shut), 0.0)
+
+
+## Nach dem Nachziehen (holding.refresh): die neuen Lagen noch in diesem Bild zeigen.
+func flush() -> void:
+	for hand in hands:
+		if (hand["node"] as Node3D).visible:
+			for n: Node3D in hand["meshes"]:
+				n.force_update_transform()
 
 
 ## Darf die Tastatur gerade gehen und drehen?

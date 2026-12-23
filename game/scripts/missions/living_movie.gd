@@ -230,8 +230,10 @@ func _adventure() -> void:
 		_both(Vector3(0.055, 0.97, -0.35), fear)
 	if slide > 0.0:
 		_both(Vector3(0.30, 0.80, -0.20), slide, true)
-	if cheer > 0.0:
-		_both(Vector3(0.43 - 0.03 * pump, 1.17 + 0.12 * pump, -0.08), cheer)
+	# Arme hoch über Winkel statt Zielpunkte: so kippt der Ellbogen beim Pumpen nicht um
+	for i in 2:
+		var sd := -1.0 if i == 0 else 1.0
+		scout.body["arm"][i] = Scout._blend_arm(scout.body["arm"][i], [2.75, sd * (0.5 + 0.12 * pump), 0.75 - 0.55 * pump, 0.0, 0.0, 0.0], cheer * _w)
 	if cheer > 0.3:
 		_face({"eyes": "star", "mouth": "open", "open": 0.9, "blush": 0.5, "brow_r": 0.8}, 0.3)
 	elif slide > 0.4:
