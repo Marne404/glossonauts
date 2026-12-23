@@ -1,7 +1,8 @@
 extends RefCounted
 ## Baut das Aussehen der Zutaten und kleine Hilfen für Modelle.
-## Zuerst BloxBits (weich, rund, satte Farben), sonst KayKit und Kenney. Was es bei BloxBits nicht gibt oder was zu
-## einem BloxBits-Modell passen muss (geschnittene Stücke, Flaschen, Dosen), ist im selben Stil gebaut: shapes.gd.
+## Zuerst BloxBits (weich, rund, satte Farben), dann KayKit, sonst Kenney & Co. (in Farbe und Schattierung an BloxBits
+## angeglichen: tools/kitchen_packs.gd → assets/kitchen). Selbst gebaut (shapes.gd) ist nur, was kein Paket klar zeigt:
+## Saft, Eis, Blech, die meisten geschnittenen Stücke und die Gerichte. Umschalten: OWN.
 
 const Ing := preload("res://scripts/ingredients.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
@@ -19,6 +20,30 @@ const OLIVE := Shapes.OLIVE
 const CUKE_SKIN := Shapes.CUKE
 const CUKE_FLESH := Color(0.81, 0.91, 0.56)
 const GARLIC := Color(0.98, 0.95, 0.85)
+
+
+## Selbst gebaute Formen (shapes.gd) statt der Paketmodelle: OWN = true für alle, oder einzelne Namen aus
+## assets/kitchen in OWN_ONLY, z. B. ["oil", "oregano", "watermelon", "melon_wedge"]. Danach die Kartenbilder neu machen (tools/icons.gd).
+const OWN := false
+const OWN_ONLY: Array[String] = []
+const PACKED := "res://assets/kitchen/"
+static var own_now := OWN   # nur der Vergleichsbogen (tests/films/kitchen_models.gd) schaltet hier um
+
+
+static func own(what: String) -> bool:
+	return own_now or what in OWN_ONLY
+
+
+## Das Mesh zu einem Namen: angeglichenes Paketmodell oder die eigene Form
+static func form(what: String) -> MeshInstance3D:
+	var path := PACKED + what + ".res"
+	if own(what) or not ResourceLoader.exists(path):
+		return Shapes.node(what)
+	var mi := MeshInstance3D.new()
+	mi.mesh = load(path)
+	if mi.mesh.surface_get_material(0) == null:
+		mi.mesh.surface_set_material(0, Shapes.material(0.38 if what in Shapes.GLOSSY else 0.7))
+	return mi
 
 
 ## Aussehen einer Zutat. Ursprung = Mitte der Unterseite.
@@ -53,7 +78,7 @@ const WHOLE := {
 const PLATE_FLAT := 0.62
 
 
-## Ein Modell aus einer Datei, eine Form aus shapes.gd ("shape:orange") oder eines der zusammengesetzten (siehe match).
+## Ein Modell aus einer Datei, eine Form ("shape:orange", siehe form) oder eines der zusammengesetzten (siehe match).
 static func model(path: String, size: float) -> Node3D:
 	var holder := Node3D.new()
 	if path.begins_with("shape:"):
@@ -162,6 +187,15 @@ static func model(path: String, size: float) -> Node3D:
 			for i in 6:
 				cuke_disc(holder, Vector3((i % 4 - 1.5 + (i / 4) * 1.0) * 0.05, 0.002 + (i % 4) * 0.004, (i / 4) * 0.05 - 0.015), 0.031) \
 					.rotation = Vector3(0, i, -0.12 if i % 4 else 0.0)
+		"salami":
+			shape(holder, "salami", size)
+			if not own("salami"):
+				# das Paketmodell ist eine ganze Wurst: vorn ein Anschnitt, damit man sieht, was es ist
+				salami_disc(holder, Vector3(size * 0.47, size * 0.155, 0), size * 0.15).rotation.z = -PI / 2.0
+		"potato_cut":
+			shape(holder, "potato_sticks" if own("potato") else "potato_cut", size)
+		"onion_cut" when not own("onion"):
+			shape(holder, "onion_cut", size * 1.25)
 		"onion_cut":
 			shape(holder, "onion_half", size * 0.82, Vector3(-size * 0.4, 0, -size * 0.1)).rotation = Vector3(0.12, 0, 0.1)
 			shape(holder, "onion_rings", size * 0.66, Vector3(size * 0.42, 0, size * 0.16))
@@ -200,14 +234,14 @@ static func whole(parent: Node3D, what: String, size: float) -> Node3D:
 	return node
 
 
-## Eine Form aus shapes.gd, längste Seite = size, Unterseite auf pos.
+## Eine Form (siehe form), längste Seite = size, Unterseite auf pos.
 static func shape(parent: Node3D, what: String, size: float, pos := Vector3.ZERO) -> Node3D:
 	var holder := Node3D.new()
 	holder.position = pos
 	parent.add_child(holder)
 	var wrap := Node3D.new()
 	holder.add_child(wrap)
-	_place_fitted(wrap, Shapes.node(what), size, Vector3.ZERO)
+	_place_fitted(wrap, form(what), size, Vector3.ZERO)
 	return holder
 
 
@@ -260,7 +294,7 @@ static func _toothpaste(parent: Node3D, size: float) -> void:
 
 ## Alle Scheiben: r = Radius, liegen mit der Unterseite auf pos.
 static func _piece(parent: Node3D, what: String, pos: Vector3, scl: float) -> Node3D:
-	var m := Shapes.node(what)
+	var m := form(what)
 	m.position = pos
 	m.scale = Vector3.ONE * scl
 	parent.add_child(m)

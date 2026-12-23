@@ -31,6 +31,7 @@ const House := preload("res://scripts/house.gd")
 const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
+const Holding := preload("res://scripts/holding.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -60,6 +61,8 @@ const TUG_REACH := 3.4
 
 var world: Node3D
 var player
+## Dinge in den Händen (holding.gd): wo sie sind und wo die Hände sitzen
+var holding
 var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
@@ -152,6 +155,9 @@ func _ready() -> void:
 	player = PlayerScript.new()
 	player.position = Vector3(0, 0, 2.2)
 	add_child(player)
+	holding = Holding.new()
+	holding.k = self
+	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
 	player.stepped.connect(func(): sfx.play("step", Vector3.INF, 0.14))
 	_load_my_look()
@@ -338,6 +344,7 @@ func _add_pile(id: String, crate: Vector3, area: Rect2, size: float, count: int)
 		crate + Vector3(area.get_center().x, maxf(b.size.y, 0.1) / 2.0, area.get_center().y), "source", 2)
 	sources[id] = body
 	body.set_meta("id", id)
+	body.set_meta("scale", k)
 	body.set_meta("label", Ing.ITEMS[id]["gr"])
 
 
@@ -534,6 +541,12 @@ func _on_message(from: int, data: Dictionary) -> void:
 			hud.say(str(data["say"][0]), str(data["say"][1]))
 		elif data.has("reach"):
 			_show_reach(int(data["reach"][0]), _vec(data["reach"], 1))
+		elif data.has("guide") and data["guide"] is Array and data["guide"].size() == 3:
+			holding.guide_item(int(data["guide"][0]), int(data["guide"][1]), clampf(float(data["guide"][2]), 0.0, 10.0))
+		elif data.has("knob") and data["knob"] is Array and data["knob"].size() == 2:
+			var i := int(data["knob"][1])
+			if i >= 0 and i < world.doors.size() and int(data["knob"][0]) != my_id:
+				holding.open_door(int(data["knob"][0]), i)
 		elif data.has("party"):
 			_confetti(str(data["party"]) if data["party"] is String else "")
 		elif data.has("looks") and data["looks"] is Dictionary:
@@ -692,7 +705,9 @@ func _interact(hit: Dictionary) -> void:
 		# mitten im Tauziehen: jeder Druck zieht
 		request("pull")
 		return
-	if kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "station", "use"]:
+	if kind == "door":
+		holding.open_door(my_id, int(body.get_meta("door")))
+	elif kind in ["source", "loose", "cutboard", "bowl", "player", "sink", "station", "use"]:
 		player.reach(hit.position)
 	match kind:
 		"door":
@@ -916,8 +931,11 @@ func perform(who: int, action: String, value: Variant) -> void:
 				world.set_door(i, not world.doors[i]["is_open"])
 				if world.doors[i].has("switch"):
 					_switch_by[world.doors[i]["switch"]] = who
-				var node: Node3D = world.doors[i]["nodes"][0]["node"]
-				_reach_fx(who, node.global_position)
+				if who != my_id:
+					# die eigene Hand ist schon seit dem Klick unterwegs
+					holding.open_door(who, i)
+				if online_role == "host":
+					net.send({"knob": [who, i]})
 				_tell(who, world.phrase(i))
 		"recipe":
 			# Nur wer die Küche leitet (Host bzw. beim Alleinspielen man selbst), wählt das Rezept
@@ -1036,7 +1054,7 @@ func _take(who: int, id: String, from_rack := false) -> void:
 	var uid := next_uid
 	next_uid += 1
 	_create_item(uid, id, false)
-	items[uid]["node"].global_position = _source_point(id, who)
+	_put_at_source(items[uid], who)
 	if slot >= 0:
 		# der vorderste Teller aus dem Gestell: er steht dort hochkant
 		rack[slot] = uid
@@ -1047,11 +1065,23 @@ func _take(who: int, id: String, from_rack := false) -> void:
 	_tell(who, "Παίρνω %s." % Ing.ITEMS[id]["acc"], _item_hint(items[uid]))
 
 
-## Von wo ein frisch genommenes Ding in die Hand kommt: von seinem Platz (Kiste, Fach, Schublade).
-func _source_point(id: String, who: int) -> Vector3:
-	if sources.has(id):
-		return (sources[id] as Node3D).global_position
-	return _hand_anchor(who)
+## Ein frisch genommenes Ding beginnt genau dort, wo es steht (Kiste, Fach, Schublade): gleiche Lage, gleiche Größe.
+func _put_at_source(it: Dictionary, who: int) -> void:
+	var id: String = it["id"]
+	var node: Node3D = it["node"]
+	if not sources.has(id):
+		node.global_position = _hand_anchor(who)
+		return
+	var body: Node3D = sources[id]
+	if source_looks.has(id):
+		var look: Node3D = source_looks[id]
+		it["vs"] = look.scale.x
+		if Ing.is_single(id):
+			node.global_transform = look.global_transform.orthonormalized()
+			return
+	else:
+		it["vs"] = float(body.get_meta("scale", 1.0))
+	node.global_position = body.global_position - Vector3(0, float(it["h"]) * 0.5 * float(it["vs"]), 0)
 
 
 ## Werfen: das Gehaltene fliegt in Blickrichtung im Bogen, bis es irgendwo auftrifft. Teller und Schüsseln
@@ -1069,7 +1099,12 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 		return
 	var node: RigidBody3D = it["node"]
 	_tell(who, "Πετάω %s." % Ing.ITEMS[it["id"]]["acc"])
-	var from := _hand_anchor(who)
+	# Dicht vor einer Wand beginnt der Flug entsprechend früher
+	var from: Vector3 = holding.throw_from(who, holding._grip(it))
+	var eye := _player_pos(who) + Vector3(0, 1.5, 0)
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye, from, World.L_SOLID | World.L_SURFACE))
+	if not wall.is_empty():
+		from = wall.position + (eye - wall.position).normalized() * 0.08
 	var v := aim.normalized() * THROW_SPEED + Vector3(0, THROW_LIFT, 0)
 	var g := Vector3(0, -9.8, 0)
 	# Flugbahn vorab in kleinen Stücken abtasten: Wände, Möbel (auch geschlossene Türen), Flächen, andere Dinge
@@ -1106,19 +1141,32 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 	it["busy"] = true
 	it["on"] = 0
 	it["carrier"] = null
-	_reach_fx(who, from + aim.normalized() * 0.4)
-	_event_all("throw", from)
-	var q0 := node.global_basis.get_rotation_quaternion()
+	_event_all("throw", from, str(who))
+	it["wind"] = who
+	var start := {}
 	var axis := Vector3.UP.cross(aim).normalized() if absf(aim.normalized().y) < 0.95 else Vector3.RIGHT
 	var tw := node.create_tween()
+	tw.tween_interval(Holding.WIND)
+	tw.tween_callback(func():
+		it["wind"] = 0
+		it["hand"] = 0
+		it["let_go"] = 0.0
+		start["at"] = node.global_position
+		start["q"] = node.global_basis.get_rotation_quaternion())
 	tw.tween_method(func(s: float):
-		node.global_position = from + v * s + 0.5 * g * s * s
-		node.quaternion = Quaternion(axis, s * 11.0) * q0, 0.0, flight, maxf(flight, 0.02))
-	tw.tween_callback(_landed.bind(who, uid, end, normal, speed))
+		# der Abstand zwischen ausgestreckter Hand und berechneter Bahn gleicht sich im Flug aus
+		var off: Vector3 = (start["at"] - from) * (1.0 - minf(s / maxf(flight, 0.02), 1.0))
+		node.global_position = from + v * s + 0.5 * g * s * s + off
+		node.quaternion = Quaternion(axis, s * 11.0 * smoothstep(0.0, 0.14, s)) * (start["q"] as Quaternion), 0.0, flight, maxf(flight, 0.02))
+	# Schwung in Wurfrichtung (an der Wand zurückgeworfen): dorthin rutschen die Scherben
+	var push := v * Vector3(1, 0, 1) * 0.07
+	if normal.y < 0.5:
+		push = push.bounce(normal) * 0.6
+	tw.tween_callback(_landed.bind(who, uid, end, normal, speed, push))
 	house.thrown(who, it["id"])
 
 
-func _landed(who: int, uid: int, at: Vector3, normal: Vector3, speed: float) -> void:
+func _landed(who: int, uid: int, at: Vector3, normal: Vector3, speed: float, push := Vector3.ZERO) -> void:
 	if not items.has(uid):
 		return
 	var it: Dictionary = items[uid]
@@ -1132,7 +1180,7 @@ func _landed(who: int, uid: int, at: Vector3, normal: Vector3, speed: float) -> 
 		if slot >= 0:
 			rack[slot] = -1
 		_remove_item(uid)
-		_event_all("break", at, str(_r(rest["pos"].y)))
+		_event_all("break", at, "%s|%s|%s" % [_r(rest["pos"].y), _r(push.x), _r(push.z)])
 		_tell(who, "Ωχ! Έσπασε %s!" % Ing.ITEMS[id]["gr"], "Πάρε ένα άλλο.")
 		return
 	_event_all("land", at)
@@ -1140,34 +1188,44 @@ func _landed(who: int, uid: int, at: Vector3, normal: Vector3, speed: float) -> 
 	_set_down(uid, rest, clampf(sqrt(maxf(start.y - rest["pos"].y, 0.0) / 4.9), 0.1, 0.7), 0.0)
 
 
-## Scherben: fliegen vom Aufprall auseinander, bleiben auf der Fläche darunter liegen und verschwinden dann.
-func _shards(at: Vector3, ground: float) -> void:
+## Scherben: der Teller zerspringt dort, wo er auftrifft (die Stücke liegen erst noch beisammen), sie hüpfen in
+## Wurfrichtung (push) auseinander, tippen noch einmal auf, bleiben liegen und verschwinden dann.
+func _shards(at: Vector3, ground: float, push := Vector3.ZERO) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var mat := Items.mat(Color(0.97, 0.97, 0.94))
 	mat.roughness = 0.35
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var count := 8
+	_bits(at + Vector3(0, 0.03, 0), Color(0.93, 0.92, 0.88), 14, 1.5)
+	var count := 9
 	var angle := rng.randf() * TAU
 	for i in count:
-		var span := TAU / count * rng.randf_range(0.75, 1.25)
+		var span := TAU / count * rng.randf_range(0.6, 1.4)
+		var size := rng.randf_range(0.075, 0.125)
 		var piece := MeshInstance3D.new()
-		piece.mesh = _wedge(rng.randf_range(0.075, 0.11), span, 0.01)
+		piece.mesh = _wedge(size, span, 0.011)
 		piece.material_override = mat
 		add_child(piece)
 		var mid := angle + span * 0.5
 		angle += span
-		var away := Vector3(cos(mid), 0, sin(mid)) * rng.randf_range(0.1, 0.45)
+		var out := Vector3(cos(mid), 0, sin(mid))
+		var from := at + out * size * 0.55
+		var away := out * rng.randf_range(0.12, 0.42) + push * rng.randf_range(0.4, 1.3)
 		var to := Rooms.clamp_to_room(Vector3(at.x + away.x, ground + 0.007, at.z + away.z), Rooms.room_at(at), 0.15)
-		var hop := rng.randf_range(0.06, 0.2)
-		var spin := Vector3(rng.randf_range(-9, 9), rng.randf_range(-6, 6), rng.randf_range(-9, 9))
+		var hop := rng.randf_range(0.1, 0.3)
+		var spin := Vector3(rng.randf_range(-7, 7), rng.randf_range(-3, 3), rng.randf_range(-7, 7))
 		var yaw := -mid + rng.randf_range(-0.6, 0.6)
-		piece.position = at
+		piece.position = from
+		piece.rotation.y = -mid
 		var tw := piece.create_tween()
 		tw.tween_method(func(t: float):
-			piece.position = Vector3(lerpf(at.x, to.x, t), lerpf(at.y, to.y, t * t) + sin(t * PI) * hop, lerpf(at.z, to.z, t))
-			piece.rotation = spin * (1.0 - t) + Vector3(0, yaw, 0), 0.0, 1.0, rng.randf_range(0.3, 0.5) + sqrt(maxf(at.y - ground, 0.0)) * 0.25)
-		tw.tween_interval(7.0 + rng.randf() * 1.5)
+			# bis 0.68 der große Satz, danach ein kleiner; dabei dreht sich das Stück flach
+			var u := t / 0.68
+			var y := lerpf(from.y, to.y, minf(u * u, 1.0)) + sin(u * PI) * hop if u < 1.0 else to.y + sin((t - 0.68) / 0.32 * PI) * hop * 0.16
+			piece.position = Vector3(lerpf(from.x, to.x, 1.0 - (1.0 - t) * (1.0 - t)), y, lerpf(from.z, to.z, 1.0 - (1.0 - t) * (1.0 - t)))
+			var w := (1.0 - minf(t / 0.9, 1.0)) * minf(t * 6.0, 1.0)
+			piece.rotation = spin * w + Vector3(0, lerp_angle(-mid, yaw, t), 0), 0.0, 1.0, rng.randf_range(0.5, 0.7) + sqrt(maxf(at.y - ground, 0.0)) * 0.25)
+		tw.tween_interval(6.5 + rng.randf() * 1.5)
 		tw.tween_property(piece, "scale", Vector3.ONE * 0.01, 0.4)
 		tw.tween_callback(piece.queue_free)
 
@@ -1231,9 +1289,6 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		var spot := World.station_spot(station, rest["pos"])
 		if _spot_free(spot, uid):
 			rest = {"pos": spot, "on": 0, "carrier": null, "max_h": INF}
-	var node: RigidBody3D = it["node"]
-	node.global_position = _hand_anchor(who) - Vector3(0, it["h"] * 0.5, 0)
-	_reach_fx(who, point)
 	if station != "":
 		_tell(who, "Βάζω %s %s." % [Ing.ITEMS[it["id"]]["acc"], "στο μάτι" if station == "hob" else "στον φούρνο"])
 	else:
@@ -1607,7 +1662,8 @@ func _pour(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
 	var node: RigidBody3D = it["node"]
 	var style := Ing.style(id)
 	var h: float = it.get("h", 0.15)
-	# Die Hand lässt los (man kann schon das Nächste nehmen), die Flasche erledigt den Rest.
+	# Man kann schon das Nächste nehmen; bis dahin hält die Hand die Flasche beim Gießen fest.
+	guide_all(it["holder"], uid, 2.0)
 	it["holder"] = 0
 	var tilt: float = {"pour": 2.0, "shake": 2.7, "scoop": 2.3}[style]
 	# Die Öffnung (oben am Ding) soll gekippt genau über der Mitte des Gefäßes stehen, nicht der Boden:
@@ -2147,11 +2203,14 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			_chop_fx(at, extra)
 		"throw":
 			sfx.play("throw", at)
+			if extra != "":
+				holding.swing(int(extra), holding._in_hand(int(extra)))
 		"land":
 			sfx.play("put", at)
 		"break":
 			sfx.play("break", at)
-			_shards(at, float(extra))
+			var p := (extra + "|0|0").split("|")
+			_shards(at, float(p[0]), Vector3(float(p[1]), 0, float(p[2])))
 		"wash":
 			sfx.play("pour", at, 0.15)
 			_drops(at, 10, 0.7)
@@ -2179,6 +2238,14 @@ func _tell(who: int, text: String, sub := "") -> void:
 		hud.say(text, sub)
 	if online_role == "host" and who != my_id:
 		net.send({"say": [text, sub]}, who)
+
+
+## Die Hand von `who` bleibt an diesem Ding, bis `seconds` um sind – bei allen, auch wenn es schon losgelassen ist
+## (holder = 0). Solange es noch jemandem gehört, geschieht das von selbst. Mehr dazu: holding.gd, docs/animationen.md
+func guide_all(who: int, uid: int, seconds: float) -> void:
+	holding.guide_item(who, uid, seconds)
+	if online_role == "host":
+		net.send({"guide": [who, uid, _r(seconds)]})
 
 
 func _reach_fx(who: int, point: Vector3) -> void:
@@ -2538,7 +2605,7 @@ func _show_emote(who: int, id: String) -> void:
 		return
 	sfx.play("emote", _player_pos(who) + Vector3(0, 1.5, 0))
 	if who == my_id:
-		player.reach(player.camera.global_position + player.camera.global_basis * Vector3(0.15, 0.35, -0.5), 0.8)
+		player.wave()
 		hud.say(phrase)
 		return
 	if not peers.has(who):
@@ -2681,10 +2748,19 @@ func _player_pos(who: int) -> Vector3:
 
 ## Wo die rechte Hand eines Spielers gerade ist.
 func _hand_anchor(who: int) -> Vector3:
+	# hat sie etwas, dann dessen Mitte: so springt nichts, wenn ein Handgriff das Ding übernimmt
+	var uid := held_by(who)
+	if uid:
+		return (items[uid]["node"] as Node3D).global_position + Vector3(0, items[uid]["h"] * 0.5, 0)
 	if who == my_id or not peers.has(who):
 		return player.grip_point()
 	var scout: Scout = peers[who]["scout"]
 	return (scout._arms[1][2] as Node3D).global_position + Vector3(0, -0.1, 0)
+
+
+func _before_draw() -> void:
+	if holding != null and is_instance_valid(player):
+		holding.refresh()
 
 
 func _process(delta: float) -> void:
@@ -2702,17 +2778,11 @@ func _process(delta: float) -> void:
 		var p: Dictionary = peers[id]
 		var scout: Scout = p["scout"]
 		var before := scout.position
-		scout.position = before.lerp(p["pos"], 1.0 - exp(-10.0 * delta))
+		scout.position = before.lerp(p["pos"] + p.get("step", Vector3.ZERO), 1.0 - exp(-10.0 * delta))
 		scout.rotation.y = lerp_angle(scout.rotation.y, p["yaw"], 1.0 - exp(-10.0 * delta))
 		scout.speed = before.distance_to(scout.position) / maxf(delta, 0.001)
 		scout.visible = house.sees(scout.position)
 		p["reach_time"] -= delta
-		if p["reach_time"] > 0.0:
-			scout.hand_goal[1] = {"pos": p["reach"], "w": 1.0}
-		elif held_by(id):
-			scout.hand_goal[1] = {"pos": scout.to_global(Vector3(0.2, 0.95, -0.4)), "w": 1.0}
-		else:
-			scout.hand_goal[1] = {}
 
 	held_label.visible = false
 	var mine := held_by(my_id)
@@ -2750,41 +2820,30 @@ func _process(delta: float) -> void:
 			else:
 				it["carrier"] = null
 		if held and (not it["was_held"] or it.get("shown_holder", 0) != it["holder"]):
-			# gerade aufgehoben oder von einer anderen Hand bekommen: sanft hinüber statt springen
-			it["grab"] = 0.0
-			it["grab_from"] = it["node"].global_transform
 			sfx.play("pick", it["node"].global_position)
 		var loose: bool = it["holder"] == 0 and not it["busy"]
 		if loose and not it["was_loose"]:
 			sfx.play("put", it["node"].global_position)
 		it["was_loose"] = loose
+		holding.move(uid, it, delta)
 		it["was_held"] = held
 		it["shown_holder"] = it["holder"]
 		if held:
-			var node: RigidBody3D = it["node"]
-			# Mitte des Dings in der Hand, nicht seine Unterseite
-			var goal := Transform3D(Basis(Vector3.UP, _yaw_of(it["holder"])),
-				_hand_anchor(it["holder"]) - Vector3(0, it.get("h", 0.1) * 0.5, 0))
-			if it["grab"] < 1.0:
-				it["grab"] = minf(it["grab"] + delta / 0.22, 1.0)
-				var from: Transform3D = it["grab_from"]
-				var k := ease(it["grab"], -2.0)
-				goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), k)),
-					from.origin.lerp(goal.origin, k) + Vector3(0, sin(k * PI) * 0.05, 0))
 			if not tug.is_empty() and tug["uid"] == uid:
 				# Tauziehen: das Ding hängt zitternd zwischen beiden Händen
-				var other := _hand_anchor(tug["taker"]) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
+				var node: RigidBody3D = it["node"]
+				var other: Vector3 = holding.hold_xf(tug["taker"], holding._grip(it)).origin
 				_tug_time += delta
-				goal.origin = goal.origin.lerp(other, clampf(0.45 + float(tug["v"]) * 0.45, 0.0, 1.0)) \
+				node.global_position = node.global_position.lerp(other, clampf(0.45 + float(tug["v"]) * 0.45, 0.0, 1.0)) \
 					+ Vector3(sin(_tug_time * 31.0), cos(_tug_time * 27.0), sin(_tug_time * 23.0)) * 0.012
-				for who in [tug["taker"], tug["holder"]]:
-					_show_reach(who, goal.origin)
-			node.global_transform = goal
+				holding.guide(tug["taker"], node, 0.1, {"grip": it["grip"], "pose": "over"})
 			if it["holder"] == my_id:
 				my_held = it["id"]
 		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) \
 			and not (house.fx_hides.has(it["id"]) and int(it["holder"]) == 0)
 
+	holding.hands(delta)
+	player.set_outside(house.here == "garden")
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
 	var bath: Dictionary = house.state["bathroom"]
@@ -2868,10 +2927,6 @@ func _cook_fx(it: Dictionary) -> void:
 	# im Ofen steht das Blech hinter der Klappe: die Zahl steht dann vorn über dem Herd
 	(wait as Label3D).position = node.global_position + Vector3(0, 0.3, 0) if station != "oven" \
 		else World.STOVE_POS + Vector3(0, 0.46, 0.56)
-
-
-func _yaw_of(who: int) -> float:
-	return peers[who]["yaw"] if peers.has(who) and who != my_id else player.rotation.y
 
 
 ## Nur das angeschaute Ding zeigt sein Wort (nur Griechisch).
@@ -3037,7 +3092,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		it["busy"] = bool(e[4])
 		if is_new and it["holder"] != 0 and not it["busy"]:
 			# frisch genommen: kommt von seinem Platz in die Hand (nicht vom Nullpunkt des Raums)
-			it["node"].global_position = _source_point(it["id"], it["holder"])
+			_put_at_source(it, it["holder"])
 			if it["id"] == "piato" and rack_from >= 0:
 				it["node"].global_position = world.rack_plates[rack_from].get_meta("centre")
 				it["node"].rotation = Vector3(PI / 2.0, 0, 0)
@@ -3053,7 +3108,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 			else:
 				var tw := node.create_tween().set_parallel()
 				tw.tween_property(node, "global_position", pos, SYNC_INTERVAL)
-				node.global_rotation = rot
+				tw.tween_property(node, "quaternion", Quaternion.from_euler(rot), SYNC_INTERVAL)
 	for uid in items.keys():
 		if not seen.has(uid):
 			_remove_item(uid)
