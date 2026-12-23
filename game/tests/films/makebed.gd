@@ -1,6 +1,6 @@
 extends RefCounted
 ## Θέλω να στρώσω το κρεβάτι in beiden Reihenfolgen und wie ein unachtsames Kind.
-##   ORDER=cover|pillow|quick|careless VIEW=player|close|side [WALK=s] tools/film.sh makebed
+##   ORDER=cover|pillow|quick|careless VIEW=player|close|side|top|bench [WALK=s] tools/film.sh makebed
 
 const COVER := "kouverta_y"
 const PILLOW := "maxilari_y"
@@ -16,6 +16,7 @@ func run(f) -> void:
 	match f.view:
 		"close": f.cam(c + Vector3(-0.6, 1.45, 1.3), c + Vector3(-2.0, 0.65, 2.75), 60.0)
 		"side": f.cam(c + Vector3(-2.6, 1.5, 0.6), c + Vector3(-1.6, 0.55, 2.9), 60.0)
+		"bench": f.cam(c + Vector3(1.6, 1.5, -1.7), c + Vector3(2.45, 0.3, -3.4), 60.0)
 		"top": f.cam(c + Vector3(0.6, 2.6, 0.7), c + Vector3(-1.1, 0.3, 2.8), 55.0)
 	f.start()
 	f.mark("wartet")

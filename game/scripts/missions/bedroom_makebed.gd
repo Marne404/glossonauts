@@ -307,11 +307,11 @@ func _run_mess(delta: float) -> void:
 	var goal := _mess
 	if _has_cover and _cover_t > 0.35:
 		goal = Vector2.ZERO
-	elif _has_pillow and _pillow_t > 0.1:
+	elif _has_pillow:
 		goal.y = 0.0
 	if goal == _mess:
 		return
-	_mess = Vector2(move_toward(_mess.x, goal.x, delta * 2.6), move_toward(_mess.y, goal.y, delta * 3.2))
+	_mess = Vector2(move_toward(_mess.x, goal.x, delta * 2.6), move_toward(_mess.y, goal.y, delta * 6.0))
 	_sheet_mat.set_shader_parameter("mess", _mess)
 
 
