@@ -545,6 +545,13 @@ func _dress(v: int) -> void:
 	(n["scout"] as Scout).apply_look()
 
 
+## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa): so lange ist ihr Platz leer, sonst sähe man sie doppelt.
+const PLACED := {"maxilari": ["living", "cushion"]}
+
+func placed(id: String) -> bool:
+	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) == 1
+
+
 ## Zusatz am Aussehen eines Dings: Wasser in der Gießkanne, Zahnpasta auf der Bürste, Äpfel im Korb.
 func decorate(id: String, visual: Node3D) -> void:
 	if state.is_empty():
