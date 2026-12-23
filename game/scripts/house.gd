@@ -541,7 +541,8 @@ func _dress(v: int) -> void:
 	n["worn"] = v
 	var look: Dictionary = (n["look"] as Dictionary).duplicate()
 	(n["scout"] as Scout).set_look_data(look)
-	(n["scout"] as Scout).set_wear({"outfit_rgb": Ing.ITEMS[Rooms.WEAR[v]]["color"], "hat": 3 if v == 1 else 0, "hat_rgb": Ing.ITEMS["pitzames"]["color"]} if v > 0 else {})
+	var c: Color = Ing.ITEMS[Rooms.WEAR[v]]["color"] if v > 0 else Color.WHITE
+	(n["scout"] as Scout).set_wear({"outfit_rgb": c, "pants_rgb": c.darkened(0.12), "sash_rgb": c.lightened(0.16), "hat": 3 if v == 1 else 0, "hat_rgb": c} if v > 0 else {})
 	(n["scout"] as Scout).apply_look()
 
 
