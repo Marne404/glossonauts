@@ -903,6 +903,8 @@ func _give(uid: int, key: String, to: Vector3, seconds: float, home: bool, finis
 	node.global_position = k._hand_anchor(it["holder"]) - Vector3(0, it["h"] * 0.5, 0)
 	it["busy"] = true
 	it["holder"] = 0
+	# unterwegs: ein Auftrag kann das Ding schon hier übernehmen (act("give_…") in missions/)
+	_act_all(key, "give_" + str(it["id"]), 0.45)
 	var tw := node.create_tween()
 	k._arc(tw, node, node.global_position, to, 0.45, 0.2)
 	if act_name != "":
