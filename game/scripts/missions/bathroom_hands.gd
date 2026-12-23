@@ -584,7 +584,8 @@ func _bubble_fx() -> CPUParticles3D:
 
 func _star_fx() -> CPUParticles3D:
 	var p := _quad_fx(_star_tex(), 0.16, 4, 0.9)
-	p.emission_sphere_radius = 0.085
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE_SURFACE   # rund um die Hand, nicht darin
+	p.emission_sphere_radius = 0.12
 	p.local_coords = true         # das Funkeln bleibt an der Hand
 	p.gravity = Vector3(0, 0.05, 0)
 	p.initial_velocity_max = 0.05
