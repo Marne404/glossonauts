@@ -24,6 +24,13 @@ const REST := [Vector3(-0.25, -0.25, -0.44), Vector3(0.24, -0.24, -0.45)]
 var camera: Camera3D
 var pitch := 0.0
 var touch: Node = null   # touch_controls.gd (optional, nur auf Touch-Geräten)
+## Ohne Maus: Pfeiltasten drehen und gehen, das nächste Ding wird von selbst ausgewählt (key_aim.gd).
+## Geht an, sobald man eine Pfeiltaste oder die Leertaste drückt, und wieder aus, wenn die Maus sich bewegt.
+var key_mode := false
+## Worauf der Blick sich ohne Maus richtet (INF = geradeaus)
+var aim_point := Vector3.INF
+var _turn := 0.0
+const TURN_SPEED := 2.1
 ## false, solange das Menü offen ist (setzt kitchen.gd)
 var controls_enabled := true
 const PAD_LOOK_SPEED := 2.6
@@ -157,6 +164,7 @@ func _process(delta: float) -> void:
 	if controls_enabled:
 		# Gamepad: rechter Stick schaut umher
 		look += _pad_stick(JOY_AXIS_RIGHT_X, JOY_AXIS_RIGHT_Y) * PAD_LOOK_SPEED * delta
+	_key_look(delta)
 	if look != Vector2.ZERO:
 		rotate_y(-look.x)
 		pitch = clampf(pitch - look.y, -1.2, 1.2)
@@ -199,9 +207,36 @@ func _process(delta: float) -> void:
 		pivot.quaternion = pivot.quaternion.slerp(Quaternion.from_euler(pose), 1.0 - exp(-12.0 * delta))
 
 
+## Darf die Tastatur gerade gehen und drehen?
+func _keys_free() -> bool:
+	return controls_enabled and get_viewport().gui_get_focus_owner() == null
+
+
+## Ohne Maus: ←/→ drehen, und der Blick neigt sich sanft zu dem Ding, das gerade ausgewählt ist.
+func _key_look(delta: float) -> void:
+	var want := 0.0
+	if _keys_free():
+		want = float(Input.is_physical_key_pressed(KEY_LEFT)) - float(Input.is_physical_key_pressed(KEY_RIGHT))
+	if want != 0.0:
+		key_mode = true
+	_turn = move_toward(_turn, want, delta * (7.0 if want != 0.0 else 12.0))
+	if _turn != 0.0:
+		rotate_y(_turn * TURN_SPEED * delta)
+	if not key_mode:
+		return
+	var goal := -0.28
+	if aim_point.is_finite():
+		var d := aim_point - camera.global_position
+		goal = clampf(atan2(d.y, Vector2(d.x, d.z).length()), -1.1, 0.7)
+	pitch = lerpf(pitch, goal, 1.0 - exp(-7.0 * delta))
+	camera.rotation.x = pitch
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var rel: Vector2 = (event as InputEventMouseMotion).relative
+		if rel.length() > 3.0:
+			key_mode = false
 		rotate_y(-rel.x * MOUSE_SENS)
 		pitch = clampf(pitch - rel.y * MOUSE_SENS, -1.2, 1.2)
 		camera.rotation.x = pitch
@@ -214,10 +249,11 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	# Tastatur, Gamepad und Touch-Joystick gelten gleichzeitig
 	var axis := Vector2.ZERO
-	if controls_enabled and get_viewport().gui_get_focus_owner() == null:
+	if _keys_free():
+		if Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_DOWN):
+			key_mode = true
 		axis = Vector2(
-			float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT))
-				- float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT)),
+			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 			float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))
 				- float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)))
 	if controls_enabled:

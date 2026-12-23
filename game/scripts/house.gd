@@ -1,0 +1,1268 @@
+extends "res://scripts/world.gd"
+## Das Haus um die Küche herum: Wände und Türen zwischen den Räumen, Aufträge, die Figuren, die etwas brauchen,
+## das Suchspiel mit dem Teddy und das Puzzle. Was es gibt und wie es heißt, steht in rooms.gd.
+##
+## Wie in der Küche entscheidet der Host: use() und die anderen Aktionen laufen nur bei ihm. Alles Sichtbare hängt
+## an block() – das bekommen die Mitspielenden, sobald sich etwas ändert, und apply_block() zeigt es.
+## Gezeichnet wird nur, wo man gerade ist (und was man durch eine offene Tür oder ein Fenster sieht).
+
+const Rooms := preload("res://scripts/rooms.gd")
+const Room := preload("res://scripts/room.gd")
+const SAVE := "user://house.cfg"
+
+## Wo die Figur in ihrem Raum ist: [Ort, Drehung, Haltung]
+const POSES := {
+	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand"], "sofa_sit": [Vector3(-1.3, 0.44, 0.72), 0.0, "sit"],
+		"sofa_lie": [Vector3(-1.35, 0.46, 0.8), 0.0, "lie"]},
+	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand"], "bed_lie": [Vector3(-1.4, 0.42, 2.75), PI / 2.0, "bed"]},
+	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand"], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
+		"shower": [Vector3(2.35, 0.16, 2.35), PI / 2.0, "stand"], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand"]},
+	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand"]},
+}
+## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
+const HINT_AFTER := 12.0
+const PIECES := Vector2i(4, 3)
+
+## kitchen.gd
+var k: Node3D
+var rooms := {}          # Kennwort -> Room
+## Raum -> {Zustand: Zahl}
+var state := {}
+var _touched := {}       # "raum/zustand" -> wer zuletzt
+var mission := {}        # Raum -> Nummer
+var steps := {}          # Raum -> {Schlüssel: wer}
+var finished := {}       # Raum -> Auftrag geschafft, noch keinen neuen begonnen
+var completed := {}      # Raum -> {Nummer: true}
+var unlocked := {"kitchen": true}
+var npcs := {}           # Raum -> {"scout", "at", "mood", "held", "wear"…}
+## Suchspiel: {} = aus, sonst {"room", "i", "found": {wer: Anzahl}, "t": Sekunden, "hint": bool}
+var hide_game := {}
+var puzzle := {"pic": 0, "order": [], "solved": false, "by": {}}
+var recipes_done := 0
+## Raum -> Nummer der Tür in world.doors, durch die man ihn betritt
+var room_door := {}
+var here := "kitchen"
+var open_all := false
+
+var _walls: Array = []       # [Knoten, [Räume]]
+var _links: Array = []       # [Raum a, Raum b, Nummer der Tür]
+var _window := {}            # "open"/"closed" -> Wandstück
+var _visible := {}
+var _seen := {}              # Raum -> bis wann noch sichtbar (die Tür fällt erst zu)
+var _bear: Node3D
+var _bear_body: StaticBody3D
+var _env: Environment
+var _sun: DirectionalLight3D
+var _day := {}
+var _dim := 1.0
+var _acts: Array = []        # laufende Handgriffe der Figuren: {"room", "act", "t", "for"}
+var _hide_ms := 0
+var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
+var _turn := {}              # zählt mit, wie oft ein Auftrag begonnen hat (späte Handgriffe verfallen)
+
+
+func _ready() -> void:
+	for key in Rooms.ROOMS:
+		if key == "kitchen":
+			continue
+		state[key] = (Rooms.STATES[key] as Dictionary).duplicate()
+		mission[key] = 0
+		steps[key] = {}
+		finished[key] = false
+		completed[key] = {}
+		var r := Room.new()
+		r.key = key
+		r.k = k
+		r.name = key
+		add_child(r)
+		rooms[key] = r
+		_make_npc(key)
+	_build_walls()
+	_build_outside()
+	for n in k.get_children():
+		if n is WorldEnvironment:
+			_env = (n as WorldEnvironment).environment
+		elif n is DirectionalLight3D:
+			_sun = n
+	_day = {"ambient": _env.ambient_light_energy, "sun": _sun.light_energy}
+	_make_bear()
+	_shuffle()
+	for key in state:
+		for s in state[key]:
+			_show(key, s, true)
+	if OS.has_feature("web"):
+		open_all = str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('ola')||''", true)) != ""
+	load_progress()
+	for key in rooms:
+		_begin(key, _next_open(key, -1), true)
+	_look_around(true)
+	if DisplayServer.get_name() != "headless":
+		_warm_up()
+
+
+func _process(_delta: float) -> void:
+	pass
+
+
+## Jeden Raum einmal klein im Hintergrund zeichnen, solange noch das Menü zu sehen ist. Sonst übersetzt der Browser
+## die Shader erst beim ersten Betreten, und das Bild bleibt dort sekundenlang stehen.
+func _warm_up() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(96, 64)
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(view)
+	var cam := Camera3D.new()
+	cam.fov = 100.0
+	view.add_child(cam)
+	cam.current = true
+	for i in 10:
+		await get_tree().process_frame
+	for key in rooms:
+		_warming = key
+		if get_tree().root.has_node("AutoQuality"):
+			get_tree().root.get_node("AutoQuality").settle()
+		var half: Vector2 = (Rooms.ROOMS[key]["rect"] as Rect2).size * 0.5 - Vector2(0.4, 0.4)
+		for side in [1.0, -1.0]:
+			var mid := Rooms.center(key)
+			cam.position = mid + Vector3(half.x * side, 2.4, half.y * side)
+			cam.look_at(mid + Vector3(0, 0.6, 0))
+			for i in 3:
+				await get_tree().process_frame
+	_warming = ""
+	view.queue_free()
+	# das Ruckeln dabei zählt nicht für die automatische Bildqualität
+	var quality := get_tree().root.get_node_or_null("AutoQuality")
+	if quality != null:
+		quality.settle()
+
+
+# ---------------------------------------------------------------- Bauen
+
+func _wall_piece(model: String, x: float, z: float, yaw: float, who: Array, wide := 1.0) -> Node3D:
+	var n := _model(R + model + ".gltf", Vector3(x, 0, z), yaw, Vector3(wide, 1, 1))
+	_retex(n, load(R + "room_texture.png"))
+	_walls.append([n, who])
+	return n
+
+
+func _post(x: float, z: float, who: Array) -> void:
+	_walls.append([Items.box(self, Vector3(0.51, 4.0, 0.51), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91)), who])
+
+
+## Wand mit Türöffnung (1,6 m breit bei `door`, 2,8 m hoch) von a bis b; flat: sie läuft in x-Richtung.
+func _solid_wall(flat: bool, at: float, a: float, b: float, door := INF) -> void:
+	var parts: Array = [[a, b, 0.0, 4.0]]
+	if door != INF:
+		parts = [[a, door - 0.8, 0.0, 4.0], [door + 0.8, b, 0.0, 4.0], [door - 0.8, door + 0.8, 2.8, 4.0]]
+	for p in parts:
+		var size := Vector3(p[1] - p[0], p[3] - p[2], 0.5)
+		var pos := Vector3((p[0] + p[1]) / 2.0, (p[2] + p[3]) / 2.0, at)
+		solid(self, size if flat else Vector3(size.z, size.y, size.x), pos if flat else Vector3(pos.z, pos.y, pos.x))
+
+
+func _build_walls() -> void:
+	var q := PI / 2.0
+	# Küche | Wohnzimmer
+	_wall_piece("wall", -2, 4.25, PI, ["kitchen", "living"])
+	_wall_piece("wall_doorway", 2, 4.25, PI, ["kitchen", "living"])
+	_solid_wall(true, 4.25, -4.0, 4.0, 2.0)
+	_door("living", "kitchen", Vector3(2.8, 0, 4.25), PI, -1.5)
+	# Wohnzimmer | Garten
+	_window["open"] = _wall_piece("wall_window_open", -2, 12.75, PI, ["living", "garden"])
+	_window["closed"] = _wall_piece("wall_window_closed", -2, 12.75, PI, ["living", "garden"])
+	_wall_piece("wall_doorway", 2, 12.75, PI, ["living", "garden"])
+	_solid_wall(true, 12.75, -4.0, 4.0, 2.0)
+	_door("garden", "living", Vector3(2.8, 0, 12.75), PI, -1.5)
+	# Wohnzimmer | Schlafzimmer
+	_wall_piece("wall", -4.25, 6.5, q, ["living", "bedroom"])
+	_wall_piece("wall_doorway", -4.25, 10.5, q, ["living", "bedroom"])
+	_solid_wall(false, -4.25, 4.5, 12.5, 10.5)
+	_door("bedroom", "living", Vector3(-4.25, 0, 11.3), q, 1.5)
+	# Wohnzimmer | Bad
+	_wall_piece("wall_doorway", 4.25, 6.5, q, ["living", "bathroom"])
+	_wall_piece("wall", 4.25, 10.5, q, ["living", "bathroom"])
+	_solid_wall(false, 4.25, 4.5, 12.5, 6.5)
+	_door("bathroom", "living", Vector3(4.25, 0, 7.3), q, -1.5)
+	# Schlafzimmer außen
+	for x in [-10.5, -6.5]:
+		_wall_piece("wall", x, 4.25, 0.0, ["bedroom", "kitchen"])
+		_wall_piece("wall", x, 12.75, 0.0, ["bedroom", "garden", "living"])
+	_wall_piece("wall_window_closed", -12.75, 6.5, q, ["bedroom"])
+	_wall_piece("wall", -12.75, 10.5, q, ["bedroom"])
+	_solid_wall(true, 4.25, -12.5, -4.5)
+	_solid_wall(true, 12.75, -12.5, -4.5)
+	_solid_wall(false, -12.75, 4.0, 13.0)
+	# Bad außen
+	_wall_piece("wall", 7.5, 5.25, 0.0, ["bathroom", "kitchen"], 1.5)
+	_wall_piece("wall", 7.5, 11.75, 0.0, ["bathroom", "garden", "living"], 1.5)
+	_wall_piece("wall_window_closed", 10.75, 8.5, q, ["bathroom"])
+	for z in [6.0, 11.0]:
+		_walls.append([Items.box(self, Vector3(0.49, 4.0, 1.02), Vector3(10.75, 2.0, z), Color(0.98, 0.96, 0.91)), ["bathroom"]])
+	_solid_wall(true, 5.25, 4.5, 10.5)
+	_solid_wall(true, 11.75, 4.5, 10.5)
+	_solid_wall(false, 10.75, 5.0, 12.0)
+	for p in [[-4.25, 4.25, ["living", "bedroom"]], [4.25, 4.25, ["living", "bathroom"]], [-4.25, 12.75, ["living", "bedroom", "garden"]],
+			[4.25, 12.75, ["living", "garden", "bathroom"]], [-12.75, 4.25, ["bedroom", "kitchen"]], [-12.75, 12.75, ["bedroom", "garden"]],
+			[10.75, 5.25, ["bathroom", "kitchen"]], [10.75, 11.75, ["bathroom", "garden"]]]:
+		_post(p[0], p[1], p[2])
+
+
+## Tür in den Raum `into`: at = Fußpunkt am Scharnier (Wandmitte), yaw = Richtung der geschlossenen Tür.
+func _door(into: String, from: String, at: Vector3, yaw: float, swing: float) -> void:
+	var pivot := Node3D.new()
+	pivot.position = at
+	pivot.rotation.y = yaw
+	add_child(pivot)
+	var leaf: Node3D = (load(R + "door_A.gltf") as PackedScene).instantiate()
+	leaf.scale = Vector3(0.995, 0.995, 0.8)
+	pivot.add_child(leaf)
+	solid(pivot, Vector3(1.58, 2.78, 0.14), Vector3(0.8, 1.4, 0), "door", DOOR_LAYERS)
+	# Schilder: auf jeder Seite steht, was dahinter liegt
+	for side in [1.0, -1.0]:
+		var n := Vector3(0, 0, side).rotated(Vector3.UP, yaw)
+		var probe := at + Vector3(0.8, 0, 0).rotated(Vector3.UP, yaw) + n * 1.2
+		var beyond: String = from if Rooms.room_at(probe) == into else into
+		var l := label(pivot, Rooms.ROOMS[beyond]["gr"], Vector3(0.8, 2.02, side * 0.15), 0.0032)
+		l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		l.rotation.y = 0.0 if side > 0.0 else PI
+		l.double_sided = false
+	var index: int = k.world._add_door("hinge", "η πόρτα", "την πόρτα", [{"node": pivot, "closed": yaw, "open": yaw + swing}])
+	k.world.doors[index]["room"] = into
+	room_door[into] = index
+	_links.append([from, into, index])
+	_walls.append([pivot, [from, into]])
+
+
+## Bäume rund um Garten, Schlafzimmer und Bad (die der Küche stehen in world.gd).
+func _build_outside() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	for i in 18:
+		var a := PI * (i / 17.0) * 1.3 - 0.15 * PI
+		var at := Vector3(cos(a) * rng.randf_range(14.5, 18.0), -0.07, 13.0 + sin(a) * rng.randf_range(15.0, 18.0))
+		_deco(N + ["CommonTree_1", "CommonTree_3", "CommonTree_4"][i % 3] + ".gltf", at, rng.randf() * TAU, rng.randf_range(5.5, 8.5))
+
+
+func _make_npc(key: String) -> void:
+	var who: Dictionary = Rooms.PEOPLE[key]
+	var look := Scout.DEFAULT_LOOK.duplicate()
+	look.merge(who["look"], true)
+	var scout := Scout.new(look)
+	var holder := Node3D.new()
+	rooms[key].add_child(holder)
+	holder.add_child(scout)
+	var tag := label(holder, who["name"], Vector3(0, 1.86, 0), 0.0021)
+	tag.modulate = UI.SUN_LIGHT
+	# Sprechblase: der Wunsch steht über dem Kopf, bis er erfüllt ist
+	var wish := label(holder, "", Vector3(0, 2.2, 0), 0.0032)
+	wish.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	wish.width = 760.0
+	wish.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	var body := solid(holder, Vector3(0.75, 1.6, 0.6), Vector3(0, 0.8, 0), "use", L_PEER)
+	body.set_meta("id", "npc")
+	body.set_meta("room", key)
+	body.set_meta("label", who["gr"])
+	var p: Array = POSES[key]["stand"]
+	holder.position = p[0]
+	holder.rotation.y = p[1]
+	npcs[key] = {"node": holder, "scout": scout, "tag": tag, "wish": wish, "body": body, "at": "stand", "mood": "", "held": "",
+		"look": look, "worn": -1, "visual": null, "visual_id": "", "arrived": true, "sway": 0.0}
+
+
+func _make_bear() -> void:
+	_bear = Node3D.new()
+	add_child(_bear)
+	Items.fit(_bear, "res://assets/house/arkoudaki.glb", 0.3)
+	_bear_body = solid(_bear, Vector3(0.3, 0.32, 0.26), Vector3(0, 0.16, 0), "use", L_ITEM)
+	_bear_body.set_meta("id", "bear")
+	_bear_body.set_meta("room", "")
+	_bear_body.set_meta("label", Rooms.HIDE["gr"])
+	_show_bear()
+
+
+# ---------------------------------------------------------------- Was zu sehen ist
+
+## Nur der eigene Raum wird gezeichnet, dazu was hinter einer offenen Tür oder dem Gartenfenster liegt.
+func _look_around(force := false) -> void:
+	here = Rooms.room_at(k.player.global_position)
+	var now := Time.get_ticks_msec()
+	var vis := {here: true}
+	if _warming != "":
+		vis[_warming] = true
+	if here == "garden":
+		vis["living"] = true
+	elif here == "living":
+		vis["garden"] = true
+	for l in _links:
+		if k.world.doors[l[2]]["is_open"]:
+			_seen[l[2]] = now + 500
+		if int(_seen.get(l[2], 0)) > now:
+			if l[0] == here:
+				vis[l[1]] = true
+			elif l[1] == here:
+				vis[l[0]] = true
+	if vis == _visible and not force:
+		return
+	_visible = vis
+	k.world.visible = vis.has("kitchen")
+	k.pantry.visible = vis.has("kitchen")
+	for key in rooms:
+		(rooms[key] as Node3D).visible = vis.has(key)
+	for w in _walls:
+		(w[0] as Node3D).visible = (w[1] as Array).any(func(r): return vis.has(r))
+	_show_window()
+
+
+func sees(at: Vector3) -> bool:
+	return _visible.has(Rooms.room_at(at))
+
+
+func _show_window() -> void:
+	var on := _visible.has("living") or _visible.has("garden")
+	var open: bool = int(state["living"]["window"]) == 1
+	(_window["open"] as Node3D).visible = on and open
+	(_window["closed"] as Node3D).visible = on and not open
+
+
+## Jedes Bild (bei allen): Sichtbarkeit, Licht, Figuren, Handgriffe, Suchspiel.
+func tick(delta: float) -> void:
+	_look_around()
+	var dark := (here == "living" and int(state["living"]["light"]) == 0) or (here == "bedroom" and int(state["bedroom"]["lamp"]) == 0)
+	var goal := 0.3 if dark else 1.0
+	if _dim != goal:
+		_dim = move_toward(_dim, goal, delta * 1.6)
+		_env.ambient_light_energy = float(_day["ambient"]) * _dim
+		_sun.light_energy = float(_day["sun"]) * lerpf(0.35, 1.0, (_dim - 0.3) / 0.7)
+	for i in range(_acts.size() - 1, -1, -1):
+		_acts[i]["t"] += delta
+		if _acts[i]["t"] > _acts[i]["for"]:
+			_acts.remove_at(i)
+	for key in npcs:
+		_move_npc(key, delta)
+	_bear.visible = not hide_game.is_empty() and _visible.has(str(hide_game.get("room", "")))
+	if k.online_role != "client":
+		for key in rooms:
+			_check(key)
+		if not hide_game.is_empty() and not hide_game["hint"]:
+			hide_game["t"] = float(hide_game["t"]) + delta
+			if hide_game["t"] > HINT_AFTER:
+				hide_game["hint"] = true
+				_changed_hide()
+
+
+func _move_npc(key: String, delta: float) -> void:
+	var n: Dictionary = npcs[key]
+	var node: Node3D = n["node"]
+	var scout: Scout = n["scout"]
+	var p: Array = POSES[key].get(n["at"], POSES[key]["stand"])
+	var goal: Vector3 = p[0]
+	if not (rooms[key] as Node3D).visible:
+		# niemand sieht zu: gleich dort sein
+		node.position = goal
+		node.rotation.y = p[1]
+		n["arrived"] = true
+	var flat := Vector3(goal.x, node.position.y, goal.z)
+	var left := node.position.distance_to(flat)
+	if left > 0.03 and not n["arrived"]:
+		# aufstehen, hingehen, sich setzen
+		node.position.y = move_toward(node.position.y, 0.0 if left > 0.75 else goal.y, delta * 2.2)
+		var dir := (flat - node.position).normalized()
+		node.position += dir * minf(delta * 1.9, left)
+		if left > 0.4:
+			node.rotation.y = lerp_angle(node.rotation.y, atan2(-dir.x, -dir.z), 1.0 - exp(-9.0 * delta))
+		scout.pose = Scout.Pose.STAND
+		scout.speed = 1.9
+	else:
+		n["arrived"] = true
+		scout.speed = 0.0
+		node.position = node.position.lerp(goal, 1.0 - exp(-10.0 * delta))
+		node.rotation.y = lerp_angle(node.rotation.y, p[1], 1.0 - exp(-8.0 * delta))
+		scout.pose = {"sit": Scout.Pose.SIT, "lie": Scout.Pose.LIE, "bed": Scout.Pose.LIE}.get(p[2], Scout.Pose.STAND)
+	var mood := str(n["mood"])
+	scout.mood = {"cold": Scout.Mood.COLD, "tired": Scout.Mood.TIRED, "asleep": Scout.Mood.ASLEEP, "joy": Scout.Mood.JOY,
+		"dance": Scout.Mood.JOY, "scared": Scout.Mood.SCARED, "hot": Scout.Mood.TIRED}.get(mood, Scout.Mood.NORMAL)
+	n["sway"] = float(n["sway"]) + delta
+	if mood == "dance" and n["arrived"]:
+		node.rotation.y = p[1] + sin(float(n["sway"]) * 5.0) * 0.28
+		node.position.y = goal.y + absf(sin(float(n["sway"]) * 5.0)) * 0.05
+	# Schilder höher oder tiefer, je nachdem ob die Figur steht, sitzt oder liegt
+	var high: float = {"stand": 1.86, "sit": 1.42, "lie": 0.95, "bed": 1.0}[p[2]] if n["arrived"] else 1.86
+	(n["tag"] as Node3D).position.y = high
+	(n["wish"] as Node3D).position.y = high + 0.2
+	if n.has("cover"):
+		(n["cover"] as Node3D).visible = int(state[key]["blanket"]) == 1 and p[2] in ["sit", "lie"] and n["arrived"]
+	_npc_hands(key, n)
+
+
+## Hände der Figur: halten, was man ihr gegeben hat, und die kleinen Handgriffe (waschen, putzen, kämmen …).
+func _npc_hands(key: String, n: Dictionary) -> void:
+	var scout: Scout = n["scout"]
+	var act := ""
+	var t := 0.0
+	for a in _acts:
+		if a["room"] == key:
+			act = a["act"]
+			t = a["t"]
+	var goals: Array = [{}, {}]
+	var at := func(p: Vector3) -> Dictionary:
+		return {"pos": scout.to_global(p), "w": 1.0, "open": false}
+	var s := sin(t * 13.0)
+	match act:
+		"foam", "rinse":
+			goals = [at.call(Vector3(-0.07 + s * 0.03, 0.86, -0.46)), at.call(Vector3(0.07 - s * 0.03, 0.88, -0.46))]
+		"face":
+			goals = [at.call(Vector3(-0.13, 1.16 + s * 0.05, -0.34)), at.call(Vector3(0.13, 1.16 - s * 0.05, -0.34))]
+		"dry":
+			goals = [at.call(Vector3(-0.1 + s * 0.04, 1.0, -0.42)), at.call(Vector3(0.1 + s * 0.04, 1.0, -0.42))]
+		"brush":
+			goals[1] = at.call(Vector3(0.06 + s * 0.05, 1.12, -0.4))
+		"comb":
+			goals[1] = at.call(Vector3(0.24, 1.5 - 0.14 * absf(sin(t * 4.0)), -0.12 + 0.1 * sin(t * 4.0)))
+		_:
+			if n["held"] != "":
+				goals = [at.call(Vector3(-0.12, 0.92, -0.36)), at.call(Vector3(0.12, 0.92, -0.36))]
+	scout.hand_goal[0] = goals[0]
+	scout.hand_goal[1] = goals[1]
+	# sichtbares Ding in der Hand
+	if n["held"] != n["visual_id"]:
+		n["visual_id"] = n["held"]
+		if n["visual"] != null:
+			(n["visual"] as Node).queue_free()
+			n["visual"] = null
+		if n["held"] != "":
+			var v := Items.visual(n["held"], false)
+			(n["node"] as Node3D).add_child(v)
+			n["visual"] = v
+	if n["visual"] != null:
+		var v := n["visual"] as Node3D
+		v.position = Vector3(0, 0.86, -0.4)
+		v.rotation = Vector3(0.5, PI, 0) if n["held"] == "vivlio" else Vector3(0.25, 0, 0)
+		if (n["arrived"] and POSES[key].get(n["at"], [0, 0, ""])[2] == "sit"):
+			v.position = Vector3(0, 0.56, -0.42)
+			scout.hand_goal[0] = at.call(Vector3(-0.12, 0.6, -0.36))
+			scout.hand_goal[1] = at.call(Vector3(0.12, 0.6, -0.36))
+
+
+func _show(key: String, what: String, instant := false) -> void:
+	var v := int(state[key][what])
+	if key == "living" and what == "window":
+		_show_window()
+		(rooms[key] as Node).shown["window"] = v
+		return
+	if key == "living" and what == "blanket":
+		_cover_npc("living", v == 1)
+		return
+	if what == "wear":
+		_dress(v)
+		return
+	if what == "can" or what == "paste":
+		(rooms[key] as Node).shown[what] = v
+		k.redecorate("potistiri" if what == "can" else "odontovourtsa")
+		return
+	if what == "apples":
+		k.redecorate("kalathi")
+	rooms[key].show_state(what, v, instant)
+
+
+## Decke über den Beinen der Figur auf dem Sofa.
+func _cover_npc(key: String, on: bool) -> void:
+	var n: Dictionary = npcs[key]
+	if not n.has("cover"):
+		var c := MeshInstance3D.new()
+		c.mesh = Room.Mesh3.blob(Vector3(0.38, 0.17, 0.4), 3.0, 10, 24)
+		c.material_override = Items.mat(Color("d9604f"))
+		c.position = Vector3(0, 0.12, -0.3)
+		(n["node"] as Node3D).add_child(c)
+		n["cover"] = c
+	(n["cover"] as Node3D).visible = on
+
+
+## Kleidung im Schlafzimmer: wear -> Farbe von Jacke und Hose.
+func _dress(v: int) -> void:
+	var n: Dictionary = npcs["bedroom"]
+	if n["worn"] == v:
+		return
+	n["worn"] = v
+	var look: Dictionary = (n["look"] as Dictionary).duplicate()
+	(n["scout"] as Scout).set_look_data(look)
+	(n["scout"] as Scout).set_wear({"outfit_rgb": Ing.ITEMS[Rooms.WEAR[v]]["color"], "hat": 3 if v == 1 else 0, "hat_rgb": Ing.ITEMS["pitzames"]["color"]} if v > 0 else {})
+	(n["scout"] as Scout).apply_look()
+
+
+## Zusatz am Aussehen eines Dings: Wasser in der Gießkanne, Zahnpasta auf der Bürste, Äpfel im Korb.
+func decorate(id: String, visual: Node3D) -> void:
+	if state.is_empty():
+		return
+	match id:
+		"potistiri":
+			if int(state["garden"]["can"]) == 1:
+				Items.disc(visual, 0.075, 0.01, Vector3(-0.005, 0.24, 0), Color(0.5, 0.8, 1.0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		"odontovourtsa":
+			if int(state["bathroom"]["paste"]) == 1:
+				var b := Items.bounds(visual, Transform3D())
+				Items.mesh(visual, Room.Mesh3.blob(Vector3(0.012, 0.008, 0.02)), Vector3(b.get_center().x, b.end.y, b.position.z + 0.03), Color(0.95, 0.4, 0.45))
+		"kalathi":
+			for i in int(state["garden"]["apples"]):
+				var h := Node3D.new()
+				h.position = Vector3(cos(i * 2.1) * 0.07, 0.1, sin(i * 2.1) * 0.07)
+				visual.add_child(h)
+				Items.fit(h, K + "apple.glb", 0.11)
+
+
+func _show_wish(key: String) -> void:
+	var n: Dictionary = npcs[key]
+	var m := current(key)
+	var text: String = m["done"] if finished[key] else m["name"]
+	(n["wish"] as Label3D).text = text
+	(n["wish"] as Label3D).modulate = UI.SUN_LIGHT if finished[key] else UI.CREAM
+
+
+func _show_bear() -> void:
+	var on := not hide_game.is_empty()
+	_bear_body.collision_layer = L_ITEM if on else 0
+	if on:
+		var spot: Array = Rooms.HIDES[hide_game["room"]][int(hide_game["i"]) % Rooms.HIDES[hide_game["room"]].size()]
+		_bear.position = Rooms.center(hide_game["room"]) + spot[0]
+		_bear.rotation.y = spot[1]
+		_bear_body.set_meta("room", hide_game["room"])
+
+
+# ---------------------------------------------------------------- Aufträge (nur Host)
+
+func current(key: String) -> Dictionary:
+	return Rooms.missions(key)[int(mission[key])]
+
+
+## Karte: Schritte, wie hud.gd sie kennt
+func done_steps(key: String) -> Dictionary:
+	return steps[key]
+
+
+func _current_step(key: String) -> int:
+	var m := current(key)
+	for i in m["steps"].size():
+		for sk in Ing.step_keys(m, i):
+			if not steps[key].has(sk):
+				return i
+	return -1
+
+
+## Nächster Auftrag, der noch nicht geschafft ist (nach `from`), sonst einfach der nächste.
+func _next_open(key: String, from: int) -> int:
+	var n := Rooms.missions(key).size()
+	for j in range(1, n + 1):
+		var i := posmod(from + j, n)
+		if not completed[key].has(i):
+			return i
+	return posmod(from + 1, n)
+
+
+func _begin(key: String, i: int, quiet := false) -> void:
+	mission[key] = i
+	_turn[key] = int(_turn.get(key, 0)) + 1
+	steps[key] = {}
+	finished[key] = false
+	var m := current(key)
+	var n: Dictionary = npcs[key]
+	n["held"] = ""
+	n["mood"] = m.get("mood", "")
+	n["at"] = m.get("npc", "stand")
+	n["arrived"] = false
+	# Raum herrichten: was der Auftrag verlangt, sonst bleibt alles, wie es ist
+	for s in m["setup"]:
+		_put(key, s, int(m["setup"][s]), 0)
+	# die Dinge dieses Raums liegen wieder an ihrem Platz (außer jemand hält sie)
+	for uid in k.items.keys():
+		var it: Dictionary = k.items[uid]
+		if str(Ing.ITEMS[it["id"]].get("room", "")) == key and it["holder"] == 0:
+			k._remove_item(uid)
+	_changed(key)
+	if not quiet:
+		_tell_room(key, "«%s»" % m["name"], "Τώρα: %s." % m["steps"][0]["text"])
+
+
+## Setzt einen Zustand; wer = wer es war (0: das Spiel selbst).
+func _put(key: String, what: String, v: int, who: int) -> void:
+	_touched[key + "/" + what] = who
+	if int(state[key][what]) == v:
+		return
+	state[key][what] = v
+	_show(key, what)
+
+
+## Die Lehrkraft (oder wer allein spielt) wählt einen Auftrag auf der Karte.
+func pick_mission(key: String, i: int) -> void:
+	if i >= 0 and i < Rooms.missions(key).size():
+		_begin(key, i)
+
+
+## Ist der Schritt, der gerade dran ist, inzwischen erfüllt? (nehmen, anschalten, zumachen)
+func _check(key: String) -> void:
+	if finished[key]:
+		return
+	var i := _current_step(key)
+	if i < 0:
+		return
+	var step: Dictionary = current(key)["steps"][i]
+	match str(step["do"]):
+		"take":
+			for uid in k.items:
+				var it: Dictionary = k.items[uid]
+				if it["holder"] != 0 and not it["busy"] and Rooms.step_items(step).has(it["id"]):
+					_mark(key, i, it["holder"])
+					return
+		"set":
+			var what := str(step["thing"])
+			var v := int(state[key][what])
+			if (step["is"] as Array).has(v):
+				_mark(key, i, int(_touched.get(key + "/" + what, 0)))
+
+
+func _mark(key: String, i: int, who: int, item := "") -> void:
+	var m := current(key)
+	var step: Dictionary = m["steps"][i]
+	var sk := ("%d:%s" % [i, item]) if step.has("items") else str(i)
+	if steps[key].has(sk):
+		return
+	steps[key][sk] = who if who != 0 else k.my_id
+	var n: Dictionary = npcs[key]
+	if _current_step(key) != i:
+		if step.has("npc"):
+			n["at"] = step["npc"]
+			n["arrived"] = false
+		if step.has("mood"):
+			n["mood"] = step["mood"]
+	_changed(key)
+	if _current_step(key) >= 0:
+		return
+	finished[key] = true
+	completed[key][int(mission[key])] = true
+	if n["mood"] in ["cold", "hot", "scared"]:
+		n["mood"] = ""
+	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat"]:
+		n["mood"] = "joy"
+	_changed(key)
+	save_progress()
+	var open_now := _unlock()
+	var all: bool = completed[key].size() >= Rooms.missions(key).size()
+	var sub := "Η πόρτα για %s είναι ανοιχτή!" % Rooms.ROOMS[open_now]["acc"] if open_now != "" \
+		else ("Έκανες όλες τις αποστολές %s!" % Rooms.ROOMS[key]["in"] if all else "Μίλα με %s!" % Rooms.PEOPLE[key]["acc"])
+	k.party_all(key, int(mission[key]), sub)
+
+
+## Geht jetzt eine neue Tür auf? Ergebnis: Kennwort des Raums oder "".
+func _unlock() -> String:
+	var got := ""
+	for key in Rooms.ROOMS:
+		var r: Dictionary = Rooms.ROOMS[key]
+		if unlocked.has(key) or not r.has("from"):
+			continue
+		var n: int = recipes_done if r["from"] == "kitchen" else completed[r["from"]].size()
+		if unlocked.has(r["from"]) and n >= int(r["need"]):
+			unlocked[key] = true
+			got = key
+			save_progress()
+	return got
+
+
+func recipe_finished() -> String:
+	recipes_done += 1
+	save_progress()
+	return _unlock()
+
+
+## Darf `who` diese Tür öffnen? Die Lehrkraft schließt jede auf.
+func may_open(who: int, index: int) -> bool:
+	var into := str(k.world.doors[index].get("room", ""))
+	if into == "" or unlocked.has(into):
+		return true
+	if open_all or (k.online_role == "host" and who == k.my_id):
+		unlocked[into] = true
+		save_progress()
+		return true
+	k._nope(who, "Η πόρτα είναι κλειδωμένη.", Rooms.ROOMS[into]["locked"])
+	return false
+
+
+func _tell_room(key: String, text: String, sub := "") -> void:
+	for who in [k.my_id] + k.peers.keys():
+		if Rooms.room_at(k._player_pos(who)) == key:
+			k._tell(who, text, sub)
+
+
+func _changed(key: String) -> void:
+	_show_wish(key)
+	k.house_changed(key)
+
+
+# ---------------------------------------------------------------- Benutzen (nur Host)
+
+## who klickt auf das Ding id im Raum key.
+func use(who: int, id: String) -> void:
+	var parts := id.split("/")
+	if parts.size() != 2:
+		return
+	var key := parts[0]
+	var what := parts[1]
+	var uid: int = k.held_by(who)
+	if uid and k.items[uid]["busy"]:
+		return
+	var held: String = k.items[uid]["id"] if uid else ""
+	if what == "bear":
+		_found(who)
+		return
+	if not state.has(key) or not rooms[key].things.has(what) and what != "npc":
+		return
+	if k._player_pos(who).distance_to(_place_of(key, what)) > 5.0:
+		return
+	k._reach_fx(who, _place_of(key, what))
+	if what == "npc" and finished[key]:
+		_begin(key, _next_open(key, int(mission[key])))
+		return
+	if _use_for_mission(who, key, what, uid, held):
+		return
+	_use_freely(who, key, what, uid, held)
+
+
+func _place_of(key: String, what: String) -> Vector3:
+	if what == "npc":
+		return (npcs[key]["node"] as Node3D).global_position + Vector3(0, 0.9, 0)
+	return (rooms[key].things[what] as Node3D).global_position
+
+
+## Passt der Klick zum Auftrag? Dann Schritt erledigen; kommt er zu früh, sagen, was zuerst dran ist.
+func _use_for_mission(who: int, key: String, what: String, uid: int, held: String) -> bool:
+	if finished[key]:
+		return false
+	var now := _current_step(key)
+	var m := current(key)
+	for i in range(now, m["steps"].size()):
+		var step: Dictionary = m["steps"][i]
+		if step["do"] != "use" or not Rooms.step_things(step).has(what):
+			continue
+		var want := Rooms.step_items(step)
+		if not want.is_empty() and not want.has(held):
+			if i == now and (what in ["npc", "basin", "shower", "soil", "flowers", "dogbowl"] or not Rooms.THINGS[what].has("on")) and held == "":
+				if what == "shower":
+					return false
+				k._nope(who, "Πρώτα πάρε %s." % Ing.ITEMS[want[0]]["acc"], "Τώρα: %s." % step["text"])
+				return true
+			continue
+		if want.is_empty() and held != "" and step.get("act", "") != "":
+			continue
+		if want.is_empty() and what in ["tap", "shower"]:
+			continue
+		if i > now:
+			k._nope(who, "Όχι ακόμα!", "Πρώτα: %s." % m["steps"][now]["text"])
+			return true
+		if step.has("items") and steps[key].has("%d:%s" % [i, held]):
+			k._nope(who, "Αυτό το έχουμε ήδη!")
+			return true
+		_do_step(who, key, i, what, uid, held)
+		return true
+	return false
+
+
+func _do_step(who: int, key: String, i: int, what: String, uid: int, held: String) -> void:
+	# die Figur ist noch beschäftigt (Doppelklick)
+	if _acts.any(func(a): return a["room"] == key):
+		return
+	var step: Dictionary = current(key)["steps"][i]
+	var turn: int = _turn.get(key, 0)
+	var item := held if step.has("items") else ""
+	var text: String = step["text"]
+	if step.has("items"):
+		text = "Βάζω %s στο κρεβάτι" % Ing.ITEMS[held]["acc"]
+	k._tell(who, text + ".")
+	var seconds := float(step.get("seconds", 0.0))
+	var to := _place_of(key, what)
+	if step.has("act"):
+		_act_all(key, step["act"], seconds)
+	var finish := func():
+		for s in step.get("set", {}):
+			_put(key, s, int(step["set"][s]), who)
+		if key == "bedroom" and step.get("wear", false):
+			_put(key, "wear", maxi(Rooms.WEAR.find(held), 0), who)
+		if step.has("items"):
+			_put(key, "bed", int(state[key]["bed"]) | (1 if held == "kouverta_y" else 2), who)
+		if step.get("item_to", "") == "npc":
+			npcs[key]["held"] = held
+		if i == _current_step(key):
+			_mark(key, i, who, item)
+	match str(step.get("item_to", "")):
+		"home", "npc":
+			_give(uid, key, to, seconds, step["item_to"] == "home", finish)
+		_:
+			if seconds > 0.0:
+				if uid:
+					k.items[uid]["busy"] = false
+				get_tree().create_timer(seconds).timeout.connect(func():
+					if turn == _turn.get(key, 0) and i == _current_step(key):
+						finish.call())
+			else:
+				finish.call()
+
+
+## Das Gehaltene geht zur Figur bzw. an seinen Bestimmungsort, bleibt dort `seconds` und kehrt dann an seinen Platz zurück.
+func _give(uid: int, key: String, to: Vector3, seconds: float, home: bool, finish: Callable) -> void:
+	var it: Dictionary = k.items[uid]
+	var node: Node3D = it["node"]
+	node.global_position = k._hand_anchor(it["holder"]) - Vector3(0, it["h"] * 0.5, 0)
+	it["busy"] = true
+	it["holder"] = 0
+	var tw := node.create_tween()
+	k._arc(tw, node, node.global_position, to, 0.45, 0.2)
+	if seconds > 0.0:
+		# an den Händen der Figur mitbewegen
+		var scout: Scout = npcs[key]["scout"]
+		var hand := scout._arms[1][2] as Node3D
+		tw.tween_method(func(_t: float):
+			node.global_position = hand.global_position - Vector3(0, float(it["h"]) * 0.4, 0), 0.0, 1.0, seconds)
+	tw.tween_callback(finish)
+	if home and k.sources.has(it["id"]):
+		var back: Vector3 = (k.source_looks[it["id"]] as Node3D).global_position
+		if seconds > 0.0:
+			tw.tween_method(func(t: float):
+				node.global_position = to.lerp(back, t) + Vector3(0, sin(t * PI) * 0.3, 0), 0.0, 1.0, 0.6).set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		if k.items.has(uid):
+			k._remove_item(uid))
+
+
+## Ohne Auftrag (oder nebenbei): schalten, öffnen, benutzen – oder das Ding beim Namen nennen.
+func _use_freely(who: int, key: String, what: String, uid: int, held: String) -> void:
+	var d: Dictionary = Rooms.THINGS[what]
+	if what == "npc":
+		var step := _current_step(key)
+		k._tell(who, "«%s»" % current(key)["name"], "Τώρα: %s." % current(key)["steps"][step]["text"] if step >= 0 else "")
+		return
+	if what.begins_with("movie"):
+		if held != "tilekontrol":
+			k._nope(who, "Πάρε το τηλεκοντρόλ!")
+			return
+		_put(key, "tv", int(what.right(1)) + 1, who)
+		k._tell(who, "Διαλέγω %s." % d["acc"])
+		_changed(key)
+		return
+	if d.has("on"):
+		if d.get("needs", "") != "" and held != d["needs"]:
+			k._nope(who, "Πάρε %s!" % Ing.ITEMS[d["needs"]]["acc"], "Μετά: %s %s." % [d["on"], d["acc"]])
+			return
+		var v := 0 if int(state[key][what]) > 0 else 1
+		_put(key, what, v, who)
+		if what == "shower" and mission[key] != 2:
+			_put(key, "curtain", 0, who)
+		k._tell(who, "%s %s." % [d["on"] if v == 1 else d["off"], d["acc"]])
+		k._event_all("switch", _place_of(key, what), what + str(v))
+		_changed(key)
+		return
+	match what:
+		"alarm":
+			var v := int(state[key]["alarm"]) % 12 + 1
+			_put(key, "alarm", v, who)
+			k._tell(who, "Είναι %s η ώρα." % Rooms.HOURS[v])
+			k._event_all("tick", _place_of(key, what))
+			_changed(key)
+		"tree":
+			var n := int(state[key]["apples"])
+			if held != "kalathi":
+				k._nope(who, "Πάρε πρώτα το καλάθι!")
+			elif n >= 3:
+				k._nope(who, "Το καλάθι είναι γεμάτο!")
+			else:
+				_put(key, "apples", n + 1, who)
+				k._tell(who, Rooms.APPLES[n + 1])
+				k._event_all("apple", rooms[key].to_global(rooms[key].spots["tree"]))
+				_changed(key)
+		"hose":
+			if held == "potistiri":
+				k._tell(who, "Γεμίζω το ποτιστήρι με νερό.")
+				_act_all(key, "fill", 1.2)
+				_put(key, "can", 1, who)
+				_changed(key)
+			else:
+				k._nope(who, "Πάρε το ποτιστήρι!")
+		"flowers", "soil":
+			if held == "potistiri" and int(state[key]["can"]) == 1:
+				k._tell(who, "Ποτίζω %s." % ("τα λουλούδια" if what == "flowers" else "το χώμα"))
+				_act_all(key, "water_" + what, 1.6)
+				_put(key, "can", 0, who)
+				if what == "flowers":
+					_put(key, "flowers", 1, who)
+				elif int(state[key]["soil"]) == 1:
+					_put(key, "soil", 2, who)
+				_changed(key)
+			elif held == "potistiri":
+				k._nope(who, "Το ποτιστήρι είναι άδειο!", "Γέμισέ το με νερό.")
+			elif held == "sporoi" and what == "soil" and int(state[key]["soil"]) == 0:
+				k._tell(who, "Φυτεύω τους σπόρους στο χώμα.")
+				_give(uid, key, _place_of(key, what), 0.0, true, func(): _put(key, "soil", 1, who); _changed(key))
+			else:
+				_name_it(who, what)
+		"dogbowl":
+			if held == "trofi":
+				k._tell(who, "Βάζω φαγητό στο μπολ του σκύλου.")
+				_give(uid, key, _place_of(key, what), 0.0, true, func(): _put(key, "dogbowl", 1, who); _changed(key))
+			else:
+				_name_it(who, what)
+		"sofa":
+			if held == "maxilari":
+				k._tell(who, "Βάζω το μαξιλάρι στον καναπέ.")
+				_give(uid, key, _place_of(key, what), 0.0, true, func(): _put(key, "cushion", 1, who); _changed(key))
+			else:
+				_name_it(who, what)
+		"bed":
+			if held in ["kouverta_y", "maxilari_y"]:
+				k._tell(who, "Βάζω %s στο κρεβάτι." % Ing.ITEMS[held]["acc"])
+				var bit := 1 if held == "kouverta_y" else 2
+				_give(uid, key, _place_of(key, what), 0.0, true, func(): _put(key, "bed", int(state[key]["bed"]) | bit, who); _changed(key))
+			else:
+				_name_it(who, what)
+		"dog":
+			k._tell(who, "Γαβ γαβ!", "Αυτός είναι ο σκύλος.")
+		_:
+			_name_it(who, what)
+
+
+## „Αυτός είναι ο καναπές.“
+func _name_it(who: int, what: String) -> void:
+	var gr: String = Rooms.THINGS[what]["gr"]
+	var art := gr.split(" ")[0]
+	var this: String = {"ο": "Αυτός είναι", "η": "Αυτή είναι", "το": "Αυτό είναι", "τα": "Αυτά είναι"}.get(art, "Αυτό είναι")
+	k._tell(who, "%s %s." % [this, gr])
+
+
+## Klick auf ein liegendes Ding, das ein Auftrag „benutzen“ will (Zahnpasta auf die Bürste).
+func use_item(who: int, target_id: String) -> bool:
+	var key := str(Ing.ITEMS[target_id].get("room", ""))
+	if key == "" or finished[key]:
+		return false
+	var i := _current_step(key)
+	if i < 0:
+		return false
+	var step: Dictionary = current(key)["steps"][i]
+	var uid: int = k.held_by(who)
+	if step["do"] != "use" or not Rooms.step_things(step).has(target_id) or uid == 0 or not Rooms.step_items(step).has(k.items[uid]["id"]):
+		return false
+	k._tell(who, step["text"] + ".")
+	k._event_all("squeeze", k._hand_anchor(who))
+	for s in step.get("set", {}):
+		_put(key, s, int(step["set"][s]), who)
+	_mark(key, i, who)
+	return true
+
+
+## Etwas wurde geworfen (Ball).
+func thrown(who: int, id: String) -> void:
+	var key := str(Ing.ITEMS[id].get("room", ""))
+	if key == "" or finished[key]:
+		return
+	var i := _current_step(key)
+	if i >= 0 and current(key)["steps"][i]["do"] == "throw" and Rooms.step_items(current(key)["steps"][i]).has(id):
+		_mark(key, i, who)
+
+
+## Lohnt es sich, dieses Ding ohne Maus anzusteuern?
+func fits(body: Object, held: String) -> bool:
+	var id := str(body.get_meta("id", ""))
+	if id.begins_with("movie"):
+		return held == "tilekontrol"
+	if id == "tv":
+		return int(state["living"]["tv"]) != 1
+	return true
+
+
+## Was der Knopf gerade tut (Touch und Tastatur): Verb
+func verb(body: Object, held: String) -> String:
+	var id := str(body.get_meta("id", ""))
+	var key := str(body.get_meta("room", ""))
+	if id == "bear":
+		return "βρήκα!"
+	if id == "npc":
+		return "δίνω" if held != "" else "μιλάω"
+	if id == "grammar":
+		return "διαβάζω"
+	if id == "puzzle":
+		return "παίζω"
+	if id.begins_with("movie"):
+		return "διαλέγω"
+	var d: Dictionary = Rooms.THINGS.get(id, {})
+	if d.has("on") and state.has(key):
+		return str(d["off"] if int(state[key][id]) > 0 else d["on"]).to_lower()
+	return {"tree": "μαζεύω", "flowers": "ποτίζω", "alarm": "αλλάζω", "hose": "γεμίζω", "basin": "πλένω"}.get(id, "βάζω" if held != "" else "κοιτάω")
+
+
+# ---------------------------------------------------------------- Handgriffe sichtbar machen
+
+func _act_all(key: String, act: String, seconds: float) -> void:
+	k._event_all("act", Vector3.ZERO, "%s:%s:%.1f" % [key, act, seconds])
+
+
+## Läuft bei allen: Bewegung der Figur, Schaum, Tropfen, Gießen.
+func act(text: String) -> void:
+	var p := text.split(":")
+	if p.size() != 3 or not rooms.has(p[0]):
+		return
+	var room: Node3D = rooms[p[0]]
+	var seconds := clampf(float(p[2]), 0.2, 6.0)
+	_acts.append({"room": p[0], "act": p[1], "t": 0.0, "for": seconds})
+	if not room.visible:
+		return
+	var at := (npcs[p[0]]["node"] as Node3D).to_global(Vector3(0, 0.92, -0.42))
+	match p[1]:
+		"foam":
+			var showering: bool = npcs[p[0]]["at"] == "shower"
+			for i in int(seconds / 0.3):
+				get_tree().create_timer(i * 0.3).timeout.connect(func():
+					_foam(at + (Vector3(-0.35, 1.05, 0) if showering else Vector3.ZERO), 9 if showering else 6))
+			k.sfx.play("shake", at)
+		"rinse", "face":
+			for i in int(seconds / 0.4):
+				get_tree().create_timer(i * 0.4).timeout.connect(func():
+					k._drops(at + Vector3(0, 0.25 if p[1] == "face" else 0.0, 0), 10, 0.8))
+			k.sfx.play("pour", at)
+		"brush":
+			for i in int(seconds / 0.4):
+				get_tree().create_timer(0.3 + i * 0.4).timeout.connect(func(): _foam(at + Vector3(0, 0.24, 0.04), 3))
+			k.sfx.play("shake", at)
+		"fill":
+			var f := room.to_global(room.spots["hose"])
+			k._pour_stream(f, 0.75, Color(0.6, 0.85, 1.0))
+			k.sfx.play("pour", f)
+		"water", "water_flowers", "water_soil":
+			var spot := "flowers"
+			if p[1] == "water_soil" or (p[1] == "water" and current("garden")["key"] == "plant"):
+				spot = "soil"
+			var c := room.to_global(room.spots[spot])
+			for i in 8:
+				get_tree().create_timer(i * 0.18).timeout.connect(func():
+					k._drops(c + Vector3((i - 3.5) * 0.26, 0.55, 0.0), 12, 0.5))
+			k.sfx.play("pour", c)
+
+
+## Seifenblasen und Schaum: weiße Kügelchen, die aufsteigen und zerplatzen.
+func _foam(at: Vector3, count: int) -> void:
+	var p := CPUParticles3D.new()
+	var m := SphereMesh.new()
+	m.radius = 0.022
+	m.height = 0.044
+	m.radial_segments = 8
+	m.rings = 4
+	var fm := Items.mat(Color(1, 1, 1, 0.85))
+	fm.roughness = 0.2
+	m.material = fm
+	p.mesh = m
+	p.amount = count
+	p.lifetime = 1.0
+	p.one_shot = true
+	p.explosiveness = 0.7
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = 0.09
+	p.direction = Vector3.UP
+	p.spread = 60.0
+	p.initial_velocity_min = 0.1
+	p.initial_velocity_max = 0.4
+	p.gravity = Vector3(0, 0.1, 0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.5
+	p.position = at
+	p.finished.connect(p.queue_free)
+	k.add_child(p)
+	p.emitting = true
+
+
+# ---------------------------------------------------------------- Suchspiel
+
+func set_hide(on: bool) -> void:
+	if on == not hide_game.is_empty():
+		return
+	hide_game = {"room": "", "i": 0, "found": {}, "t": 0.0, "hint": false} if on else {}
+	if on:
+		_hide_again()
+	else:
+		_changed_hide()
+
+
+func _hide_again() -> void:
+	var list: Array = Rooms.HIDES.keys().filter(func(r): return unlocked.has(r))
+	if list.size() > 1:
+		list.erase(hide_game["room"])
+	hide_game["room"] = list[randi() % list.size()]
+	hide_game["i"] = randi() % (Rooms.HIDES[hide_game["room"]] as Array).size()
+	hide_game["t"] = 0.0
+	hide_game["hint"] = false
+	_changed_hide()
+
+
+func _changed_hide() -> void:
+	_show_bear()
+	k.house_changed("")
+
+
+func _found(who: int) -> void:
+	if hide_game.is_empty() or k._player_pos(who).distance_to(_bear.global_position) > 4.5 \
+			or Time.get_ticks_msec() - _hide_ms < 700:
+		return
+	_hide_ms = Time.get_ticks_msec()
+	var hint: String = Rooms.HIDES[hide_game["room"]][hide_game["i"]][2]
+	hide_game["found"][who] = int(hide_game["found"].get(who, 0)) + 1
+	k._event_all("found", _bear.global_position)
+	k._tell(who, "Μπράβο! Βρήκες το αρκουδάκι!", hint.replace("Είναι", "Ήταν"))
+	for other in [k.my_id] + k.peers.keys():
+		if other != who:
+			k._tell(other, "%s βρήκε το αρκουδάκι!" % k.People.cap(k.People.nom(k._name_i(who))), hint.replace("Είναι", "Ήταν"))
+	_hide_again()
+
+
+## Zeile oben auf dem Bildschirm: [Frage, Hinweis]
+func hide_text() -> Array:
+	if hide_game.is_empty():
+		return []
+	var where := "Είναι %s." % Rooms.ROOMS[hide_game["room"]]["in"]
+	if hide_game["hint"]:
+		where += " " + str(Rooms.HIDES[hide_game["room"]][int(hide_game["i"])][2])
+	return [Rooms.HIDE_ASK, where]
+
+
+# ---------------------------------------------------------------- Puzzle
+
+func _shuffle() -> void:
+	var order: Array = range(PIECES.x * PIECES.y)
+	while order == range(order.size()):
+		order.shuffle()
+	puzzle["order"] = order
+	puzzle["solved"] = false
+	puzzle["by"] = {}
+
+
+func puzzle_pick(i: int) -> void:
+	puzzle["pic"] = posmod(i, Rooms.PUZZLES.size())
+	_shuffle()
+	k.house_changed("")
+
+
+## Zwei Teile tauschen.
+func puzzle_swap(who: int, a: int, b: int) -> void:
+	var order: Array = puzzle["order"]
+	if puzzle["solved"] or a == b or a < 0 or b < 0 or a >= order.size() or b >= order.size():
+		return
+	var t = order[a]
+	order[a] = order[b]
+	order[b] = t
+	if order[a] == a or order[b] == b:
+		puzzle["by"][who] = int(puzzle["by"].get(who, 0)) + int(order[a] == a) + int(order[b] == b)
+	if order == range(order.size()):
+		puzzle["solved"] = true
+		var p: Dictionary = Rooms.PUZZLES[puzzle["pic"]]
+		k._tell(0, "Μπράβο! Είναι %s!" % p["gr"], p["where"])
+		k._event_all("found", _place_of("living", "puzzle"))
+	k.house_changed("")
+
+
+# ---------------------------------------------------------------- Abgleich und Speichern
+
+func block() -> Dictionary:
+	var st := {}
+	var ms := {}
+	var np := {}
+	for key in rooms:
+		st[key] = state[key]
+		ms[key] = [mission[key], int(finished[key]), steps[key].keys().map(func(s): return [s, steps[key][s]]), completed[key].keys()]
+		np[key] = [npcs[key]["at"], npcs[key]["mood"], npcs[key]["held"]]
+	var hd := []
+	if not hide_game.is_empty():
+		hd = [hide_game["room"], hide_game["i"], int(hide_game["hint"]), hide_game["found"].keys().map(func(w): return [w, hide_game["found"][w]])]
+	return {"s": st, "m": ms, "n": np, "u": unlocked.keys(), "hd": hd, "pz": [puzzle["pic"], puzzle["order"], int(puzzle["solved"])]}
+
+
+func apply_block(b: Dictionary) -> void:
+	for key in rooms:
+		var st = b.get("s", {}).get(key, {})
+		if st is Dictionary:
+			for what in state[key]:
+				if st.has(what) and int(st[what]) != int(state[key][what]):
+					state[key][what] = int(st[what])
+					_show(key, what)
+		var m = b.get("m", {}).get(key)
+		if m is Array and m.size() == 4:
+			mission[key] = clampi(int(m[0]), 0, Rooms.missions(key).size() - 1)
+			finished[key] = int(m[1]) == 1
+			steps[key] = {}
+			for e in m[2]:
+				steps[key][str(e[0])] = int(e[1])
+			completed[key] = {}
+			for i in m[3]:
+				completed[key][int(i)] = true
+		var n = b.get("n", {}).get(key)
+		if n is Array and n.size() == 3:
+			if npcs[key]["at"] != str(n[0]):
+				npcs[key]["at"] = str(n[0])
+				npcs[key]["arrived"] = false
+			npcs[key]["mood"] = str(n[1])
+			npcs[key]["held"] = str(n[2]) if Ing.ITEMS.has(str(n[2])) else ""
+		_show_wish(key)
+	unlocked = {}
+	for r in b.get("u", []):
+		unlocked[str(r)] = true
+	var hd = b.get("hd", [])
+	hide_game = {}
+	if hd is Array and hd.size() == 4 and Rooms.HIDES.has(str(hd[0])):
+		var found := {}
+		for e in hd[3]:
+			found[int(e[0])] = int(e[1])
+		hide_game = {"room": str(hd[0]), "i": int(hd[1]), "hint": int(hd[2]) == 1, "found": found, "t": 0.0}
+	_show_bear()
+	var pz = b.get("pz", [])
+	if pz is Array and pz.size() == 3 and pz[1] is Array and pz[1].size() == PIECES.x * PIECES.y:
+		puzzle = {"pic": posmod(int(pz[0]), Rooms.PUZZLES.size()), "order": pz[1].map(func(v): return int(v)), "solved": int(pz[2]) == 1, "by": {}}
+
+
+## Der eigene Fortschritt bleibt auf dem Gerät (nur wer die Küche leitet bzw. allein spielt).
+func save_progress() -> void:
+	if k.online_role == "client" or k.no_save:
+		return
+	var cfg := ConfigFile.new()
+	cfg.set_value("house", "recipes", recipes_done)
+	cfg.set_value("house", "unlocked", unlocked.keys())
+	for key in completed:
+		cfg.set_value("house", "done_" + key, completed[key].keys())
+	cfg.save(SAVE)
+
+
+func load_progress() -> void:
+	unlocked = {"kitchen": true}
+	recipes_done = 0
+	for key in completed:
+		completed[key] = {}
+	if open_all:
+		for key in Rooms.ROOMS:
+			unlocked[key] = true
+	var cfg := ConfigFile.new()
+	if k.no_save or cfg.load(SAVE) != OK:
+		return
+	recipes_done = int(cfg.get_value("house", "recipes", 0))
+	for r in cfg.get_value("house", "unlocked", []):
+		if Rooms.ROOMS.has(str(r)):
+			unlocked[str(r)] = true
+	for key in completed:
+		for i in cfg.get_value("house", "done_" + key, []):
+			if int(i) < Rooms.missions(key).size():
+				completed[key][int(i)] = true
+
+
+## Zurück aus der Klasse: der eigene Fortschritt und alles auf Anfang.
+func leave_class() -> void:
+	hide_game = {}
+	_show_bear()
+	load_progress()
+	reset()
+
+
+## Alles auf Anfang (nur die Aufträge, die gerade laufen; Türen und Geschafftes bleiben).
+func reset() -> void:
+	for key in rooms:
+		for s in Rooms.STATES[key]:
+			_put(key, s, int(Rooms.STATES[key][s]), 0)
+		_begin(key, int(mission[key]), true)
+	_shuffle()
+	k.house_changed("")

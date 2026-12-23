@@ -6,6 +6,7 @@ extends RefCounted
 const Ing := preload("res://scripts/ingredients.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
+const H := "res://assets/house/"
 
 const OLIVE := Color(0.2, 0.09, 0.16)          # Kalamata-Olive, dunkelviolett
 const SALAMI := Color(0.62, 0.13, 0.13)
@@ -21,6 +22,10 @@ const GARLIC := Color(0.98, 0.95, 0.85)
 static func visual(id: String, cut: bool) -> Node3D:
 	var d: Dictionary = Ing.ITEMS[id]
 	var path: String = d["cut_model"] if cut else d["model"]
+	if path == "clothes":
+		var folded := Node3D.new()
+		tint(fit(folded, H + "tshirt.glb", d["size"]), d["color"], true)
+		return folded
 	return model(path, d["size"], id if cut else "")
 
 
@@ -52,6 +57,19 @@ static func model(path: String, size: float, cut_id := "") -> Node3D:
 		"feta":
 			fit(holder, K + "plate.glb", size * 1.15)
 			feta_slab(holder, Vector3(0, 0.012, 0), size * 0.75)
+		"oil":
+			# Olivenöl: goldgelb, damit man es sofort sieht (die Flasche im Paket ist dunkelgrün)
+			tint(fit(holder, K + "bottle-oil.glb", size), Color(1.0, 0.78, 0.16), true)
+		"blanket_red", "blanket_blue":
+			# zusammengelegte Decke
+			tint(fit(holder, H + "petseta.glb", size), Color("d9604f") if path == "blanket_red" else Color("5b82d0"), true)
+		"clothes":
+			pass   # Farbe je nach Ding, siehe visual()
+		"toothpaste":
+			# Tube, die auf dem Deckel steht
+			fit(holder, H + "sampouan.glb", size, Vector3(0, 0, PI)).scale.z = 0.7
+		"dogfood":
+			tint(fit(holder, K + "can.glb", size), Color(0.45, 0.8, 0.95))
 		"olive_jar":
 			# Glas mit Oliven darin
 			var jar := fit(holder, "res://assets/extra/jar_glass.glb", size)
@@ -259,7 +277,8 @@ static func bounds(node: Node, xf: Transform3D) -> AABB:
 
 
 ## Färbt ein geladenes Modell ein (Textur bleibt, Farbe wird darübergelegt).
-static func tint(node: Node, color: Color) -> void:
+## plain: nur die Farbe, ohne die Farbtafel des Modells (sonst wird mit ihr multipliziert)
+static func tint(node: Node, color: Color, plain := false) -> void:
 	for m in node.find_children("*", "MeshInstance3D", true, false):
 		var mi := m as MeshInstance3D
 		if mi.mesh == null:
@@ -269,6 +288,8 @@ static func tint(node: Node, color: Color) -> void:
 			if src:
 				var dup := src.duplicate() as BaseMaterial3D
 				dup.albedo_color = color
+				if plain:
+					dup.albedo_texture = null
 				mi.set_surface_override_material(i, dup)
 
 

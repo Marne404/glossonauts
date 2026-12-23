@@ -113,11 +113,29 @@ func _init() -> void:
 		check("gleich zurücknehmen geht nicht (Schutzzeit)", k.held_by(k.my_id) == 0)
 		await create_timer(1.7).timeout
 		k.request("player", sid)
-		check("nach der Schutzzeit weggenommen", k.held_by(k.my_id) != 0 and k.held_by(sid) == 0)
+		check("Tauziehen beginnt, noch hat der Schüler die Gurke", not k.tug.is_empty() and k.held_by(sid) != 0)
+		check("Schüler zieht dagegen und behält sie", await until(func(): return k.tug.is_empty() and k.held_by(sid) != 0, 8))
+		await create_timer(1.7).timeout
+		k.request("player", sid)
+		for n in 12:
+			k.request("pull")
+			await create_timer(0.1).timeout
+		check("beim zweiten Mal ziehe ich schneller", await until(func(): return k.held_by(k.my_id) != 0 and k.held_by(sid) == 0, 8))
 		# --- Wettkampf
 		k.request("mode", true)
 		check("Wettkampf an, Schüssel leer", k.competitive and k.done.is_empty())
 		check("Schüler legt im Wettkampf etwas hinein", await until(func(): return k.done.values().has(sid), 30))
+		await create_timer(3.0).timeout
+		k.request("mode", false)
+		# --- Haus: Tür aufschließen, Schüler erledigt den Auftrag im Wohnzimmer, Suchspiel, Puzzle
+		k.request("door", k.house.room_door["living"])
+		check("Lehrkraft schließt das Wohnzimmer auf", k.house.unlocked.has("living"))
+		k.request("mission", ["living", 0])
+		check("Schüler schafft den Auftrag", await until(func(): return k.house.finished["living"], 40))
+		check("alle drei Schritte vom Schüler", k.house.steps["living"].values().all(func(w): return w == sid))
+		k.request("hide", true)
+		check("Schüler findet den Teddy", await until(func(): return k.house.hide_game["found"].has(sid), 40))
+		check("Schüler tauscht ein Puzzleteil", await until(func(): return k.house.puzzle["order"][0] == 0, 40))
 		check("Schüler geht: Figur entfernt", await until(func(): return k.peers.is_empty(), 30))
 	else:
 		check("sieht die Lehrkraft", await until(func(): return k.peers.has(1)))
@@ -163,7 +181,13 @@ func _init() -> void:
 		k.player.position = Vector3(0.6, 0, 1.5)
 		check("bekomme die Gurke von der Lehrkraft", await until(func():
 			return k.held_by(k.my_id) != 0 and k.items[k.held_by(k.my_id)]["id"] == "angouri", 30))
-		check("Lehrkraft nimmt sie mir wieder weg", await until(func(): return k.held_by(k.my_id) == 0, 30))
+		check("Tauziehen kommt an", await until(func(): return not k.tug.is_empty(), 30))
+		check("Balken ist zu sehen", await until(func(): return k.hud.tug_panel.visible, 3))
+		for n in 14:
+			k.request("pull")
+			await create_timer(0.1).timeout
+		check("ich habe sie noch", await until(func(): return k.tug.is_empty() and k.held_by(k.my_id) != 0, 8))
+		check("Lehrkraft nimmt sie mir beim zweiten Mal weg", await until(func(): return k.held_by(k.my_id) == 0, 30))
 		check("Wettkampf kommt an", await until(func(): return k.competitive, 30))
 		check("Umschalter auf der Karte zeigt Αγώνας", k.hud.competitive and k.hud.score_label.visible)
 		k.request("take", "giaourti")
@@ -172,6 +196,28 @@ func _init() -> void:
 		check("mein Joghurt zählt für mich", await until(func(): return k.done.get("giaourti", 0) == k.my_id, 30))
 		check("auf der Karte steht mein Name", await until(func():
 			return k.hud.checklist_rows["2:giaourti"]["who"].visible and k.hud.checklist_rows["2:giaourti"]["who"].text == "Πιγκουίνος"))
+		# --- Haus
+		check("Tür zum Wohnzimmer geht auf", await until(func(): return k.world.doors[k.house.room_door["living"]]["is_open"], 30))
+		check("Raum ist auch bei mir aufgeschlossen", await until(func(): return k.house.unlocked.has("living"), 5))
+		k.player.position = Vector3(0.4, 0, 7.6)
+		check("Karte zeigt den Auftrag", await until(func(): return k.hud.is_mission and k.hud.recipe_title.text == "Θέλω να δω μια ταινία.", 5))
+		await create_timer(1.0).timeout
+		k.request("take", "tilekontrol")
+		check("Schritt 1 abgehakt", await until(func(): return k.house.steps["living"].has("0"), 8))
+		k.request("use", "living/tv")
+		check("Fernseher an", await until(func(): return k.house.state["living"]["tv"] == 1, 8))
+		k.request("use", "living/movie3")
+		check("Film läuft, Auftrag fertig", await until(func(): return k.house.state["living"]["tv"] == 4 and k.house.finished["living"], 8))
+		k.request("mission", ["living", 3])
+		await create_timer(0.6).timeout
+		check("Schüler kann keinen Auftrag wählen", k.house.mission["living"] == 0)
+		check("Suchspiel kommt an", await until(func(): return not k.house.hide_game.is_empty(), 20))
+		k.player.position = k.house._bear.global_position
+		await create_timer(0.6).timeout
+		k.request("use", str(k.house.hide_game["room"]) + "/bear")
+		check("mein Fund zählt", await until(func(): return k.house.hide_game.get("found", {}).get(k.my_id, 0) == 1, 8))
+		k.request("puzzle", [0, (k.house.puzzle["order"] as Array).find(0)])
+		check("Puzzleteil liegt richtig", await until(func(): return k.house.puzzle["order"][0] == 0, 8))
 		k.request("emote", "clap")
 		await create_timer(0.5).timeout
 	print("RESULT %s: %s" % [role, "OK" if failed == 0 else "%d FEHLER" % failed])

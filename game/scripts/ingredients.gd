@@ -14,6 +14,8 @@ extends RefCounted
 
 const K := "res://assets/kenney/"
 const R := "res://assets/restaurant/"
+const F := "res://assets/furniture/"
+const H := "res://assets/house/"
 
 const ITEMS := {
 	# Φρούτα
@@ -45,7 +47,7 @@ const ITEMS := {
 	# Vorrat und Gewürze
 	"saltsa": {"gr": "η σάλτσα ντομάτας", "acc": "τη σάλτσα ντομάτας", "g": "f", "color": Color(0.8, 0.15, 0.1), "model": K + "can.glb", "size": 0.14, "style": "pour"},
 	"psomi": {"gr": "το ψωμί", "acc": "το ψωμί", "g": "n", "color": Color(0.85, 0.55, 0.3), "model": K + "loaf.glb", "size": 0.26, "cut": true, "cut_model": "bread_slices"},
-	"ladi": {"gr": "το λάδι", "acc": "το λάδι", "g": "n", "color": Color(0.7, 0.72, 0.25), "model": K + "bottle-oil.glb", "size": 0.27, "style": "pour"},
+	"ladi": {"gr": "το λάδι", "acc": "το λάδι", "g": "n", "color": Color(0.95, 0.74, 0.12), "model": "oil", "size": 0.36, "style": "pour"},
 	"ksidi": {"gr": "το ξίδι", "acc": "το ξίδι", "g": "n", "color": Color(0.45, 0.1, 0.15), "model": K + "wine-red.glb", "size": 0.27, "style": "pour"},
 	# Bei Kenney ist der „Pfefferstreuer“ weiß und der „Salzstreuer“ braun, deshalb vertauscht
 	"alati": {"gr": "το αλάτι", "acc": "το αλάτι", "g": "n", "color": Color(0.95, 0.95, 0.95), "model": K + "shaker-pepper.glb", "size": 0.11, "style": "shake"},
@@ -62,6 +64,35 @@ const ITEMS := {
 		"vessel": true, "in": "στο τηγάνι"},
 	"tapsi": {"gr": "το ταψί", "acc": "το ταψί", "g": "n", "color": Color(0.45, 0.47, 0.5), "model": "tray", "size": 0.35,
 		"vessel": true, "in": "στο ταψί"},
+
+	# ------------------------------------------------ Das Haus (Räume und Aufträge stehen in rooms.gd)
+	# single = gibt es nur einmal: ist es draußen, ist sein Platz leer. room = dorthin gehört es.
+	# Το σαλόνι
+	"tilekontrol": {"gr": "το τηλεκοντρόλ", "acc": "το τηλεκοντρόλ", "g": "n", "color": Color(0.3, 0.3, 0.34), "model": H + "tilekontrol.glb", "size": 0.2, "single": true, "room": "living"},
+	"maxilari": {"gr": "το μαξιλάρι", "acc": "το μαξιλάρι", "g": "n", "color": Color(0.95, 0.8, 0.4), "model": F + "pillow_A.gltf", "size": 0.48, "single": true, "room": "living"},
+	"kouverta": {"gr": "η κουβέρτα", "acc": "την κουβέρτα", "g": "f", "color": Color(0.85, 0.35, 0.3), "model": "blanket_red", "size": 0.46, "single": true, "room": "living"},
+	"vivlio": {"gr": "το βιβλίο", "acc": "το βιβλίο", "g": "n", "color": Color(0.3, 0.5, 0.8), "model": F + "book_single.gltf", "size": 0.3, "single": true, "room": "living"},
+	"xeiristirio": {"gr": "το χειριστήριο", "acc": "το χειριστήριο", "g": "n", "color": Color(0.9, 0.9, 0.92), "model": H + "xeiristirio.glb", "size": 0.2, "single": true, "room": "living"},
+	# Το υπνοδωμάτιο (Kissen und Decke gibt es auch hier: gleiche Wörter, eigene Dinge)
+	"maxilari_y": {"gr": "το μαξιλάρι", "acc": "το μαξιλάρι", "g": "n", "color": Color(0.6, 0.75, 0.95), "model": F + "pillow_B.gltf", "size": 0.5, "single": true, "room": "bedroom"},
+	"kouverta_y": {"gr": "η κουβέρτα", "acc": "την κουβέρτα", "g": "f", "color": Color(0.35, 0.5, 0.85), "model": "blanket_blue", "size": 0.5, "single": true, "room": "bedroom"},
+	"pitzames": {"gr": "οι πιτζάμες", "acc": "τις πιτζάμες", "g": "fp", "color": Color(0.54, 0.38, 0.77), "model": "clothes", "size": 0.34, "single": true, "room": "bedroom"},
+	"roucha_kokkina": {"gr": "τα κόκκινα ρούχα", "acc": "τα κόκκινα ρούχα", "g": "np", "color": Color(0.82, 0.29, 0.25), "model": "clothes", "size": 0.34, "single": true, "room": "bedroom"},
+	"roucha_prasina": {"gr": "τα πράσινα ρούχα", "acc": "τα πράσινα ρούχα", "g": "np", "color": Color(0.31, 0.56, 0.29), "model": "clothes", "size": 0.34, "single": true, "room": "bedroom"},
+	"roucha_kitrina": {"gr": "τα κίτρινα ρούχα", "acc": "τα κίτρινα ρούχα", "g": "np", "color": Color(0.95, 0.77, 0.24), "model": "clothes", "size": 0.34, "single": true, "room": "bedroom"},
+	# Το μπάνιο
+	"sapouni": {"gr": "το σαπούνι", "acc": "το σαπούνι", "g": "n", "color": Color(0.95, 0.7, 0.65), "model": H + "sapouni.glb", "size": 0.13, "single": true, "room": "bathroom"},
+	"odontovourtsa": {"gr": "η οδοντόβουρτσα", "acc": "την οδοντόβουρτσα", "g": "f", "color": Color(0.45, 0.7, 0.95), "model": H + "odontovourtsa.glb", "size": 0.21, "single": true, "room": "bathroom"},
+	"odontokrema": {"gr": "η οδοντόκρεμα", "acc": "την οδοντόκρεμα", "g": "f", "color": Color(0.95, 0.3, 0.3), "model": "toothpaste", "size": 0.19, "single": true, "room": "bathroom"},
+	"petseta": {"gr": "η πετσέτα", "acc": "την πετσέτα", "g": "f", "color": Color(0.6, 0.8, 0.95), "model": H + "petseta.glb", "size": 0.32, "single": true, "room": "bathroom"},
+	"sampouan": {"gr": "το σαμπουάν", "acc": "το σαμπουάν", "g": "n", "color": Color(0.93, 0.55, 0.7), "model": H + "dispenser.glb", "size": 0.24, "single": true, "room": "bathroom"},
+	"xtena": {"gr": "η χτένα", "acc": "τη χτένα", "g": "f", "color": Color(0.85, 0.5, 0.35), "model": H + "xtena.glb", "size": 0.2, "single": true, "room": "bathroom"},
+	# Ο κήπος
+	"potistiri": {"gr": "το ποτιστήρι", "acc": "το ποτιστήρι", "g": "n", "color": Color(0.95, 0.8, 0.35), "model": H + "potistiri.glb", "size": 0.42, "single": true, "room": "garden"},
+	"sporoi": {"gr": "οι σπόροι", "acc": "τους σπόρους", "g": "mp", "color": Color(0.85, 0.75, 0.55), "model": H + "sporoi.glb", "size": 0.2, "single": true, "room": "garden"},
+	"bala": {"gr": "η μπάλα", "acc": "την μπάλα", "g": "f", "color": Color(0.95, 0.95, 0.95), "model": H + "bala.glb", "size": 0.26, "single": true, "room": "garden"},
+	"kalathi": {"gr": "το καλάθι", "acc": "το καλάθι", "g": "n", "color": Color(0.85, 0.6, 0.45), "model": H + "kalathi.glb", "size": 0.38, "single": true, "room": "garden"},
+	"trofi": {"gr": "η σκυλοτροφή", "acc": "τη σκυλοτροφή", "g": "f", "color": Color(0.35, 0.6, 0.7), "model": "dogfood", "size": 0.17, "single": true, "room": "garden"},
 }
 
 ## Obst und Gemüse kann man unter der βρύση waschen (nötig nur, wo das Rezept es verlangt)
@@ -117,14 +148,14 @@ const RECIPES := [
 			{"do": "mix", "text": "Ανακατεύω με το κουτάλι"},
 		]},
 	{"key": "fries", "name": "Πατάτες τηγανητές", "items": ["patata", "ladi", "alati", "piperi", "rigani"], "names": {"patata": "οι πατάτες"},
-		"dish": "plate", "done": "Μπράβο! Οι τηγανητές πατάτες σου είναι έτοιμες!", "steps": [
+		"dish": "bowl", "done": "Μπράβο! Οι τηγανητές πατάτες σου είναι έτοιμες!", "steps": [
 			{"do": "wash", "items": ["patata"], "text": "Πλένω τις πατάτες"},
 			{"do": "cut", "items": ["patata"], "text": "Κόβω τις πατάτες"},
 			{"do": "set", "tool": "tigani", "at": "hob", "text": "Βάζω το τηγάνι στο μάτι"},
 			{"do": "put", "to": "tigani", "items": ["ladi"], "text": "Βάζω λάδι στο τηγάνι"},
 			{"do": "put", "to": "tigani", "items": ["patata"], "text": "Βάζω τις πατάτες στο τηγάνι"},
 			{"do": "cook", "tool": "tigani", "at": "hob", "text": "Ανάβω το μάτι και τηγανίζω τις πατάτες", "ready": "Οι πατάτες είναι έτοιμες!"},
-			{"do": "serve", "tool": "tigani", "text": "Βάζω τις πατάτες στο πιάτο"},
+			{"do": "serve", "tool": "tigani", "text": "Βάζω τις πατάτες στο μπολ"},
 			{"do": "put", "to": "dish", "items": ["alati", "piperi", "rigani"], "text": "Ρίχνω αλάτι, πιπέρι και ρίγανη"},
 		]},
 	{"key": "tzatziki", "name": "Τζατζίκι", "items": ["giaourti", "angouri", "skordo", "alati", "piperi"],
@@ -156,6 +187,11 @@ static func cut_word(id: String) -> String:
 
 static func card_name(recipe: Dictionary, id: String) -> String:
 	return recipe.get("names", {}).get(id, ITEMS[id]["gr"])
+
+
+## Gibt es dieses Ding nur einmal (Pfanne, Blech und alles aus den anderen Räumen)?
+static func is_single(id: String) -> bool:
+	return is_vessel(id) or (ITEMS.has(id) and ITEMS[id].get("single", false))
 
 
 static func is_vessel(id: String) -> bool:

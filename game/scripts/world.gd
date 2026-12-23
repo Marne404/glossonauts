@@ -46,6 +46,8 @@ const METAL := Color(0.55, 0.58, 0.62)
 ## {"type": "hinge"|"drawer"|"flap", "name": "το ντουλάπι", "acc": "το ντουλάπι",
 ##  "nodes": [{"node", "closed", "open"}], "show": [Node3D, die nur offen sichtbar sind], "is_open": bool}
 var doors: Array[Dictionary] = []
+## Himmel, Sonne und Wiese: gelten für alle Räume und bleiben sichtbar, wenn die Küche ausgeblendet ist
+var common: Array[Node] = []
 ## Eine Tür, Schublade, Klappe oder der Wasserhahn bewegt sich (nicht beim sofortigen Setzen)
 signal door_moved(index: int, open: bool)
 const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
@@ -65,6 +67,8 @@ const WASH_POS := Vector3(1.1, COUNTER_Y + 0.06, -3.638)
 const STOVE_POS := Vector3(3.32, 0.0, -3.54)
 ## Freie Kochplatten (auf der vierten steht der Eintopf): Oberseite, dort steht eine Pfanne
 const BURNERS: Array[Vector3] = [Vector3(3.06, 0.934, -3.32), Vector3(3.58, 0.934, -3.32), Vector3(3.58, 0.934, -3.76)]
+## Fester Platz der großen Ölflasche: vorn auf der Arbeitsplatte, gleich neben dem Herd
+const OIL_POS := Vector3(2.42, COUNTER_Y, -3.36)
 ## Wo das Blech im Ofen steht
 const OVEN_SPOT := Vector3(3.32, 0.092, -3.52)
 ## Schalter am Herd: "hob" (τα μάτια) und "oven" (ο φούρνος) -> Nummer in doors
@@ -258,25 +262,19 @@ func _build_room() -> void:
 	# Boden und Wände aus dem KayKit-Paket, umgefärbt: weißer Putz, ägäisblauer Sockel, Terrakotta-Fliesen
 	var room_tex: Texture2D = load(R + "room_texture.png")
 	solid(self, Vector3(8, 0.2, 8), Vector3(0, -0.1, 0))
+	# (die vordere Wand mit der Tür ins Wohnzimmer gehört beiden Räumen: sie steht in house.gd)
+	solid(self, Vector3(8, 4, 0.2), Vector3(0, 2, -4.1))
 	for side in [-1.0, 1.0]:
-		solid(self, Vector3(8, 4, 0.2), Vector3(0, 2, side * 4.1))
 		solid(self, Vector3(0.2, 4, 8), Vector3(side * 4.1, 2, 0))
 	for x in [-2.0, 2.0]:
 		for z in [-2.0, 2.0]:
 			_retex(_model(R + "floor_kitchen.gltf", Vector3(x, -0.5, z)), room_tex)
 		_retex(_model(R + "wall.gltf", Vector3(x, 0, -4.25)), room_tex)
-		_retex(_model(R + ("wall.gltf" if x < 0 else "wall_doorway.gltf"), Vector3(x, 0, 4.25), PI), room_tex)
 		_retex(_model(R + ("wall_window_open.gltf" if x < 0 else "wall.gltf"), Vector3(-4.25, 0, x), PI / 2.0), room_tex)
 		_retex(_model(R + ("wall_window_open.gltf" if x > 0 else "wall.gltf"), Vector3(4.25, 0, x), -PI / 2.0), room_tex)
 	for x in [-4.25, 4.25]:
 		for z in [-4.25, 4.25]:
 			Items.box(self, Vector3(0.5, 4.0, 0.5), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91))
-	# Haustür (geschlossen) in der vorderen Wand
-	var front_door := _deco(R + "door_A.gltf", Vector3(1.95, 0, 4.06), PI, 2.66)
-	front_door.scale.x = 1.1
-	_surfaces(front_door)
-	# Türblatt und Rahmen ragen in den Raum: nicht hineinlaufen (die Kamera sähe sonst hindurch)
-	solid(self, Vector3(1.9, 2.7, 0.2), Vector3(1.95, 1.35, 3.9), "", L_PLAYER)
 	_build_ceiling()
 	_build_garden()
 	_build_decor()
@@ -319,6 +317,7 @@ func _build_light() -> void:
 	e.adjustment_contrast = 1.02
 	env.environment = e
 	add_child(env)
+	common.append(env)
 	# warmes Licht aus der Hängelampe über dem Tisch
 	var lamp := OmniLight3D.new()
 	lamp.position = TABLE_POS + Vector3(0, 2.25, 0)
@@ -346,6 +345,7 @@ func _build_light() -> void:
 	sun.light_angular_distance = 1.5
 	sun.directional_shadow_max_distance = 30.0
 	add_child(sun)
+	common.append(sun)
 	if web:
 		e.ambient_light_energy = 0.62
 		lamp.light_energy = 0.35
@@ -462,9 +462,10 @@ const N := "res://assets/nature/"
 func _build_garden() -> void:
 	# Im Browser steht der Garten in voller Sonne und wird fast weiß: Gras und Pflanzen dort dunkler
 	var web := is_web_look()
-	var grass := Items.box(self, Vector3(90, 0.1, 90), Vector3(0, -0.12, 0),
+	var grass := Items.box(self, Vector3(90, 0.1, 110), Vector3(0, -0.12, 8),
 		Color(0.46, 0.7, 0.3) * (GRASS_WEB_TINT if web else 1.0))
 	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	common.append(grass)
 	# unter dem Küchenboden: damit an den Wandfugen kein Gras durchschaut
 	Items.box(self, Vector3(8.6, 0.05, 8.6), Vector3(0, -0.035, 0), Color(0.8, 0.45, 0.28)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var rng := RandomNumberGenerator.new()
@@ -474,7 +475,11 @@ func _build_garden() -> void:
 		var ang := TAU * i / 22.0 + rng.randf_range(-0.12, 0.12)
 		var dist := rng.randf_range(10.0, 17.0)
 		var tree: String = ["CommonTree_1", "CommonTree_3", "CommonTree_4"][i % 3]
-		_deco(N + tree + ".gltf", Vector3(cos(ang) * dist, -0.07, sin(ang) * dist), rng.randf() * TAU, rng.randf_range(5.5, 8.5))
+		var spot := Vector3(cos(ang) * dist, -0.07, sin(ang) * dist)
+		var yaw := rng.randf() * TAU
+		var size := rng.randf_range(5.5, 8.5)
+		if not _in_house(spot, 2.2):
+			_deco(N + tree + ".gltf", spot, yaw, size)
 	var first := get_child_count()
 	# vor den Fenstern: Blumen, Büsche (der rote sieht aus wie Bougainvillea), Gras
 	for w in [[Vector3(-1, 0, 0), -2.0], [Vector3(1, 0, 0), 2.0]]:
@@ -486,18 +491,32 @@ func _build_garden() -> void:
 		for j in plants.size():
 			var d := rng.randf_range(4.9, 7.5)
 			var z := wz + rng.randf_range(-3.5, 3.5)
-			_deco(N + plants[j][0] + ".gltf", out * d + Vector3(0, -0.07, z), rng.randf() * TAU, plants[j][1] * rng.randf_range(0.85, 1.15))
+			var yaw := rng.randf() * TAU
+			var size: float = plants[j][1] * rng.randf_range(0.85, 1.15)
+			if not _in_house(out * d + Vector3(0, 0, z), 0.8):
+				_deco(N + plants[j][0] + ".gltf", out * d + Vector3(0, -0.07, z), yaw, size)
 	# auch hinter den anderen Wänden etwas Grün (sieht man durch die offene Fensterseite schräg)
 	for i in 16:
 		# auf einem Quadrat statt einem Kreis: sonst wachsen die Pflanzen auf den Diagonalen durch die Hausecken
 		var dir := Vector2(cos(TAU * i / 16.0), sin(TAU * i / 16.0))
 		dir /= maxf(absf(dir.x), absf(dir.y))
 		var d := rng.randf_range(5.5, 8.0)
-		_deco(N + ["Grass_Common_Tall", "Flower_3_Group", "Bush_Common_Flowers", "Clover_1"][i % 4] + ".gltf",
-				Vector3(dir.x * d, -0.07, dir.y * d), rng.randf() * TAU, rng.randf_range(0.7, 1.4))
+		var yaw := rng.randf() * TAU
+		var size := rng.randf_range(0.7, 1.4)
+		if not _in_house(Vector3(dir.x * d, 0, dir.y * d), 0.8):
+			_deco(N + ["Grass_Common_Tall", "Flower_3_Group", "Bush_Common_Flowers", "Clover_1"][i % 4] + ".gltf",
+				Vector3(dir.x * d, -0.07, dir.y * d), yaw, size)
 	if web:
 		for i in range(first, get_child_count()):
 			_tint(get_child(i), PLANTS_WEB_TINT)
+
+
+## Steht dort ein anderer Raum (oder der Garten)? Dann wächst dort nichts.
+static func _in_house(p: Vector3, margin: float) -> bool:
+	for r in [Rect2(-13, 4, 24, 9), Rect2(-8.3, 13, 16.6, 11.5)]:
+		if (r as Rect2).grow(margin).has_point(Vector2(p.x, p.z)):
+			return true
+	return false
 
 
 ## Abdunkeln im Browser: Gras (große helle Fläche in der Sonne) stark, Pflanzen leicht, Bäume gar nicht
@@ -1075,6 +1094,7 @@ func _build_sink() -> void:
 	body.collision_layer = L_SURFACE
 	body.collision_mask = 0
 	body.set_meta("kind", "sink")
+	body.add_to_group("aim")
 	body.set_meta("label", "ο νεροχύτης")
 	var cs := CollisionShape3D.new()
 	var shape := ConcavePolygonShape3D.new()
@@ -1250,6 +1270,8 @@ static func solid(parent: Node, size: Vector3, pos: Vector3, kind := "", layer :
 	body.collision_mask = 0
 	if kind != "":
 		body.set_meta("kind", kind)
+		# für die Steuerung ohne Maus (key_aim.gd)
+		body.add_to_group("aim")
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size

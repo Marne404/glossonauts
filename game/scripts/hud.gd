@@ -5,7 +5,9 @@ extends CanvasLayer
 signal play_solo
 signal host_room
 signal join_room(code: String)
-signal recipe_pick(index: int)
+## Vor (1) oder zurück (−1) blättern: Rezept bzw. Auftrag
+signal recipe_pick(step: int)
+signal hide_pick
 signal mode_pick(competitive: bool)
 signal emote_pick(id: String)
 signal open_wardrobe
@@ -14,6 +16,7 @@ signal sound_toggle
 const Ing := preload("res://scripts/ingredients.gd")
 const UI := preload("res://scripts/ui_theme.gd")
 const People := preload("res://scripts/people.gd")
+const Rooms := preload("res://scripts/rooms.gd")
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 var recipe: Dictionary = {}
@@ -70,6 +73,23 @@ var top_bar: HBoxContainer
 var touch_blockers: Array[Control] = []
 ## Ein Fenster liegt über dem Spiel (Garderobe): kein „Klick zum Spielen“ darunter
 var overlay := false
+## Karte zeigt gerade ein Rezept (Küche) oder einen Auftrag (andere Räume)
+var is_mission := false
+var mode_row: HBoxContainer
+## Ohne Maus: andere Tastenhilfe, und der Ring sitzt auf dem ausgewählten Ding (INF = Bildmitte)
+var key_mode := false
+var hint_rows: Array[HBoxContainer] = []
+var _ring_at := Vector2.INF
+## Suchspiel: Frage und Hinweis oben in der Mitte
+var hide_button: Button
+var hide_panel: PanelContainer
+var hide_ask: Label
+var hide_hint: Label
+var hide_score: Label
+## Tauziehen
+var tug_panel: PanelContainer
+var tug_bar: ProgressBar
+var tug_name: Label
 var _keypad_opened := 0
 var _done_before := {}
 var _aim := false
@@ -84,17 +104,21 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	start_panel.visible = not touch_mode and not menu.visible and not overlay and not emote_bar.visible \
+	start_panel.visible = not touch_mode and not key_mode and not menu.visible and not overlay and not emote_bar.visible \
 		and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
 	# im Startmenü nur das Menü zeigen
 	var playing := not menu.visible
 	recipe_card.visible = playing
+	# die Karte schrumpft mit, wenn der nächste Schritt oder Auftrag kürzer ist
+	recipe_card.size.y = recipe_card.get_combined_minimum_size().y
 	hints_panel.visible = playing and not touch_mode
 	# schmale Fenster (4:3): die Tastenhilfe schrumpft, statt rechts abgeschnitten zu werden
 	var room_x := get_viewport().get_visible_rect().size.x - 28.0
 	hints_panel.pivot_offset = Vector2(hints_panel.size.x / 2.0, hints_panel.size.y)
 	hints_panel.scale = Vector2.ONE * minf(1.0, room_x / maxf(hints_panel.size.x, 1.0))
 	top_bar.visible = playing
+	hide_panel.visible = playing and hide_ask.text != "" and not overlay
+	hide_panel.modulate.a = 1.0 - celebrate_panel.modulate.a
 	if not playing:
 		emote_bar.visible = false
 	cross_dot.visible = playing
@@ -109,7 +133,12 @@ func _process(delta: float) -> void:
 	var ring_goal := 1.0 if _aim else 0.0
 	cross_ring.modulate.a = lerpf(cross_ring.modulate.a, ring_goal, 1.0 - exp(-14.0 * delta))
 	cross_ring.scale = Vector2.ONE * lerpf(0.6, 1.0, cross_ring.modulate.a)
-	cross_dot.modulate.a = 1.0 - cross_ring.modulate.a * 0.6
+	cross_dot.modulate.a = 0.0 if key_mode else 1.0 - cross_ring.modulate.a * 0.6
+	var mid := get_viewport().get_visible_rect().size / 2.0
+	var goal := _ring_at if _ring_at.is_finite() else mid
+	var at := cross_ring.position + cross_ring.pivot_offset
+	at = at.lerp(goal, 1.0 - exp(-20.0 * delta)) if key_mode else goal
+	cross_ring.position = at - cross_ring.pivot_offset
 
 
 ## Das Codefeld lässt sich per Touch nicht bedienen (keine Bildschirmtastatur im Browser),
@@ -141,6 +170,56 @@ func set_held(id: String, word: String) -> void:
 	UI.pop(held_panel, 1.08, 0.3)
 
 
+## Tastenhilfe passend zur Steuerung.
+func set_key_mode(on: bool) -> void:
+	if on == key_mode:
+		return
+	key_mode = on
+	hint_rows[0].visible = not on
+	hint_rows[1].visible = on
+	_fit_mid(hints_panel)
+
+
+## Auf den Inhalt schrumpfen und waagerecht wieder in die Mitte
+func _fit_mid(p: Control) -> void:
+	p.size = p.get_combined_minimum_size()
+	p.position.x = (get_viewport().get_visible_rect().size.x - p.size.x) / 2.0
+
+
+func aim_at(at: Vector2) -> void:
+	_ring_at = at
+
+
+## v: −1 (die andere Figur hat es) … 1 (ich habe es); INF = kein Tauziehen
+func set_tug(v: float, them: String) -> void:
+	if not is_finite(v):
+		tug_panel.visible = false
+		return
+	if not tug_panel.visible:
+		tug_panel.visible = true
+		_fit_mid(tug_panel)
+		tug_bar.value = v
+		UI.pop(tug_panel, 1.1, 0.3)
+	tug_name.text = them
+	tug_bar.value = lerpf(tug_bar.value, v, 0.3)
+
+
+## text: [Frage, Hinweis] oder [] (aus)
+func set_hide(text: Array, scores: String, host: bool) -> void:
+	hide_button.visible = host
+	hide_button.text = "Βρες το αρκουδάκι!" if text.is_empty() else "Τέλος παιχνιδιού"
+	var ask: String = "" if text.is_empty() else text[0]
+	var hint: String = "" if text.is_empty() else text[1]
+	var fresh := hint != hide_hint.text and hint != ""
+	hide_ask.text = ask
+	hide_hint.text = hint
+	hide_score.text = scores
+	hide_score.visible = scores != ""
+	_fit_mid(hide_panel)
+	if fresh:
+		UI.pop(hide_panel, 1.05, 0.3)
+
+
 ## Schaut man gerade auf etwas, das man anfassen kann?
 func set_aim(on: bool) -> void:
 	_aim = on
@@ -158,6 +237,7 @@ func _build_hud() -> void:
 	var dish_slot := PanelContainer.new()
 	dish_slot.add_theme_stylebox_override("panel", UI.inked(UI.CREAM, 16, 0, 2, Vector4(3, 3, 3, 3)))
 	dish_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dish_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	recipe_icon = TextureRect.new()
 	recipe_icon.custom_minimum_size = Vector2(56, 56)
 	recipe_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -191,7 +271,7 @@ func _build_hud() -> void:
 	prog_row.add_child(progress_label)
 	col.add_child(prog_row)
 	# Gemeinsam kochen oder Wettkampf (nur der Host schaltet um, alle sehen es)
-	var mode_row := HBoxContainer.new()
+	mode_row = HBoxContainer.new()
 	mode_row.add_theme_constant_override("separation", 6)
 	for i in 2:
 		var b := Button.new()
@@ -216,7 +296,7 @@ func _build_hud() -> void:
 	recipe_rows.add_theme_constant_override("separation", 2)
 	col.add_child(recipe_rows)
 	next_button = UI.button("Επόμενη συνταγή", true, 18)
-	next_button.pressed.connect(func(): recipe_pick.emit(_next_index(1)))
+	next_button.pressed.connect(func(): recipe_pick.emit(1))
 	next_button.visible = false
 	touch_blockers.append(next_button)
 	col.add_child(next_button)
@@ -326,17 +406,27 @@ func _build_hud() -> void:
 	add_child(held_panel)
 
 	# Tastenhilfe unten: kleine Tasten mit dem griechischen Verb daneben, direkt über dem Bild
-	var hints := HBoxContainer.new()
-	hints.add_theme_constant_override("separation", 18)
-	for h in [["Κλικ", "παίρνω · πλένω · κόβω · βάζω"], ["Δεξί κλικ", "αφήνω"], ["Q", "πετάω"], ["W A S D", "περπατάω"],
-			["E", "γεια · μπράβο"], ["C", "ο χαρακτήρας μου"], ["R", "ξανά"], ["Esc", "ποντίκι"]]:
-		var item := HBoxContainer.new()
-		item.add_theme_constant_override("separation", 6)
-		var cap := UI.keycap(h[0], 13)
-		cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		item.add_child(cap)
-		item.add_child(UI.hud_label(h[1], 16, UI.title_font()))
-		hints.add_child(item)
+	# (zwei Reihen: mit Maus oder nur mit der Tastatur)
+	var hints := VBoxContainer.new()
+	for set_of in [
+			[["Κλικ", "παίρνω · πλένω · κόβω · βάζω"], ["Δεξί κλικ", "αφήνω"], ["Q", "πετάω"], ["W A S D", "περπατάω"],
+				["E", "γεια · μπράβο"], ["R", "ξανά"], ["Esc", "ποντίκι"], ["← ↑ ↓ →", "χωρίς ποντίκι"]],
+			[["↑ ↓", "περπατάω"], ["← →", "γυρίζω"], ["Space", "παίρνω · ανοίγω · βάζω"], ["X", "το διπλανό"], ["Enter", "αφήνω"],
+				["Q", "πετάω"], ["E", "γεια · μπράβο"], ["R", "ξανά"]]]:
+		var line := HBoxContainer.new()
+		line.alignment = BoxContainer.ALIGNMENT_CENTER
+		line.add_theme_constant_override("separation", 18)
+		for h in set_of:
+			var item := HBoxContainer.new()
+			item.add_theme_constant_override("separation", 6)
+			var cap := UI.keycap(h[0], 13)
+			cap.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			item.add_child(cap)
+			item.add_child(UI.hud_label(h[1], 16, UI.title_font()))
+			line.add_child(item)
+		line.visible = hint_rows.is_empty()
+		hint_rows.append(line)
+		hints.add_child(line)
 	hints_panel = UI.panel(hints, StyleBoxEmpty.new())
 	hints_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hints_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -366,6 +456,10 @@ func _build_hud() -> void:
 	top_bar.offset_top = 16
 	top_bar.visible = false
 	add_child(top_bar)
+	hide_button = UI.button("Βρες το αρκουδάκι!", false, 16)
+	hide_button.pressed.connect(func(): hide_pick.emit())
+	touch_blockers.append(hide_button)
+	top_bar.add_child(hide_button)
 	sound_button = UI.button("Ήχος: ναι", false, 16)
 	sound_button.pressed.connect(func(): sound_toggle.emit())
 	touch_blockers.append(sound_button)
@@ -379,7 +473,7 @@ func _build_hud() -> void:
 	var eb := HBoxContainer.new()
 	eb.add_theme_constant_override("separation", 8)
 	for e in People.EMOTES:
-		var b := UI.button(e[1], false, 19)
+		var b := UI.button("%d. %s" % [eb.get_child_count() + 1, e[1]], false, 19)
 		var id: String = e[0]
 		b.pressed.connect(func():
 			emote_bar.visible = false
@@ -393,6 +487,53 @@ func _build_hud() -> void:
 	emote_bar.offset_bottom = -150
 	emote_bar.visible = false
 	add_child(emote_bar)
+
+	# Suchspiel: „Πού είναι το αρκουδάκι;“ und wo man suchen soll
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 0)
+	hide_ask = UI.sticker("", 24, UI.SUN)
+	hide_hint = UI.label("", 19, UI.INK, UI.title_font())
+	hide_score = UI.label("", 15, UI.INK_SOFT, UI.title_font())
+	for l in [hide_ask, hide_hint, hide_score]:
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hv.add_child(l)
+	hide_panel = UI.panel(hv, UI.card(UI.PAPER, 22, 10))
+	hide_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	hide_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hide_panel.offset_top = 70
+	hide_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hide_panel.visible = false
+	add_child(hide_panel)
+
+	# Tauziehen: Balken in der Mitte – rechts gewinne ich, links die andere Figur
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 4)
+	var tt := UI.sticker("Τράβα!", 40, UI.SUN)
+	tt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tv.add_child(tt)
+	tug_bar = ProgressBar.new()
+	tug_bar.show_percentage = false
+	tug_bar.min_value = -1.0
+	tug_bar.max_value = 1.0
+	tug_bar.step = 0.0
+	tug_bar.custom_minimum_size = Vector2(320, 26)
+	tug_bar.add_theme_stylebox_override("background", UI.inked(UI.CORAL, 12, 0, 3, Vector4.ZERO))
+	tug_bar.add_theme_stylebox_override("fill", UI.inked(UI.LEAF, 12, 0, 3, Vector4.ZERO))
+	tv.add_child(tug_bar)
+	var tr := HBoxContainer.new()
+	var mine := UI.label("Εγώ", 18, UI.INK, UI.display_font())
+	mine.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tr.add_child(mine)
+	tug_name = UI.label("", 18, UI.INK, UI.display_font())
+	tr.add_child(tug_name)
+	tv.add_child(tr)
+	tug_panel = UI.panel(tv, UI.card(UI.PAPER, 24, 14))
+	tug_panel.set_anchors_preset(Control.PRESET_CENTER)
+	tug_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tug_panel.offset_top = 60
+	tug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tug_panel.visible = false
+	add_child(tug_panel)
 
 	var room := VBoxContainer.new()
 	room.add_theme_constant_override("separation", 0)
@@ -429,7 +570,7 @@ func _arrow(text: String, step: int) -> Button:
 	b.add_theme_stylebox_override("hover", UI.inked(UI.SUN_LIGHT, 18, 4, 2, Vector4(0, 0, 0, 5)))
 	b.add_theme_stylebox_override("pressed", UI.inked(UI.PAPER_2, 18, 1, 2, Vector4(0, 2, 0, 2)))
 	b.add_theme_stylebox_override("disabled", UI.inked(UI.CREAM, 18, 3, 2, Vector4(0, 0, 0, 4)))
-	b.pressed.connect(func(): recipe_pick.emit(_next_index(step)))
+	b.pressed.connect(func(): recipe_pick.emit(step))
 	arrows.append(b)
 	touch_blockers.append(b)
 	return b
@@ -446,17 +587,25 @@ func _circle(d: float, fill: Color, border: Color, width: int) -> Panel:
 	return p
 
 
-func _next_index(step: int) -> int:
-	return posmod(recipe_index + step, Ing.RECIPES.size())
-
-
 ## Neue Rezeptkarte: Bild, Name, Nummer und die Zutaten (mit Bild und Artikel).
 func set_recipe(index: int, r: Dictionary) -> void:
+	is_mission = false
+	_set_card(index, r, "Συνταγή %d / %d" % [index + 1, Ing.RECIPES.size()], "dish_" + str(r.get("key", "")))
+
+
+## Karte in den anderen Räumen: was die Figur braucht, und die Schritte dazu.
+func set_mission(index: int, m: Dictionary, count: int) -> void:
+	is_mission = true
+	_set_card(index, m, "Αποστολή %d / %d" % [index + 1, count], str(m.get("icon", "")))
+
+
+func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> void:
 	recipe = r
 	recipe_index = index
 	recipe_title.text = r["name"]
-	recipe_count.text = "Συνταγή %d / %d" % [index + 1, Ing.RECIPES.size()]
-	recipe_icon.texture = UI.icon("dish_" + str(r.get("key", "")))
+	recipe_title.add_theme_font_size_override("font_size", 20 if is_mission else 24)
+	recipe_count.text = count_text
+	recipe_icon.texture = UI.icon(icon)
 	for row in recipe_rows.get_children():
 		row.queue_free()
 	checklist_rows.clear()
@@ -565,15 +714,10 @@ func set_host(on: bool) -> void:
 
 
 ## done: erledigte Schritte (Schlüssel -> wer es getan hat); people: Spieler -> {"name", "color"}; comp: Wettkampf an?
-func refresh(done: Dictionary, people := {}, comp := false) -> void:
+func refresh(done: Dictionary, people := {}, comp := false, scores := "") -> void:
 	if comp != competitive:
 		competitive = comp
 		_style_mode()
-	var counts := {}
-	for key in done:
-		if checklist_rows.has(key) or _has_key(key):
-			var p: Dictionary = people.get(done[key], {"name": "?", "color": UI.PAPER_3})
-			counts[p["name"]] = [int(counts.get(p["name"], [0])[0]) + 1, p["color"]]
 	# Der erste Schritt, der noch nicht fertig ist, ist dran: hervorgehoben und aufgeklappt
 	var current := -1
 	for i in step_rows.size():
@@ -629,22 +773,12 @@ func refresh(done: Dictionary, people := {}, comp := false) -> void:
 		_done_before.clear()
 	# Punktestand: wer am meisten gemacht hat, zuerst
 	score_label.visible = comp
-	var names := counts.keys()
-	names.sort_custom(func(a, b): return counts[a][0] > counts[b][0])
-	score_label.text = " · ".join(PackedStringArray(names.map(func(n): return "%s %d" % [n, counts[n][0]]))) \
-		if not names.is_empty() else "Ποιος κάνει τα περισσότερα βήματα;"
+	score_label.text = scores if scores != "" else ("Ποιος κάνει τα περισσότερα βήματα;" if is_mission else "Ποιος βάζει τα περισσότερα υλικά;")
 	var tw := create_tween()
 	tw.tween_property(progress, "value", float(done.size()), 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	progress_label.text = "%d / %d" % [done.size(), int(progress.max_value)]
 	next_button.set_meta("done", not recipe.is_empty() and done.size() >= int(progress.max_value) and progress.max_value > 0)
 	refresh_next()
-
-
-func _has_key(key: String) -> bool:
-	for sr in step_rows:
-		if (sr["keys"] as Array).has(key):
-			return true
-	return false
 
 
 func refresh_next() -> void:
@@ -653,7 +787,8 @@ func refresh_next() -> void:
 		next_button.visible = true
 		UI.pop(next_button, 1.08, 0.4)
 	next_button.visible = show
-	next_button.text = "Επόμενη συνταγή" if touch_mode else "Επόμενη συνταγή  (Tab)"
+	next_button.text = ("Επόμενη αποστολή" if is_mission else "Επόμενη συνταγή") + ("" if touch_mode else "  (Tab)")
+	hide_button.visible = is_host
 	wardrobe_button.text = "Ο χαρακτήρας μου" if touch_mode else "Ο χαρακτήρας μου  (C)"
 
 
@@ -731,7 +866,7 @@ func celebrate(text: String, sub: String, key: String) -> void:
 	feedback_panel.modulate.a = 0.0
 	celebrate_text.text = text
 	celebrate_sub.text = sub
-	celebrate_icon.texture = UI.icon("dish_" + key)
+	celebrate_icon.texture = UI.icon(key)
 	# mittig über dem freien Bereich rechts neben der Rezeptkarte (und links vom Klassen-Code),
 	# unter den Knöpfen oben rechts
 	var width := get_viewport().get_visible_rect().size.x
@@ -795,14 +930,14 @@ func _build_menu() -> void:
 	var title := HBoxContainer.new()
 	title.add_theme_constant_override("separation", -2)
 	var colors := [UI.SUN, UI.ORANGE, Color("8cc152"), UI.SKY, UI.CORAL, UI.SUN, UI.ORANGE]
-	var word := "ΚΟΥΖΙΝΑ"
+	var word := "ΤΟ ΣΠΙΤΙ"
 	for i in word.length():
 		var l := UI.sticker(word[i], 76, colors[i % colors.size()])
 		l.pivot_offset = Vector2(24, 50)
-		l.rotation = [-0.06, 0.04, -0.03, 0.05, -0.05, 0.03, -0.04][i]
+		l.rotation = [-0.06, 0.04, 0.0, 0.05, -0.05, 0.03, -0.04, 0.05][i]
 		title.add_child(l)
 	left.add_child(title)
-	var sub := UI.hud_label("Μαγειρεύουμε και μαθαίνουμε ελληνικά!", 22, UI.display_font())
+	var sub := UI.hud_label("Παίζουμε και μαθαίνουμε ελληνικά!", 22, UI.display_font())
 	left.add_child(sub)
 	left.add_child(_gap(4))
 
@@ -815,7 +950,10 @@ func _build_menu() -> void:
 	for r in Ing.RECIPES:
 		dishes.add_child(UI.slot(UI.icon("dish_" + str(r["key"])), 60))
 	box.add_child(dishes)
-	var count := UI.label("6 συνταγές · βρες τα υλικά στην κουζίνα", 15, UI.INK_SOFT, UI.title_font())
+	var missions := 0
+	for key in Rooms.MISSIONS:
+		missions += Rooms.MISSIONS[key].size()
+	var count := UI.label("%d συνταγές · %d αποστολές σε όλο το σπίτι" % [Ing.RECIPES.size(), missions], 15, UI.INK_SOFT, UI.title_font())
 	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(count)
 	var solo := UI.button("Παίζω μόνος / μόνη", true, 21)

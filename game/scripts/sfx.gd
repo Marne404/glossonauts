@@ -59,6 +59,11 @@ var _water_now := 0.0
 var _sizzle: AudioStreamPlayer
 var _sizzle_goal := 0.0
 var _sizzle_now := 0.0
+## Musik aus dem Radio (kurze Schleife, wird beim ersten Einschalten geladen)
+const RADIO := "radio_loop.ogg"
+var _radio: AudioStreamPlayer
+var _radio_goal := 0.0
+var _radio_now := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -73,6 +78,8 @@ func _ready() -> void:
 	_sizzle = AudioStreamPlayer.new()
 	_sizzle.pitch_scale = 2.1
 	add_child(_sizzle)
+	_radio = AudioStreamPlayer.new()
+	add_child(_radio)
 	var cfg := ConfigFile.new()
 	if cfg.load(SAVE) == OK:
 		enabled = bool(cfg.get_value("sound", "on", true))
@@ -158,7 +165,20 @@ func set_sizzle(on: bool, at := Vector3.INF) -> void:
 			_sizzle_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 1.5) / 9.0, 0.3, 1.0)
 
 
+## Das Radio spielt: in seinem Raum gut hörbar, nebenan leise.
+func set_radio(on: bool, at: Vector3) -> void:
+	_radio_goal = 0.0
+	if on and listener != null and is_instance_valid(listener):
+		if _radio.stream == null:
+			var music := load(DIR + RADIO) as AudioStreamOggVorbis
+			if music != null:
+				music.loop = true
+				_radio.stream = music
+		_radio_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 2.0) / 9.0, 0.06, 1.0)
+
+
 func _process(delta: float) -> void:
+	_radio_now = _fade(_radio, _radio_now, _radio_goal, -15.0, delta)
 	_water_now = _fade(_water, _water_now, _water_goal, WATER_DB, delta)
 	_sizzle_now = _fade(_sizzle, _sizzle_now, _sizzle_goal, WATER_DB + 3.0, delta)
 

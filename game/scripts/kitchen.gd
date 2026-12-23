@@ -1,5 +1,6 @@
 extends Node3D
-## Glossonauts Kitchen. Ziel: gemeinsam eines von sechs griechischen Rezepten zubereiten.
+## Glossonauts. In der Küche bereitet man gemeinsam griechische Rezepte zu, in den anderen Räumen des Hauses
+## (house.gd, room.gd, rooms.gd) hilft man Figuren, die auf Griechisch sagen, was sie brauchen.
 ## Alles, was man tut, erscheint als griechischer Satz („Ανοίγω το ψυγείο“, „Κόβω την ντομάτα.“).
 ##
 ## Mehrspieler: Der Host (Lehrkraft, oder man selbst beim Alleinspielen) entscheidet alles.
@@ -11,7 +12,8 @@ extends Node3D
 ##                 auf eine Figur: ihr das Gehaltene geben, ihr etwas aus der Hand nehmen oder Hallo sagen
 ##   Rechtsklick – gehaltene Zutat ablegen (auf eine Figur: geben)
 ##   1–6 / Tab Rezept wählen (nur Host), M Wettkampf an/aus (nur Host), E Emotes, F winken, C eigene Figur,
-##   R von vorn (nur Host), WASD / Maus, Esc
+##   R von vorn (nur Host), H Suchspiel an/aus (nur Host), WASD / Maus, Esc
+## Ohne Maus: ← → drehen, ↑ ↓ gehen, Leertaste = Linksklick auf das nächste Ding, X = das Ding daneben, Enter = ablegen
 
 const Ing := preload("res://scripts/ingredients.gd")
 const Items := preload("res://scripts/items.gd")
@@ -25,6 +27,13 @@ const People := preload("res://scripts/people.gd")
 const UIIcons := preload("res://scripts/ui_theme.gd")
 const Wardrobe := preload("res://scripts/wardrobe.gd")
 const Sfx := preload("res://scripts/sfx.gd")
+const House := preload("res://scripts/house.gd")
+const Rooms := preload("res://scripts/rooms.gd")
+const Books := preload("res://scripts/books.gd")
+const KeyAim := preload("res://scripts/key_aim.gd")
+
+## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
+const VERSION := 2
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
@@ -44,6 +53,10 @@ const BREAK_SPEED_WALL := 3.5
 const POUR_HEIGHT := 0.17
 ## Kollisionsebene der anderen Figuren (nur zum Anklicken)
 const PEER_LAYER := 32
+## Tauziehen um ein Ding: So viel bringt ein Zug, so lange dauert es höchstens (s)
+const PULL := 0.13
+const TUG_SECONDS := 5.0
+const TUG_REACH := 3.4
 
 var world: Node3D
 var player
@@ -52,6 +65,19 @@ var wardrobe: CanvasLayer
 var net: Node
 var hud: CanvasLayer
 var touch: CanvasLayer
+## Vorräte und Gericht der Küche (unsichtbar, wenn man in einem anderen Raum ist)
+var pantry: Node3D
+var house: Node3D
+var books: CanvasLayer
+var key_aim := KeyAim.new()
+var _key_hit := {}
+## Tauziehen: {} oder {"uid", "taker", "holder", "v" (−1 = bleibt, 1 = weg), "t", "last": {wer: ms}}
+var tug := {}
+## Fortschritt nicht speichern (Tests ohne Bildschirm)
+var no_save := DisplayServer.get_name() == "headless" or OS.has_feature("webdev")
+var _house_dirty := false
+var _card := ""
+var _house_steps := {}
 var bowl_contents: Node3D
 var hover_label: Label3D
 var held_label: Label3D
@@ -91,6 +117,7 @@ var _sync_time := 0.0
 ## Worauf das Wort gerade zeigt (damit es beim Wechsel kurz aufspringt und sonst ruhig stehen bleibt)
 var _hover_obj: Object = null
 var _hover_tween: Tween
+var _tug_time := 0.0
 ## „Von vorn“ muss man zweimal drücken (ms des ersten Drückens)
 var _reset_asked := -100000
 ## Wie viele Zutaten zuletzt im Gericht waren (für Klang und Hüpfer, wenn eine dazukommt)
@@ -104,11 +131,17 @@ func _ready() -> void:
 	add_child(sfx)
 	world = World.new()
 	add_child(world)
+	# Licht, Himmel und Wiese gehören allen Räumen
+	for n in world.common:
+		world.remove_child(n)
+		add_child(n)
+	pantry = Node3D.new()
+	add_child(pantry)
 	world.door_moved.connect(_on_door_moved)
 	_build_sources()
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
-	add_child(bowl_contents)
+	pantry.add_child(bowl_contents)
 	hover_label = World.label(self, "", Vector3.ZERO, 0.00085)
 	hover_label.no_depth_test = true
 	# immer gleich groß auf dem Bildschirm, egal wie weit das Ding weg ist
@@ -135,7 +168,7 @@ func _ready() -> void:
 	hud.play_solo.connect(_start_playing)
 	hud.host_room.connect(host_online)
 	hud.join_room.connect(join_online)
-	hud.recipe_pick.connect(func(i: int): request("recipe", i))
+	hud.recipe_pick.connect(func(step: int): _next_card(step))
 	hud.mode_pick.connect(func(on: bool): request("mode", on))
 	hud.emote_pick.connect(func(id: String):
 		request("emote", id)
@@ -145,6 +178,12 @@ func _ready() -> void:
 	add_child(wardrobe)
 	wardrobe.saved.connect(_on_look_saved)
 	wardrobe.closed.connect(_recapture)
+	books = Books.new()
+	add_child(books)
+	books.closed.connect(_recapture)
+	books.swap.connect(func(a: int, b: int): request("puzzle", [a, b]))
+	books.pick.connect(func(i: int): request("puzzle_pick", i))
+	hud.hide_pick.connect(func(): request("hide", house.hide_game.is_empty()))
 	touch = TouchControls.new()
 	add_child(touch)
 	touch.blockers = hud.touch_blockers
@@ -160,10 +199,14 @@ func _ready() -> void:
 	hud.sound_toggle.connect(func(): hud.set_sound(sfx.toggle()))
 	hud.set_sound(sfx.enabled)
 	# jeder Knopf auf dem Bildschirm klickt leise
-	for layer in [hud, wardrobe]:
+	for layer in [hud, wardrobe, books]:
 		for b in layer.find_children("*", "BaseButton", true, false):
 			(b as BaseButton).pressed.connect(sfx.play.bind("ui"))
+	house = House.new()
+	house.k = self
+	add_child(house)
 	_set_recipe(0)
+	house_changed("")
 	if Net.relay_url() == "":
 		hud.menu_status.text = "Το παιχνίδι με την τάξη δεν είναι ακόμα έτοιμο."
 	if OS.has_feature("web"):
@@ -176,9 +219,9 @@ func _build_sources() -> void:
 	# Kühlschrank: oben Joghurt und Feta, auf dem Glasboden Salami, Käse und Oliven, unten der Teig
 	var fz := World.FRIDGE_POS.z + 0.08
 	var fx := World.FRIDGE_POS.x
-	_add_source("giaourti", Vector3(fx - 0.3, 0.905, fz), 1.35, self, 2)
+	_add_source("giaourti", Vector3(fx - 0.3, 0.905, fz), 1.35, pantry, 2)
 	_add_source("feta", Vector3(fx + 0.3, 0.905, fz), 1.3)
-	_add_source("salami", Vector3(fx - 0.38, 0.543, fz), 1.2, self, 1, 0.4)
+	_add_source("salami", Vector3(fx - 0.38, 0.543, fz), 1.2, pantry, 1, 0.4)
 	_add_source("tyri", Vector3(fx + 0.0, 0.543, fz), 1.25)
 	_add_source("elies", Vector3(fx + 0.38, 0.543, fz), 1.25)
 	_add_source("zymi", Vector3(fx - 0.3, 0.285, fz), 1.4)
@@ -189,19 +232,21 @@ func _build_sources() -> void:
 	_add_source("chymos", Vector3(0.7, World.DOOR_BIN_LOW, -0.07), 1.0, bin)
 	_add_source("avgo", Vector3(1.05, World.DOOR_BIN_MID, -0.07), 1.0, bin, 5)
 	_add_source("ketsap", Vector3(0.5, World.DOOR_BIN_MID, -0.07), 1.0, bin)
-	# Arbeitsplatte: Brot, Öl, Essig, Salz, Pfeffer
-	_add_source("psomi", Vector3(-1.0, World.COUNTER_Y, -3.35), 1.0, self, 1, -0.3)
-	var spices := ["ladi", "ksidi", "alati", "piperi"]
+	# Arbeitsplatte: Brot, Öl, Essig, Salz, Pfeffer. Das Öl ist groß und hat seinen festen Platz ganz vorn
+	# neben dem Herd, die kleinen Gewürze stehen dahinter an der Wand.
+	_add_source("psomi", Vector3(-1.0, World.COUNTER_Y, -3.35), 1.0, pantry, 1, -0.3)
+	_add_source("ladi", World.OIL_POS, 1.0)
+	var spices := ["ksidi", "alati", "piperi"]
 	for i in spices.size():
-		_add_source(spices[i], Vector3(1.68 + i * 0.25, World.COUNTER_Y, -3.68), 1.0)
+		_add_source(spices[i], Vector3(1.62 + i * 0.22, World.COUNTER_Y, -3.7), 1.0)
 	# Oberschränke: Teller und Schüssel links, Tomatensoße und Oregano rechts
-	_add_source("piato", Vector3(-0.22, 1.6, -3.74), 1.25, self, 3)
+	_add_source("piato", Vector3(-0.22, 1.6, -3.74), 1.25, pantry, 3)
 	# auch aus dem Abtropfgestell kann man Teller nehmen
-	var rack_body := World.solid(self, Vector3(0.34, 0.34, 0.32), World.RACK_POS + Vector3(0, 0.22, -0.016), "source", 2)
+	var rack_body := World.solid(pantry, Vector3(0.34, 0.34, 0.32), World.RACK_POS + Vector3(0, 0.22, -0.016), "source", 2)
 	rack_body.set_meta("id", "piato")
 	rack_body.set_meta("rack", true)
 	rack_body.set_meta("label", Ing.ITEMS["piato"]["gr"])
-	_add_source("bol", Vector3(0.22, 1.6, -3.74), 1.3, self, 2)
+	_add_source("bol", Vector3(0.22, 1.6, -3.74), 1.3, pantry, 2)
 	_add_source("saltsa", Vector3(1.98, 1.6, -3.74), 1.25)
 	_add_source("rigani", Vector3(2.42, 1.6, -3.74), 1.25)
 	# Unterschränke: Pfanne (unter dem Brett) und Backblech (neben dem Herd)
@@ -210,7 +255,7 @@ func _build_sources() -> void:
 	for id in ["tigani", "tapsi"]:
 		# Sie liegen flach unten im Schrank: zum Anklicken zählt das ganze Fach (nur fürs Zielen, nichts liegt darauf)
 		var at: Vector3 = (source_looks[id] as Node3D).position
-		var grab := World.solid(self, Vector3(0.7, 0.5, 0.7), Vector3(at.x, 0.29, -3.45), "source", World.L_DOOR)
+		var grab := World.solid(pantry, Vector3(0.7, 0.5, 0.7), Vector3(at.x, 0.29, -3.45), "source", World.L_DOOR)
 		grab.set_meta("id", id)
 		grab.set_meta("label", Ing.ITEMS[id]["gr"])
 		source_grabs[id] = grab
@@ -248,7 +293,7 @@ func _add_pile(id: String, crate: Vector3, area: Rect2, size: float, count: int)
 	rng.seed = hash(id)
 	var holder := Node3D.new()
 	holder.position = crate
-	add_child(holder)
+	pantry.add_child(holder)
 	var k := size / float(Ing.ITEMS[id]["size"])
 	var placed: Array[Rect2] = []   # belegte Grundflächen
 	# lange Sachen (Gurken, Bananen) liegen längs in z, runde brauchen einen Kreis
@@ -287,7 +332,7 @@ func _add_pile(id: String, crate: Vector3, area: Rect2, size: float, count: int)
 		visual.rotation = Vector3(tilt, yaw, 0.0 if long else rng.randf_range(-0.2, 0.2))
 		holder.add_child(visual)
 	var b := Items.bounds(holder, Transform3D())
-	var body := World.solid(self, Vector3(area.size.x, maxf(b.size.y, 0.1), area.size.y),
+	var body := World.solid(pantry, Vector3(area.size.x, maxf(b.size.y, 0.1), area.size.y),
 		crate + Vector3(area.get_center().x, maxf(b.size.y, 0.1) / 2.0, area.get_center().y), "source", 2)
 	sources[id] = body
 	body.set_meta("id", id)
@@ -295,7 +340,7 @@ func _add_pile(id: String, crate: Vector3, area: Rect2, size: float, count: int)
 
 
 ## fit: Grundfläche (x, z), in die alles passen muss (Fächer der Kisten); dann wird kleiner skaliert und mittig gesetzt.
-func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = self, copies := 1, yaw := 0.0, fit := Vector2.ZERO) -> void:
+func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = pantry, copies := 1, yaw := 0.0, fit := Vector2.ZERO) -> void:
 	var holder := Node3D.new()
 	holder.position = pos
 	holder.scale = Vector3.ONE * scl
@@ -383,7 +428,7 @@ func _on_joined(id: int) -> void:
 	if online_role == "client":
 		_clear_items()
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
-		net.send({"hello": true, "look": my_look}, 1)
+		net.send({"hello": true, "look": my_look, "v": VERSION}, 1)
 	hud.set_host(online_role != "client")
 	hud.menu_status.text = ""
 	hud.show_room(room_code, peers.size() + 1)
@@ -393,6 +438,7 @@ func _on_joined(id: int) -> void:
 func _on_net_failed(reason: String) -> void:
 	var text: String = {"no room": "Δεν υπάρχει τάξη με αυτόν τον κωδικό.", "full": "Η τάξη είναι γεμάτη.",
 		"host left": "Ο εκπαιδευτικός έφυγε από την τάξη.",
+		"version": "Η τάξη έχει άλλη έκδοση του παιχνιδιού. Άνοιξε ξανά τη σελίδα!",
 		"no relay": "Το παιχνίδι με την τάξη δεν είναι ακόμα έτοιμο."}.get(reason, "Η σύνδεση χάθηκε.")
 	for id in peers.keys():
 		if online_role == "host":
@@ -404,6 +450,11 @@ func _on_net_failed(reason: String) -> void:
 	my_id = 1
 	looks.clear()
 	competitive = false
+	tug = {}
+	books.close()
+	house.leave_class()
+	if house.here != "kitchen" and not house.unlocked.has(house.here):
+		player.position = Vector3(0, 0, 2.2)
 	_load_my_look()
 	hud.show_room("", 0)
 	hud.set_host(true)
@@ -423,6 +474,11 @@ func _on_peer_left(id: int) -> void:
 func _on_message(from: int, data: Dictionary) -> void:
 	if online_role == "host":
 		if data.has("hello"):
+			if int(data.get("v", 1)) != VERSION:
+				# alte Seite noch offen: würde andere Türen sehen
+				net.send({"say": ["Άνοιξε ξανά τη σελίδα!", "Έχεις μια παλιά έκδοση του παιχνιδιού."]}, from)
+				return
+			_house_dirty = true
 			looks[from] = People.clean(data.get("look"), from)
 			_peer(from)
 			_apply_peer_look(from)
@@ -437,14 +493,30 @@ func _on_message(from: int, data: Dictionary) -> void:
 		elif data.has("pose") and peers.has(from):
 			var p = data["pose"]
 			if p is Array and p.size() == 4:
-				var pos := Vector3(clampf(float(p[0]), -4, 4), clampf(float(p[1]), 0, 1), clampf(float(p[2]), -4, 4))
+				var pos := Vector3(float(p[0]), clampf(float(p[1]), 0, 1), float(p[2]))
+				if not pos.is_finite():
+					return
+				if not Rooms.inside(pos):
+					pos = Rooms.clamp_to_room(pos, Rooms.room_at(pos))
 				peers[from]["pos"] = pos
 				peers[from]["yaw"] = float(p[3])
 		elif data.has("a") and peers.has(from):
 			perform(from, str(data["a"]), data.get("v"))
 	elif online_role == "client" and from == 1:
 		if data.has("s"):
+			if int(data["s"].get("v", 1)) != VERSION:
+				net.close()
+				_on_net_failed("version")
+				return
 			_apply_snapshot(data["s"])
+		elif data.has("h") and data["h"] is Dictionary:
+			house.apply_block(data["h"])
+			if house.here != "kitchen":
+				house_changed(house.here)
+			house_changed("")
+		elif data.has("room_party") and data["room_party"] is Array and data["room_party"].size() == 3:
+			if house.rooms.has(str(data["room_party"][0])):
+				_party_room(str(data["room_party"][0]), int(data["room_party"][1]), str(data["room_party"][2]))
 		elif data.has("say") and data["say"] is Array and data["say"].size() == 2:
 			hud.say(str(data["say"][0]), str(data["say"][1]))
 		elif data.has("reach"):
@@ -469,7 +541,7 @@ func _on_message(from: int, data: Dictionary) -> void:
 # ---------------------------------------------------------------- Eingabe
 
 func _unhandled_input(event: InputEvent) -> void:
-	if hud.menu.visible or wardrobe.visible:
+	if _blocked():
 		return
 	var pad := event as InputEventJoypadButton
 	if pad != null and pad.pressed:
@@ -485,19 +557,37 @@ func _unhandled_input(event: InputEvent) -> void:
 			JOY_BUTTON_Y:
 				hud.toggle_emotes()
 			JOY_BUTTON_RIGHT_SHOULDER:
-				request("recipe", (recipe_i + 1) % Ing.RECIPES.size())
+				_next_card(1)
 			JOY_BUTTON_LEFT_SHOULDER:
-				request("recipe", (recipe_i + Ing.RECIPES.size() - 1) % Ing.RECIPES.size())
+				_next_card(-1)
 		return
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo:
-		if key.physical_keycode == KEY_R:
+		if hud.emotes_open() and key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + EMOTES.size():
+			# Emote ohne Maus: Nummer drücken
+			hud.close_emotes()
+			request("emote", EMOTES[key.physical_keycode - KEY_1][0])
+			_recapture()
+		elif key.physical_keycode == KEY_SPACE:
+			player.key_mode = true
+			_key_hit = _find_key_hit()
+			if not _key_hit.is_empty():
+				_interact(_key_hit)
+		elif key.physical_keycode == KEY_X:
+			player.key_mode = true
+			key_aim.next(player, _fits)
+		elif key.physical_keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			player.key_mode = true
+			_key_put_down()
+		elif key.physical_keycode == KEY_H and online_role != "client":
+			request("hide", house.hide_game.is_empty())
+		elif key.physical_keycode == KEY_R:
 			_ask_reset()
 		elif key.physical_keycode == KEY_F:
 			request("emote", "wave")
 		elif key.physical_keycode == KEY_E:
 			hud.toggle_emotes()
-			if hud.emotes_open():
+			if hud.emotes_open() and not player.key_mode:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			else:
 				_recapture()
@@ -508,9 +598,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif key.physical_keycode == KEY_M and online_role != "client":
 			request("mode", not competitive)
 		elif key.physical_keycode == KEY_TAB:
-			request("recipe", (recipe_i + 1) % Ing.RECIPES.size())
-		elif key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + Ing.RECIPES.size():
-			request("recipe", key.physical_keycode - KEY_1)
+			_next_card(1)
+		elif key.physical_keycode >= KEY_1 and key.physical_keycode <= KEY_9:
+			_pick_card(key.physical_keycode - KEY_1)
 		return
 	var mb := event as InputEventMouseButton
 	if mb == null or not mb.pressed:
@@ -533,7 +623,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Touch: Tippen = Linksklick auf das, was in der Bildschirmmitte anvisiert ist.
 func _touch_interact() -> void:
-	if hud.menu.visible:
+	if _blocked():
 		return
 	var hit: Dictionary = player.look_hit()
 	if not hit.is_empty():
@@ -542,14 +632,14 @@ func _touch_interact() -> void:
 
 ## Q / Werfen-Knopf: das Gehaltene in Blickrichtung werfen.
 func _throw_now() -> void:
-	if hud.menu.visible or not held_by(my_id):
+	if _blocked() or not held_by(my_id):
 		return
 	var aim: Vector3 = -player.camera.global_basis.z
 	request("throw", [_r(aim.x), _r(aim.y), _r(aim.z)])
 
 
 func _touch_put_down() -> void:
-	if hud.menu.visible:
+	if _blocked():
 		return
 	var hit: Dictionary = player.look_hit()
 	if not hit.is_empty():
@@ -570,14 +660,26 @@ func _put_down_at(hit: Dictionary) -> void:
 			player.reach(hit.position)
 			request("player", hit.collider.get_meta("peer"))
 		_:
+			if kind == "use" and str(hit.collider.get_meta("id", "")) in ["npc", "dogbowl", "soil", "flowers", "basin", "shower"]:
+				_interact(hit)
+				return
 			player.reach(hit.position)
 			request("place", [hit.position.x, hit.position.y, hit.position.z])
+
+
+## Liegt gerade ein Fenster über dem Spiel (Startmenü, Garderobe, Buch oder Puzzle)?
+func _blocked() -> bool:
+	return hud.menu.visible or wardrobe.visible or books.visible
 
 
 func _interact(hit: Dictionary) -> void:
 	var body: Object = hit.collider
 	var kind := str(body.get_meta("kind", ""))
-	if kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "station"]:
+	if not tug.is_empty() and my_id in [tug["taker"], tug["holder"]]:
+		# mitten im Tauziehen: jeder Druck zieht
+		request("pull")
+		return
+	if kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "station", "use"]:
 		player.reach(hit.position)
 	match kind:
 		"door":
@@ -599,6 +701,164 @@ func _interact(hit: Dictionary) -> void:
 			request("bowl")
 		"player":
 			request("player", body.get_meta("peer"))
+		"use":
+			match str(body.get_meta("id", "")):
+				"grammar":
+					books.open_grammar()
+					_free_mouse()
+				"puzzle":
+					books.open_puzzle(house.puzzle)
+					_free_mouse()
+				var id:
+					request("use", "%s/%s" % [body.get_meta("room", ""), id])
+
+
+func _free_mouse() -> void:
+	sfx.play("ui")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+# ---------------------------------------------------------------- Ohne Maus
+
+## Lohnt es sich, dieses Ding jetzt auszuwählen? (abhängig davon, was man in der Hand hat)
+func _fits(body: Object) -> bool:
+	var kind := str(body.get_meta("kind", ""))
+	var mine := held_by(my_id)
+	var held: String = items[mine]["id"] if mine else ""
+	match kind:
+		"door", "player":
+			return true
+		"source":
+			return mine == 0 or (held == "odontovourtsa" and str(body.get_meta("id", "")) == "odontokrema")
+		"loose":
+			var uid := int(body.get_meta("uid", 0))
+			return mine == 0 or _goes_into(uid) or (held == "odontovourtsa" and items.has(uid) and items[uid]["id"] == "odontokrema")
+		"cutboard":
+			return mine != 0 and Ing.needs_cut(held) and not items[mine]["cut"]
+		"sink":
+			return mine != 0 and held in Ing.WASHABLE and not items[mine]["washed"] and not items[mine]["cut"]
+		"bowl":
+			return mine != 0
+		"station":
+			return mine != 0 and Ing.is_vessel(held)
+		"use":
+			return house.fits(body, held)
+	return false
+
+
+func _find_key_hit() -> Dictionary:
+	return key_aim.pick(player, _fits)
+
+
+## Enter: das Gehaltene dorthin legen, wo man hinschaut – auf Tisch oder Platte vor einem, sonst auf den Boden.
+func _key_put_down() -> void:
+	if not held_by(my_id):
+		return
+	if not _key_hit.is_empty() and str(_key_hit.collider.get_meta("kind", "")) in ["bowl", "player"]:
+		_put_down_at(_key_hit)
+		return
+	var eye: Vector3 = player.camera.global_position
+	var fwd: Vector3 = -player.global_basis.z
+	var space := get_world_3d().direct_space_state
+	for down: float in [0.5, 0.65, 0.8, 0.95, 1.1]:
+		var dir := (fwd * cos(down) + Vector3.DOWN * sin(down)).normalized()
+		var q := PhysicsRayQueryParameters3D.create(eye, eye + dir * 2.6, World.RAY_REST | World.L_PLAYER, [player.get_rid()])
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty() and hit.normal.y > 0.7:
+			_put_down_at(hit)
+			return
+	var at: Vector3 = player.global_position + fwd * 0.6
+	request("place", [at.x, 0.02, at.z])
+
+
+# ---------------------------------------------------------------- Karte: Rezept oder Auftrag
+
+## Vor oder zurück: in der Küche das Rezept, in den anderen Räumen der Auftrag.
+func _next_card(step: int) -> void:
+	if house.here == "kitchen":
+		request("recipe", posmod(recipe_i + step, Ing.RECIPES.size()))
+	else:
+		request("mission", [house.here, posmod(int(house.mission[house.here]) + step, Rooms.missions(house.here).size())])
+
+
+func _pick_card(i: int) -> void:
+	if house.here == "kitchen":
+		if i < Ing.RECIPES.size():
+			request("recipe", i)
+	elif i < Rooms.missions(house.here).size():
+		request("mission", [house.here, i])
+
+
+## Karte oben links passend zum Raum, in dem man steht.
+func _show_card() -> void:
+	var key: String = house.here
+	var id := "%s/%d" % [key, recipe_i if key == "kitchen" else int(house.mission[key])]
+	if id != _card:
+		_card = id
+		if key == "kitchen":
+			hud.set_recipe(recipe_i, recipe())
+		else:
+			hud.set_mission(int(house.mission[key]), house.current(key), Rooms.missions(key).size())
+		_steps_count = 0
+		_house_steps.erase(key)
+	_refresh_card()
+
+
+func _refresh_card() -> void:
+	var key: String = house.here if house != null else "kitchen"
+	if key == "kitchen":
+		hud.refresh(steps, _people_info(), competitive, _score_text(steps, recipe()))
+	else:
+		hud.refresh(house.steps[key], _people_info(), competitive, _score_text(house.steps[key], {}))
+
+
+## Im Haus hat sich etwas geändert (key = Raum, "" = Suchspiel, Puzzle oder alles).
+func house_changed(key: String) -> void:
+	_house_dirty = true
+	if house == null:
+		return
+	if key == house.here or key == "":
+		_show_card()
+		if key != "":
+			var n: int = house.steps[key].size()
+			if n > int(_house_steps.get(key, 0)) and not house.finished[key]:
+				sfx.play("good", Vector3.INF, 0.0)
+			_house_steps[key] = n
+	hud.set_hide(house.hide_text(), _hide_scores(), online_role != "client")
+	books.show_puzzle(house.puzzle)
+	house.rooms["living"].set_puzzle_picture(books.picture(house.puzzle))
+
+
+func _hide_scores() -> String:
+	if house.hide_game.is_empty():
+		return ""
+	var found: Dictionary = house.hide_game["found"]
+	var who := found.keys()
+	who.sort_custom(func(a, b): return found[a] > found[b])
+	return " · ".join(PackedStringArray(who.map(func(id): return "%s %d" % [People.word(_look_of(id)["name"]), found[id]])))
+
+
+## Auftrag geschafft: Karte mit Lob bei allen, die im Raum sind (der Host schickt es an alle).
+func party_all(key: String, i: int, sub: String) -> void:
+	_party_room(key, i, sub)
+	if online_role == "host":
+		net.send({"room_party": [key, i, sub]})
+
+
+func _party_room(key: String, i: int, sub: String) -> void:
+	if house.here != key or i < 0 or i >= Rooms.missions(key).size():
+		return
+	var m: Dictionary = Rooms.missions(key)[i]
+	sfx.play("done", Vector3.INF, 0.0)
+	hud.celebrate(m["done"], sub, str(m["icon"]))
+	_paper((house.npcs[key]["node"] as Node3D).global_position + Vector3(0, 1.7, 0))
+
+
+## Aussehen eines Dings erneuern (Wasser in der Kanne, Äpfel im Korb …)
+func redecorate(id: String) -> void:
+	for uid in items:
+		if items[uid]["id"] == id:
+			_restyle(items[uid])
 
 
 ## Halte ich gerade eine Zutat und zeige auf ein Kochgefäß (Pfanne, Blech)? Dann kommt sie dort hinein.
@@ -638,6 +898,8 @@ func perform(who: int, action: String, value: Variant) -> void:
 		"door":
 			if typeof(value) in [TYPE_INT, TYPE_FLOAT] and int(value) >= 0 and int(value) < world.doors.size():
 				var i := int(value)
+				if not world.doors[i]["is_open"] and not house.may_open(who, i):
+					return
 				world.set_door(i, not world.doors[i]["is_open"])
 				if world.doors[i].has("switch"):
 					_switch_by[world.doors[i]["switch"]] = who
@@ -657,6 +919,8 @@ func perform(who: int, action: String, value: Variant) -> void:
 				_throw(who, uid, _vec(value, 0))
 		"pick":
 			var other := int(value) if typeof(value) in [TYPE_INT, TYPE_FLOAT] else 0
+			if uid and items.has(other) and house.use_item(who, items[other]["id"]):
+				return
 			if uid:
 				_nope(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
 			elif items.has(other) and items[other]["holder"] == 0 and not items[other]["busy"]:
@@ -683,6 +947,23 @@ func perform(who: int, action: String, value: Variant) -> void:
 		"player":
 			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
 				_with_player(who, int(value))
+		"use":
+			house.use(who, str(value))
+		"pull":
+			_pull(who)
+		"mission":
+			# wie beim Rezept: nur wer das Spiel leitet
+			if who == my_id and value is Array and value.size() == 2 and house.rooms.has(str(value[0])):
+				house.pick_mission(str(value[0]), int(value[1]))
+		"hide":
+			if who == my_id and typeof(value) == TYPE_BOOL:
+				house.set_hide(value)
+		"puzzle":
+			if value is Array and value.size() == 2:
+				house.puzzle_swap(who, int(value[0]), int(value[1]))
+		"puzzle_pick":
+			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+				house.puzzle_pick(int(value))
 		"mode":
 			# Nur wer die Küche leitet
 			if who == my_id and typeof(value) == TYPE_BOOL and value != competitive:
@@ -706,7 +987,7 @@ func _set_recipe(i: int) -> void:
 			it["cook"] = 0.0
 			_restyle(it)
 	world.set_dish(recipe()["dish"])
-	hud.set_recipe(i, recipe())
+	_show_card()
 	_refresh_bowl()
 	_refresh_steps()
 
@@ -722,20 +1003,21 @@ func _take(who: int, id: String, from_rack := false) -> void:
 	if not Ing.ITEMS.has(id):
 		return
 	if held_by(who):
-		_nope(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
+		if not house.use_item(who, id):
+			_nope(who, "Κρατάς ήδη κάτι.", "Άφησέ το πρώτα.")
 		return
 	var slot := rack.find(0) if from_rack and id == "piato" else -1
 	if from_rack and slot < 0:
 		_nope(who, "Δεν έχει άλλα πιάτα εδώ.", "Πάρε ένα από το ντουλάπι.")
 		return
-	if Ing.is_vessel(id) and items.values().any(func(it): return it["id"] == id):
-		# Pfanne und Blech gibt es nur einmal
+	if Ing.is_single(id) and items.values().any(func(it): return it["id"] == id):
+		# Pfanne, Blech und alles aus den anderen Räumen gibt es nur einmal
 		_nope(who, "%s είναι ήδη έξω." % _cap(Ing.ITEMS[id]["gr"]))
 		return
 	if items.size() >= MAX_ITEMS:
 		# ältestes liegengebliebenes Ding wegräumen (nicht Pfanne oder Blech)
 		for uid in items.keys():
-			if items[uid]["holder"] == 0 and not items[uid]["busy"] and not Ing.is_vessel(items[uid]["id"]):
+			if items[uid]["holder"] == 0 and not items[uid]["busy"] and not Ing.is_single(items[uid]["id"]):
 				_remove_item(uid)
 				break
 	var uid := next_uid
@@ -795,10 +1077,11 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 			normal = hit.normal
 			flight = t + dt * at.distance_to(end) / maxf(at.distance_to(next), 0.0001)
 			break
-		if next.y <= 0.0 or absf(next.x) > 3.95 or absf(next.z) > 3.95:
-			# aus dem Raum heraus gibt es nicht: am Rand ist Schluss
-			end = Vector3(clampf(next.x, -3.9, 3.9), maxf(next.y, 0.0), clampf(next.z, -3.9, 3.9))
-			normal = Vector3.UP if next.y <= 0.0 else Vector3(-signf(next.x), 0, 0)
+		if next.y <= 0.0 or not Rooms.inside(next):
+			# aus dem Haus heraus gibt es nicht: am Rand ist Schluss
+			end = Rooms.clamp_to_room(next, Rooms.room_at(at))
+			end.y = maxf(next.y, 0.0)
+			normal = Vector3.UP if next.y <= 0.0 else (end - next).normalized()
 			flight = t + dt
 			break
 		at = next
@@ -819,6 +1102,7 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 		node.global_position = from + v * s + 0.5 * g * s * s
 		node.quaternion = Quaternion(axis, s * 11.0) * q0, 0.0, flight, maxf(flight, 0.02))
 	tw.tween_callback(_landed.bind(who, uid, end, normal, speed))
+	house.thrown(who, it["id"])
 
 
 func _landed(who: int, uid: int, at: Vector3, normal: Vector3, speed: float) -> void:
@@ -861,7 +1145,7 @@ func _shards(at: Vector3, ground: float) -> void:
 		var mid := angle + span * 0.5
 		angle += span
 		var away := Vector3(cos(mid), 0, sin(mid)) * rng.randf_range(0.1, 0.45)
-		var to := Vector3(clampf(at.x + away.x, -3.85, 3.85), ground + 0.007, clampf(at.z + away.z, -3.85, 3.85))
+		var to := Rooms.clamp_to_room(Vector3(at.x + away.x, ground + 0.007, at.z + away.z), Rooms.room_at(at), 0.15)
 		var hop := rng.randf_range(0.06, 0.2)
 		var spin := Vector3(rng.randf_range(-9, 9), rng.randf_range(-6, 6), rng.randf_range(-9, 9))
 		var yaw := -mid + rng.randf_range(-0.6, 0.6)
@@ -921,7 +1205,7 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		_nope(who, "Δεν κρατάς τίποτα.")
 		return
 	var it: Dictionary = items[uid]
-	if it["busy"] or not point.is_finite() or absf(point.x) > 4.1 or absf(point.z) > 4.1 \
+	if it["busy"] or not point.is_finite() or not Rooms.inside(point) \
 			or point.distance_to(_player_pos(who) + Vector3(0, 1.4, 0)) > 3.6:
 		return
 	var rest := _rest_point(uid, _player_pos(who) + Vector3(0, 1.6, 0), point)
@@ -1005,8 +1289,7 @@ func _rest_point(uid: int, eye: Vector3, point: Vector3) -> Dictionary:
 	# stünde dann auf dem Regal und steckte links und rechts in den Kisten: mit ganzer Grundfläche nachprüfen.
 	if on == 0 and carrier == null:
 		pos = _clear_spot(it, pos, exclude)
-	pos.x = clampf(pos.x, -3.9, 3.9)
-	pos.z = clampf(pos.z, -3.9, 3.9)
+	pos = Rooms.clamp_to_room(pos, Rooms.room_at(pos))
 	return {"pos": pos, "on": on, "carrier": carrier, "max_h": max_h}
 
 
@@ -1708,6 +1991,10 @@ func _mark(i: int, who: int, item := "") -> bool:
 	if steps.size() < Ing.all_keys(rec).size():
 		return false
 	_refresh_bowl()
+	var opened: String = house.recipe_finished()
+	if opened != "":
+		get_tree().create_timer(4.4).timeout.connect(func():
+			_tell(0, "Η πόρτα για %s είναι ανοιχτή!" % Rooms.ROOMS[opened]["acc"], "Κάποιος σε χρειάζεται εκεί!"))
 	var result := _result_text()
 	_tell(0, rec["done"], result if result != "" else "Καλή όρεξη!")
 	_confetti(result)
@@ -1718,7 +2005,7 @@ func _mark(i: int, who: int, item := "") -> bool:
 
 ## Rezeptkarte nachziehen; bei jedem neuen Häkchen klingelt es.
 func _refresh_steps() -> void:
-	hud.refresh(steps, _people_info(), competitive)
+	_refresh_card()
 	if steps.size() > _steps_count and steps.size() < Ing.all_keys(recipe()).size():
 		sfx.play("good", Vector3.INF, 0.0)
 	_steps_count = steps.size()
@@ -1784,7 +2071,7 @@ func _cap(text: String) -> String:
 ## Von vorn (nur wer die Küche leitet): erst nachfragen, beim zweiten Drücken alles zurücksetzen.
 ## Ein versehentlicher Tipp auf den Knopf räumt so nicht die ganze Küche leer.
 func _ask_reset() -> void:
-	if online_role == "client" or hud.menu.visible or wardrobe.visible:
+	if online_role == "client" or _blocked():
 		return
 	var now := Time.get_ticks_msec()
 	if now - _reset_asked < 3500:
@@ -1805,9 +2092,13 @@ func reset() -> void:
 	_refresh_steps()
 	for i in world.doors.size():
 		world.set_door(i, false)
+	tug = {}
+	house.reset()
 
 
 func _drop_items_of(who: int) -> void:
+	if not tug.is_empty() and who in [tug["taker"], tug["holder"]]:
+		tug = {}
 	var uid := held_by(who)
 	if uid:
 		var it: Dictionary = items[uid]
@@ -1853,6 +2144,21 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			_drops(at, 10, 0.7)
 		"shake":
 			_drops(at, 16, 1.3)
+		"act":
+			house.act(extra)
+		"switch":
+			sfx.play("tap" if extra.begins_with("shower") or extra.begins_with("tap") else
+				(("door_open" if extra.ends_with("1") else "door_close") if extra.begins_with("wardrobe") or extra.begins_with("window") else "ui"), at)
+		"tick":
+			sfx.play("tap", at)
+		"apple":
+			sfx.play("plop", at)
+			_bits(at, Color(0.45, 0.7, 0.3), 10, 1.0)
+		"squeeze":
+			sfx.play("plop", at)
+		"found":
+			sfx.play("done", Vector3.INF, 0.0)
+			_paper(at + Vector3(0, 0.3, 0))
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -1896,6 +2202,7 @@ func _create_item(uid: int, id: String, cut: bool) -> void:
 	body.set_meta("kind", "loose")
 	body.set_meta("uid", uid)
 	body.set_meta("label", Ing.ITEMS[id]["gr"])
+	body.add_to_group("aim")
 	var visual := Items.visual(id, cut)
 	body.add_child(visual)
 	var size := Items.bounds(visual, Transform3D()).size.max(Vector3.ONE * 0.07)
@@ -1923,6 +2230,8 @@ func _restyle(it: Dictionary) -> void:
 	var visual := Items.visual(id, it["cut"])
 	it["visual"] = visual
 	it["node"].add_child(visual)
+	if house != null:
+		house.decorate(id, visual)
 	var word: String = Ing.ITEMS[id]["gr"]
 	if it["cut"]:
 		word += " · " + Ing.cut_word(id)
@@ -1977,7 +2286,11 @@ func _refresh_bowl() -> void:
 
 func _confetti(result := "") -> void:
 	sfx.play("done", Vector3.INF, 0.0)
-	hud.celebrate(recipe()["done"], result if result != "" else "Καλή όρεξη!", str(recipe().get("key", "")))
+	hud.celebrate(recipe()["done"], result if result != "" else "Καλή όρεξη!", "dish_" + str(recipe().get("key", "")))
+	_paper(World.BOWL_POS + Vector3(0, 0.2, 0))
+
+
+func _paper(at: Vector3) -> void:
 	for color in [Color(0.9, 0.2, 0.2), Color(0.1, 0.45, 0.85), Color(1.0, 0.8, 0.1), Color(0.2, 0.7, 0.3)]:
 		var p := CPUParticles3D.new()
 		var quad := BoxMesh.new()
@@ -1993,7 +2306,7 @@ func _confetti(result := "") -> void:
 		p.initial_velocity_min = 1.5
 		p.initial_velocity_max = 3.0
 		p.gravity = Vector3(0, -3.0, 0)
-		p.position = World.BOWL_POS + Vector3(0, 0.2, 0)
+		p.position = at
 		p.finished.connect(p.queue_free)
 		add_child(p)
 		p.emitting = true
@@ -2014,6 +2327,7 @@ func _peer(id: int) -> Dictionary:
 		body.collision_mask = 0
 		body.set_meta("kind", "player")
 		body.set_meta("peer", id)
+		body.add_to_group("aim")
 		body.set_meta("label", People.word(look["name"]))
 		var cs := CollisionShape3D.new()
 		var cap := CapsuleShape3D.new()
@@ -2071,7 +2385,7 @@ func _on_look_saved(look: Dictionary) -> void:
 
 ## Maus wieder einfangen (nach Menüs auf dem Bildschirm), außer auf Touch-Geräten.
 func _recapture() -> void:
-	if not hud.menu.visible and not wardrobe.visible and not touch.active() and not hud.emotes_open():
+	if not _blocked() and not touch.active() and not hud.emotes_open():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -2131,10 +2445,15 @@ func _with_player(who: int, target: int) -> void:
 		if Time.get_ticks_msec() - int(it.get("got_ms", 0)) < STEAL_GUARD_MS:
 			_nope(who, "Περίμενε λίγο!", "%s μόλις το πήρε." % People.cap(People.nom(them)))
 			return
-		_hold(who, theirs)
+		if not tug.is_empty():
+			_nope(who, "Περίμενε λίγο!")
+			return
+		# nicht einfach weg: beide ziehen daran, wer schneller drückt, bekommt es
+		tug = {"uid": theirs, "taker": who, "holder": target, "v": 0.0, "t": 0.0, "last": {}}
 		var what: String = Ing.ITEMS[it["id"]]["acc"]
-		_tell(who, "Παίρνω %s από %s." % [what, People.acc(them)])
-		_tell(target, "%s σου πήρε %s!" % [People.cap(People.nom(me)), what])
+		_tell(who, "Τράβα!", "%s κρατάει γερά %s." % [People.cap(People.nom(them)), what])
+		_tell(target, "Τράβα!", "%s σου τραβάει %s!" % [People.cap(People.nom(me)), what])
+		_pull(who)
 	elif mine != 0 and theirs == 0:
 		var it: Dictionary = items[mine]
 		if it["busy"]:
@@ -2149,6 +2468,44 @@ func _with_player(who: int, target: int) -> void:
 		_tell(target, "%s σου λέει γεια!" % People.cap(People.nom(me)))
 	else:
 		_nope(who, "%s κρατάει ήδη κάτι." % People.cap(People.nom(them)))
+
+
+## Einmal ziehen (Klick, Tipp oder Leertaste)
+func _pull(who: int) -> void:
+	if tug.is_empty() or not who in [tug["taker"], tug["holder"]]:
+		return
+	var now := Time.get_ticks_msec()
+	if now - int(tug["last"].get(who, -1000)) < 90:
+		return
+	tug["last"][who] = now
+	tug["v"] = clampf(float(tug["v"]) + (PULL if who == tug["taker"] else -PULL), -1.0, 1.0)
+
+
+## Läuft das Tauziehen noch, und wer hat gewonnen? (nur Host)
+func _tug_tick(delta: float) -> void:
+	if tug.is_empty():
+		return
+	var uid: int = tug["uid"]
+	var taker: int = tug["taker"]
+	var holder: int = tug["holder"]
+	if not items.has(uid) or items[uid]["holder"] != holder or items[uid]["busy"] or not _present(taker) or held_by(taker) != 0:
+		tug = {}
+		return
+	tug["t"] = float(tug["t"]) + delta
+	var v: float = tug["v"]
+	var far := _player_pos(taker).distance_to(_player_pos(holder)) > TUG_REACH
+	if absf(v) < 0.999 and float(tug["t"]) < TUG_SECONDS and not far:
+		return
+	tug = {}
+	var what: String = Ing.ITEMS[items[uid]["id"]]["acc"]
+	if v > 0.0 and not far:
+		_hold(taker, uid)
+		_tell(taker, "Παίρνω %s από %s!" % [what, People.acc(_name_i(holder))])
+		_tell(holder, "%s σου πήρε %s!" % [People.cap(People.nom(_name_i(taker))), what])
+	else:
+		items[uid]["got_ms"] = Time.get_ticks_msec()
+		_tell(holder, "Μπράβο! Κρατάς ακόμα %s!" % what)
+		_tell(taker, "%s κρατάει ακόμα %s." % [People.cap(People.nom(_name_i(holder))), what])
 
 
 func _emote_all(who: int, id: String) -> void:
@@ -2204,34 +2561,56 @@ func _set_mode(on: bool) -> void:
 	_refresh_bowl()
 	_refresh_steps()
 	if on:
-		_tell(0, "Αγώνας!", "Ποιος κάνει τα περισσότερα βήματα;")
+		_tell(0, "Αγώνας!", "Ποιος βάζει τα περισσότερα υλικά;")
 	else:
 		_tell(0, "Μαγειρεύουμε μαζί!")
 
 
-## Wer hat wie viele Schritte erledigt? who -> Anzahl
-func scores() -> Dictionary:
+## Wer hat wie viele Zutaten hineingetan und wie viele Schritte erledigt? who -> [Zutaten, Schritte]
+func scores(from := steps, rec := recipe()) -> Dictionary:
 	var out := {}
-	for key in steps:
-		out[steps[key]] = int(out.get(steps[key], 0)) + 1
+	for key in from:
+		var who: int = from[key]
+		var got: Array = out.get(who, [0, 0])
+		got[1] += 1
+		var i := int(str(key).split(":")[0])
+		if not rec.is_empty() and i < rec["steps"].size() and rec["steps"][i]["do"] == "put":
+			got[0] += 1
+		out[who] = got
 	return out
 
 
-## Ergebnis des Wettkampfs, wenn das Gericht fertig ist („Κερδίζει η Γάτα με 4 βήματα!“)
+static func _amount(n: int, one: String, many: String) -> String:
+	return "%d %s" % [n, one if n == 1 else many]
+
+
+## Punktestand auf der Karte: in der Küche zählen die Zutaten jedes Kindes, bei den Aufträgen die Schritte.
+func _score_text(from: Dictionary, rec: Dictionary) -> String:
+	var sc := scores(from, rec)
+	var who := sc.keys()
+	who.sort_custom(func(a, b): return sc[a] > sc[b])
+	return "\n".join(PackedStringArray(who.map(func(id):
+		return "%s: %s" % [People.word(_look_of(id)["name"]), _amount(sc[id][0], "υλικό", "υλικά") if not rec.is_empty() \
+			else _amount(sc[id][1], "βήμα", "βήματα")])))
+
+
+## Ergebnis des Wettkampfs, wenn das Gericht fertig ist („Κερδίζει η Γάτα με 4 υλικά!“). Bei gleich vielen Zutaten
+## entscheiden die übrigen Schritte.
 func _result_text() -> String:
 	if not competitive:
 		return ""
 	var sc := scores()
 	if sc.is_empty():
 		return ""
-	var best := 0
+	var best := [0, 0]
 	for who in sc:
-		best = maxi(best, sc[who])
+		if sc[who] > best:
+			best = sc[who]
 	var names := []
 	for who in sc:
 		if sc[who] == best:
 			names.append(People.nom(_name_i(who)))
-	var amount := "1 βήμα" if best == 1 else "%d βήματα" % best
+	var amount := _amount(best[0], "υλικό", "υλικά")
 	if names.size() == 1:
 		return "Κερδίζει %s με %s!" % [names[0], amount]
 	var joined := ", ".join(PackedStringArray(names.slice(0, -1))) + " και " + str(names[-1])
@@ -2274,6 +2653,9 @@ func _context(kind: String, hit: Dictionary) -> Dictionary:
 			if other:
 				return {"icon": UIIcons.icon(items[other]["id"]), "verb": "παίρνω"}
 			return {"icon": null, "verb": "γεια!"}
+		"use":
+			return {"icon": UIIcons.icon(held_id) if held_id != "" else UIIcons.icon(str(hit.collider.get_meta("id", ""))),
+				"verb": house.verb(hit.collider, held_id)}
 	return {}
 
 
@@ -2292,9 +2674,16 @@ func _hand_anchor(who: int) -> Vector3:
 
 
 func _process(delta: float) -> void:
-	player.controls_enabled = not hud.menu.visible and not wardrobe.visible
-	hud.overlay = wardrobe.visible
-	touch.paused = hud.menu.visible or wardrobe.visible
+	player.controls_enabled = not _blocked()
+	hud.overlay = wardrobe.visible or books.visible
+	hud.set_key_mode(player.key_mode and not touch.active())
+	touch.paused = _blocked()
+	var was_here: String = house.here
+	house.tick(delta)
+	if house.here != was_here:
+		_show_card()
+		if not hud.menu.visible:
+			hud.say(People.cap(Rooms.ROOMS[house.here]["gr"]))
 	for id in peers:
 		var p: Dictionary = peers[id]
 		var scout: Scout = p["scout"]
@@ -2302,6 +2691,7 @@ func _process(delta: float) -> void:
 		scout.position = before.lerp(p["pos"], 1.0 - exp(-10.0 * delta))
 		scout.rotation.y = lerp_angle(scout.rotation.y, p["yaw"], 1.0 - exp(-10.0 * delta))
 		scout.speed = before.distance_to(scout.position) / maxf(delta, 0.001)
+		scout.visible = house.sees(scout.position)
 		p["reach_time"] -= delta
 		if p["reach_time"] > 0.0:
 			scout.hand_goal[1] = {"pos": p["reach"], "w": 1.0}
@@ -2315,15 +2705,20 @@ func _process(delta: float) -> void:
 	player.holding = mine != 0 and not items[mine]["busy"]
 	if online_role != "client":
 		_cook_tick(delta)
+		_tug_tick(delta)
 	for i in mini(rack.size(), world.rack_plates.size()):
 		world.rack_plates[i].visible = rack[i] == 0
-	# Pfanne und Blech gibt es nur einmal: sind sie draußen, ist ihr Platz im Schrank leer
+	# Was es nur einmal gibt (Pfanne, Blech, alles in den anderen Räumen): ist es draußen, ist sein Platz leer
+	var outside := {}
+	for uid in items:
+		outside[items[uid]["id"]] = true
 	for id in source_looks:
-		if Ing.is_vessel(id):
-			var out: bool = items.values().any(func(it): return it["id"] == id)
+		if Ing.is_single(id):
+			var out: bool = outside.has(id)
 			(source_looks[id] as Node3D).visible = not out
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
-			(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
+			if source_grabs.has(id):
+				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
 	var my_held := ""
 	var sizzle := Vector3.INF
 	for uid in items:
@@ -2362,14 +2757,33 @@ func _process(delta: float) -> void:
 				var k := ease(it["grab"], -2.0)
 				goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), k)),
 					from.origin.lerp(goal.origin, k) + Vector3(0, sin(k * PI) * 0.05, 0))
+			if not tug.is_empty() and tug["uid"] == uid:
+				# Tauziehen: das Ding hängt zitternd zwischen beiden Händen
+				var other := _hand_anchor(tug["taker"]) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
+				_tug_time += delta
+				goal.origin = goal.origin.lerp(other, clampf(0.45 + float(tug["v"]) * 0.45, 0.0, 1.0)) \
+					+ Vector3(sin(_tug_time * 31.0), cos(_tug_time * 27.0), sin(_tug_time * 23.0)) * 0.012
+				for who in [tug["taker"], tug["holder"]]:
+					_show_reach(who, goal.origin)
 			node.global_transform = goal
 			if it["holder"] == my_id:
 				my_held = it["id"]
+		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position)
 
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
-	sfx.set_water(world.water_running(), World.TAP_POS)
+	var bath: Dictionary = house.state["bathroom"]
+	if int(bath["tap"]) == 1 or int(bath["shower"]) == 1:
+		sfx.set_water(house.here != "kitchen", Rooms.center("bathroom"))
+	else:
+		sfx.set_water(world.water_running() and house.here in ["kitchen", "living"], World.TAP_POS)
 	_aim_stream()
+	if not tug.is_empty() and my_id in [tug["taker"], tug["holder"]]:
+		var them: int = tug["holder"] if tug["taker"] == my_id else tug["taker"]
+		hud.set_tug(float(tug["v"]) * (1.0 if tug["taker"] == my_id else -1.0), People.word(_look_of(them)["name"]))
+	else:
+		hud.set_tug(INF, "")
+	sfx.set_radio(int(house.state["living"]["radio"]) == 1, house.rooms["living"].to_global(house.rooms["living"].spots["radio"]))
 	sfx.set_sizzle(sizzle != Vector3.INF, sizzle)
 	_sync(delta)
 
@@ -2447,13 +2861,22 @@ func _yaw_of(who: int) -> float:
 
 ## Nur das angeschaute Ding zeigt sein Wort (nur Griechisch).
 func _physics_process(delta: float) -> void:
-	var hit: Dictionary = player.look_hit()
+	var hit: Dictionary
+	if player.key_mode and not touch.active() and not _blocked():
+		hit = _find_key_hit()
+		_key_hit = hit
+		player.aim_point = hit.position if not hit.is_empty() else Vector3.INF
+		hud.aim_at(player.camera.unproject_position(hit.position) if not hit.is_empty() else Vector2.INF)
+	else:
+		hit = player.look_hit()
+		player.aim_point = Vector3.INF
+		hud.aim_at(Vector2.INF)
 	var word := ""
 	var kind := "" if hit.is_empty() else str(hit.collider.get_meta("kind", ""))
 	# Schüssel/Teller haben schon ein festes Schild darüber, Figuren ihr Namensschild
 	if not hit.is_empty() and not kind in ["bowl", "player"]:
 		word = str(hit.collider.get_meta("label", ""))
-	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink"]
+	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "use"]
 		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))
 	hover_label.visible = word != ""
@@ -2498,6 +2921,9 @@ func _sync(delta: float) -> void:
 	if _sync_time < SYNC_INTERVAL:
 		return
 	_sync_time = 0.0
+	if online_role == "host" and _house_dirty and not peers.is_empty():
+		_house_dirty = false
+		net.send({"h": house.block()})
 	# Gesendet wird nur, wenn sich etwas geändert hat (schont das Gratis-Kontingent)
 	var data: Dictionary
 	if online_role == "host":
@@ -2538,7 +2964,8 @@ func _snapshot() -> Dictionary:
 	var done_list := []
 	for id in done:
 		done_list.append([id, done[id]])
-	return {"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done_list, "p": people, "r": recipe_i,
+	return {"v": VERSION, "tg": [tug["uid"], tug["taker"], tug["holder"], snappedf(tug["v"], 0.05)] if not tug.is_empty() else [],
+		"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done_list, "p": people, "r": recipe_i,
 		"c": competitive, "st": steps.keys().map(func(key): return [key, steps[key]]),
 		"rk": rack.map(func(v): return 1 if v == 0 else 0)}
 
@@ -2558,6 +2985,8 @@ func _apply_snapshot(s: Dictionary) -> void:
 			if rack[i] == 0 and not there:
 				rack_from = i
 			rack[i] = 0 if there else -1
+	var tg = s.get("tg", [])
+	tug = {"uid": int(tg[0]), "taker": int(tg[1]), "holder": int(tg[2]), "v": float(tg[3]), "t": 0.0} if tg is Array and tg.size() == 4 else {}
 	var seen := {}
 	for e in s["i"]:
 		var uid := int(e[0])

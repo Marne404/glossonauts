@@ -12,6 +12,7 @@ config_version=5
 
 config/name="Glossonauts Kitchen"
 run/main_scene="res://scenes/kitchen.tscn"
+run/main_scene.webdev="res://tests/webdev.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
 [display]

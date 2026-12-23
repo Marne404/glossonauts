@@ -30,6 +30,14 @@ func _process(delta: float) -> void:
 		_warm = 3.0
 		_apply()
 
+## Von vorn messen (nach etwas, das einmalig ruckelt)
+func settle() -> void:
+	_warm = 3.0
+	_t = 0.0
+	_frames = 0
+	_bad = 0
+
+
 ## FXAA gibt es im Browser (Compatibility-Renderer) nicht; dort nur eine Warnung in der Konsole.
 func _fxaa(vp: Viewport) -> void:
 	if not OS.has_feature("web"):

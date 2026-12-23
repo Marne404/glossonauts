@@ -69,7 +69,7 @@ func _init() -> void:
 	var no_article := []
 	for id in Ing.ITEMS:
 		var gr: String = Ing.ITEMS[id]["gr"]
-		if not (gr.begins_with("ο ") or gr.begins_with("η ") or gr.begins_with("το ") or gr.begins_with("οι ")):
+		if not (gr.begins_with("ο ") or gr.begins_with("η ") or gr.begins_with("το ") or gr.begins_with("οι ") or gr.begins_with("τα ")):
 			no_article.append(gr)
 	check("alle Wörter mit Artikel %s" % [no_article], no_article.is_empty())
 	var latin := RegEx.create_from_string("[A-Za-z]{3,}")
@@ -246,8 +246,8 @@ func _init() -> void:
 	check("Kartoffel vor dem Öl: „Όχι ακόμα!“ (%s)" % kitchen.hud.feedback_sub.text, said() == "Όχι ακόμα!"
 		and kitchen.hud.feedback_sub.text == "Πρώτα: Βάζω λάδι στο τηγάνι.")
 	await act("bowl", null, 0.2)
-	check("Kartoffel gehört nicht direkt auf den Teller (%s)" % kitchen.hud.feedback_sub.text,
-		said() == "Η πατάτα δεν πάει στο πιάτο." and kitchen.hud.feedback_sub.text == "Βάλε την πατάτα στο τηγάνι.")
+	check("Kartoffel gehört nicht direkt in die Schüssel (%s)" % kitchen.hud.feedback_sub.text,
+		said() == "Η πατάτα δεν πάει στο μπολ." and kitchen.hud.feedback_sub.text == "Βάλε την πατάτα στο τηγάνι.")
 	await act("place", [3.0, 0.0, -1.9], 0.9)
 	await act("door", kitchen.world.switches["hob"], 0.4)
 	await create_timer(1.5).timeout
@@ -297,16 +297,16 @@ func _init() -> void:
 	check("Aussehen vom Netz wird bereinigt", P.clean({"skin": 999, "hat": "x", "evil": 1}, 3)["skin"] == 999 % Scout.SKIN_COLORS.size()
 		and P.clean({"hat": "x"}, 3)["hat"] == 1 and not P.clean({"evil": 1}, 3).has("evil"))
 
-	# --- Wettkampf allein: wer die meisten Schritte macht, gewinnt
+	# --- Wettkampf allein: wer die meisten Zutaten hineingibt, gewinnt
 	await act("recipe", 4, 0.1)   # Pommes
 	await act("mode", true, 0.2)
 	check("Wettkampf an", kitchen.competitive and kitchen.hud.competitive and kitchen.hud.score_label.visible)
 	var bad_fries: Array = await Cook.play(kitchen)
 	check("Pommes im Wettkampf gekocht %s" % [bad_fries], bad_fries.is_empty())
 	var me: String = P.nom(kitchen._name_i(1))
-	var n_keys := Ing.all_keys(Ing.RECIPES[4]).size()
+	var n_items: int = Ing.RECIPES[4]["items"].size()
 	check("Sieger steht im Ergebnis: %s" % kitchen.hud.celebrate_sub.text,
-		kitchen.hud.celebrate_sub.text == "Κερδίζει %s με %d βήματα!" % [me, n_keys])
+		kitchen.hud.celebrate_sub.text == "Κερδίζει %s με %d υλικά!" % [me, n_items])
 	check("Name an jedem Häkchen", kitchen.hud.checklist_rows.values().all(func(r): return r["who"].visible))
 	await act("mode", false, 0.2)
 	check("wieder gemeinsam", not kitchen.competitive and not kitchen.hud.score_label.visible)

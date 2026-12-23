@@ -8,6 +8,35 @@
 - Toast (extra/toast.glb) – Jarlan Perez, CC BY 3.0 (https://poly.pizza/m/aFOkRViyHxw)
 - Jar (extra/jar_glass.glb) – Poly by Google, CC BY 3.0 (https://poly.pizza/m/0mqjLo6Zuu1)
 
+# Das Haus (house/), einzelne Modelle von poly.pizza
+CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/), im Spiel verkleinert und teils umgefärbt:
+- Bear (arkoudaki.glb) – jiang liu (https://poly.pizza/m/3Eb9oLfZYIc)
+- Shampoo Bottle Variant A (sampouan.glb) – codedeck (https://poly.pizza/m/mzzCkcbM5r)
+- T-Shirt folded (tshirt.glb) – sirkitree (https://poly.pizza/m/9f0V6nrgz_P)
+- Poly by Google: Remote controller (tilekontrol.glb, https://poly.pizza/m/aZ_jCqwgA18),
+  Videogame Controller (xeiristirio.glb, https://poly.pizza/m/6365MG_Pr_f),
+  Alarm clock (ksypnitiri.glb, https://poly.pizza/m/4t8wFjBwJVI), Comb (xtena.glb, https://poly.pizza/m/35DXCGSBkOo),
+  Soap (sapouni.glb, https://poly.pizza/m/3QFZzJfDCmx), Dog bowl (bowl_empty.glb, https://poly.pizza/m/cMk8S7aDHny),
+  Basket (kalathi.glb, https://poly.pizza/m/a0umk-CRRwo), Soccer ball (bala.glb, https://poly.pizza/m/fnDmeCySRhV),
+  Pumpkin seed (sporoi.glb, https://poly.pizza/m/8SM8Rk3k2af)
+
+CC0:
+- Isa Lousberg (Tiny Treats): Toothbrush Blue (odontovourtsa.glb), Watering Can (potistiri.glb), Towel Blue (petseta.glb),
+  Toothbrush Cup (toothcup.glb), Container Bathroom D (dispenser.glb), Mat (bathmat.glb)
+- Quaternius: Shiba Inu (skylos.glb), Towel Rack (towelrack.glb)
+- Kay Lousberg (KayKit Halloween Bits): Zaun (fence.glb)
+
+# Fotos im Puzzle (puzzle/), von Wikimedia Commons, verkleinert und zugeschnitten
+Die Fassungen im Spiel stehen unter derselben Lizenz wie das jeweilige Original.
+- akropoli.jpg – A.Savin, CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+  https://commons.wikimedia.org/wiki/File:Attica_06-13_Athens_50_View_from_Philopappos_-_Acropolis_Hill.jpg
+- pyrgos.jpg – Mariam Labadze (მარიამ ლაბაძე), CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+  https://commons.wikimedia.org/wiki/File:White_Tower,_Thessaloniki17.jpg
+- meteora.jpg – Holger Uwe Schmitt, CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
+  https://commons.wikimedia.org/wiki/File:%22Dem_Himmel_n%C3%A4her%22_-_die_Meteora-Kl%C3%B6ster._28.jpg
+- knossos.jpg – Victor Ochieng, CC BY-SA 2.0 (https://creativecommons.org/licenses/by-sa/2.0/)
+  https://commons.wikimedia.org/wiki/File:Palace_of_Knossos,_Crete_-_Flickr_-_Victor_O%27.jpg
+
 # Klänge (sounds/)
 Alle CC0, von OpenGameArt.org geladen. Die Dateien sind zugeschnitten, auf mono umgerechnet und
 gleich laut ausgesteuert; sonst unverändert.
@@ -27,6 +56,7 @@ gleich laut ausgesteuert; sonst unverändert.
   pour_1–2 (bottle-shake-11, -10)
 - Adding salt, Cut & peel a pumpkin – TinyWorlds, CC0 (https://opengameart.org/content/adding-salt,
   https://opengameart.org/content/cut-peel-a-pumpkin): shake, chop_2
+- radio_loop – eigene kleine Melodie, selbst erzeugt
 
 # Schriften (Lizenzen in ../fonts)
 - M PLUS Rounded 1c – The M+ FONTS Project Authors, SIL Open Font License 1.1

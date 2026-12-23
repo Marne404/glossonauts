@@ -128,7 +128,7 @@ func _init() -> void:
 	p = await walk(Vector3(-2.5, 0, 3.6), PI / 2.0, 1.5)
 	check("nicht durch die Topfpflanze laufen (x=%.2f)" % p.x, p.x > -3.05)
 	p = await walk(Vector3(1.95, 0, 2.8), PI, 1.5)
-	check("nicht in die Haustür laufen (z=%.2f)" % p.z, p.z < 3.55)
+	check("nicht in die geschlossene Tür zum Wohnzimmer laufen (z=%.2f)" % p.z, p.z < 3.95)
 	p = await walk(Vector3(-2.2, 0, 0.5), -PI / 2.0, 1.5)
 	check("Stuhl hält auf (x=%.2f)" % p.x, p.x < -1.6)
 	p = await walk(Vector3(3.32, 0, -2.0), 0.0, 1.5)

@@ -1,0 +1,912 @@
+extends "res://scripts/world.gd"
+## Ein Raum des Hauses (Wohnzimmer, Schlafzimmer, Bad, Garten): Boden, Möbel und alles, was sich verändert.
+## Ursprung = Mitte des Raums. Die Wände stehen in house.gd (sie gehören immer zwei Räumen).
+## Was gerade an, offen oder nass ist, sagt house.gd über show_state(): Dieser Raum zeigt es nur.
+
+const Rooms := preload("res://scripts/rooms.gd")
+const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const HO := "res://assets/house/"
+const SOIL := Color(0.42, 0.27, 0.17)
+
+var key := ""
+## Die Küche (kitchen.gd): dort werden die nehmbaren Dinge angemeldet
+var k: Node3D
+## Kennwort -> anklickbarer Körper
+var things := {}
+## Zustände, wie sie gerade zu sehen sind
+var shown := {}
+## Wohin eine Wirkung gehört (Hände am Waschbecken, Blumen …): Kennwort -> Ort im Raum
+var spots := {}
+
+var _t := 0.0
+var _parts := {}         # Kennwort -> Knoten (oder Liste)
+var _lamp: OmniLight3D
+var _fills: Array[OmniLight3D] = []
+var _notes: Array[Label3D] = []
+var _screen: ShaderMaterial
+var _dog: AnimationPlayer
+var _tw := {}
+
+
+func _ready() -> void:
+	position = Rooms.center(key)
+	match key:
+		"living":
+			_living()
+		"bedroom":
+			_bedroom()
+		"bathroom":
+			_bathroom()
+		"garden":
+			_garden()
+
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	_t += delta
+	for i in _notes.size():
+		# Noten steigen aus dem Radio auf
+		var n := _notes[i]
+		n.visible = int(shown.get("radio", 0)) == 1
+		if n.visible:
+			var p := fposmod(_t * 0.42 + i / float(_notes.size()), 1.0)
+			n.position = (spots["radio"] as Vector3) + Vector3(sin(p * 6.0 + i * 2.1) * 0.12 - 0.1, 0.28 + p * 0.75, 0.12 * cos(i * 1.7))
+			n.modulate.a = sin(p * PI)
+	if key == "bathroom":
+		_steam_tick()
+
+
+# ---------------------------------------------------------------- Hilfen
+
+## Etwas zum Anklicken: Kennwort aus rooms.gd (THINGS), Kasten, Ort.
+func thing(id: String, size: Vector3, pos: Vector3, layer := L_DOOR) -> StaticBody3D:
+	var b := solid(self, size, pos, "use", layer)
+	b.set_meta("id", id)
+	b.set_meta("room", key)
+	b.set_meta("label", Rooms.THINGS[id]["gr"] if Rooms.THINGS.has(id) else "")
+	things[id] = b
+	return b
+
+
+## Ein nehmbares Ding an seinem Platz.
+func source(id: String, pos: Vector3, yaw := 0.0) -> void:
+	k._add_source(id, pos, 1.0, self, 1, yaw)
+
+
+func _block(size: Vector3, pos: Vector3) -> void:
+	solid(self, size, pos, "", L_PLAYER)
+
+
+func _room_light(energy := 0.8) -> void:
+	var web := is_web_look()
+	_lamp = OmniLight3D.new()
+	_lamp.position = Vector3(0, 2.3, 0)
+	_lamp.omni_range = 7.5
+	_lamp.light_color = Color(1.0, 0.88, 0.7)
+	_lamp.set_meta("energy", energy * (0.7 if web else 1.0))
+	_lamp.light_energy = _lamp.get_meta("energy")
+	add_child(_lamp)
+	for p in [Vector3(-2.2, 2.3, -2.0), Vector3(2.2, 2.3, 2.0)]:
+		var f := OmniLight3D.new()
+		f.position = p
+		f.omni_range = 5.5
+		f.light_color = Color(1.0, 0.95, 0.86)
+		f.set_meta("energy", 0.32)
+		f.light_energy = 0.32
+		add_child(f)
+		_fills.append(f)
+
+
+## Decke, Boden (aus einer Textur) und Deckenlampe.
+func _shell(floor_tex: Texture2D, tiles: Vector2, size := Vector2(8, 8)) -> void:
+	solid(self, Vector3(size.x + 0.6, 0.2, size.y + 0.6), Vector3(0, -0.1, 0))
+	var f := Items.box(self, Vector3(size.x + 0.5, 0.1, size.y + 0.5), Vector3(0, -0.05, 0), Color.WHITE)
+	var fm := StandardMaterial3D.new()
+	fm.albedo_texture = floor_tex
+	fm.uv1_triplanar = true
+	fm.uv1_scale = Vector3(tiles.x, 1, tiles.y)
+	fm.roughness = 0.7
+	f.material_override = fm
+	f.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var ceiling := Items.box(self, Vector3(size.x + 0.6, 0.08, size.y + 0.6), Vector3(0, CEILING_Y + 0.04, 0), Color(1.0, 0.98, 0.94))
+	var cm := ceiling.material_override as StandardMaterial3D
+	cm.emission_enabled = true
+	cm.emission = Color(1.0, 0.97, 0.92)
+	cm.emission_energy_multiplier = 0.42
+	_parts["ceiling"] = cm
+	for side in [-1.0, 1.0]:
+		for strip in [Items.box(self, Vector3(size.x, 0.1, 0.07), Vector3(0, CEILING_Y - 0.05, side * (size.y / 2.0 - 0.035)), WHITE),
+				Items.box(self, Vector3(0.07, 0.1, size.y), Vector3(side * (size.x / 2.0 - 0.035), CEILING_Y - 0.05, 0), WHITE)]:
+			strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _ceiling_lamp(at: Vector3) -> void:
+	var cord := Items.disc(self, 0.008, 0.5, Vector3(at.x, CEILING_Y - 0.25, at.z), Color(0.15, 0.15, 0.17))
+	cord.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var holder := Node3D.new()
+	holder.position = Vector3(at.x, CEILING_Y - 0.68, at.z)
+	add_child(holder)
+	Items.fit(holder, KF + "lampSquareCeiling.glb", 0.5)
+	_parts["shade"] = _shine(holder, Color(1.0, 0.82, 0.55), 0.9)
+
+
+## Lässt ein Modell warm leuchten; Ergebnis: seine Materialien (zum Ausschalten).
+func _shine(node: Node, color: Color, energy: float, only := "") -> Array:
+	var out: Array = []
+	for m in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if only != "" and not str(mi.name).contains(only):
+			continue
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for i in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(i) as BaseMaterial3D
+			var mat := (src.duplicate() if src else StandardMaterial3D.new()) as BaseMaterial3D
+			mat.emission_enabled = true
+			mat.emission = color
+			mat.emission_energy_multiplier = energy
+			mat.set_meta("energy", energy)
+			mi.set_surface_override_material(i, mat)
+			out.append(mat)
+	return out
+
+
+## Wandfarbe: dünne Tafel vor dem Putz, mit Aussparungen für Türen und Fenster.
+## side: "n" (−z), "s" (+z), "w" (−x), "e" (+x); holes: [[Mitte, unten, oben], …], jede 1,6 m breit
+func _paint(color: Color, holes := {}, half := Vector2(4, 4), low := 0.62) -> void:
+	var mat := Items.mat(color)
+	mat.roughness = 0.95
+	for side: String in ["n", "s", "w", "e"]:
+		var along: float = half.x if side in ["n", "s"] else half.y
+		var pieces: Array = []     # [von, bis, unten, oben]
+		var from := -along
+		var list: Array = holes.get(side, [])
+		list.sort_custom(func(a, b): return a[0] < b[0])
+		for h in list:
+			pieces.append([from, h[0] - 0.8, low, CEILING_Y])
+			if h[1] > low:
+				pieces.append([h[0] - 0.8, h[0] + 0.8, low, h[1]])
+			if h[2] < CEILING_Y:
+				pieces.append([h[0] - 0.8, h[0] + 0.8, h[2], CEILING_Y])
+			from = h[0] + 0.8
+		pieces.append([from, along, low, CEILING_Y])
+		for p in pieces:
+			if p[1] - p[0] < 0.01:
+				continue
+			var mid: float = (p[0] + p[1]) / 2.0
+			var h: float = p[3] - p[2]
+			var y: float = (p[2] + p[3]) / 2.0
+			var m := MeshInstance3D.new()
+			var b := BoxMesh.new()
+			var flat: bool = side in ["n", "s"]
+			b.size = Vector3(p[1] - p[0], h, 0.02) if flat else Vector3(0.02, h, p[1] - p[0])
+			m.mesh = b
+			m.material_override = mat
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var sgn := -1.0 if side in ["n", "w"] else 1.0
+			m.position = Vector3(mid, y, sgn * (half.y - 0.0)) if flat else Vector3(sgn * half.x, y, mid)
+			add_child(m)
+
+
+## Dielen: warme Holzbretter mit Fugen (wird wiederholt).
+static func plank_texture(base := Color(0.8, 0.58, 0.38)) -> ImageTexture:
+	var img := Image.create(128, 128, true, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for row in 4:
+		var shade := rng.randf_range(0.9, 1.06)
+		var joint := rng.randi_range(10, 118)
+		for y in 32:
+			for x in 128:
+				var grain := sin((y + sin(x * 0.05 + row) * 2.0) * 1.1) * 0.018
+				var c := base * (shade + grain)
+				if y == 0 or x == joint:
+					c = base * 0.68
+				img.set_pixel(x, row * 32 + y, Color(c, 1.0))
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+static func bath_texture() -> ImageTexture:
+	var img := Image.create(64, 64, true, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			var dark := (x < 32) != (y < 32)
+			var c := Color(0.62, 0.84, 0.88) if dark else Color(0.95, 0.98, 0.98)
+			if x % 32 == 0 or y % 32 == 0:
+				c = Color(0.8, 0.86, 0.88)
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _picture(path: String, pos: Vector3, yaw: float, size: float) -> void:
+	_deco(path, pos, yaw, size)
+
+
+## Sanfte Bewegung einer Eigenschaft (ersetzt eine noch laufende).
+func _ease(name: String, node: Object, prop: String, value: Variant, seconds := 0.4) -> void:
+	if _tw.has(name) and (_tw[name] as Tween).is_valid():
+		(_tw[name] as Tween).kill()
+	var tw := create_tween()
+	tw.tween_property(node, prop, value, seconds).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_tw[name] = tw
+
+
+# ---------------------------------------------------------------- Το σαλόνι
+
+const TV_AT := Vector3(-1.3, 0, -3.62)
+const SOFA_AT := Vector3(-1.3, 0, 0.95)
+
+func _living() -> void:
+	_shell(plank_texture(), Vector2(0.8, 0.8))
+	_room_light()
+	_ceiling_lamp(Vector3(-1.3, 0, -0.6))
+	_paint(Color(0.98, 0.86, 0.62), {"n": [[2.0, 0.0, 2.8]], "s": [[-2.0, 1.2, 2.8], [2.0, 0.0, 2.8]],
+		"w": [[2.0, 0.0, 2.8]], "e": [[-2.0, 0.0, 2.8]]})
+	# Fernseher auf der Kommode
+	var stand := _prop(KF + "cabinetTelevision.glb", TV_AT, 0.0, 1.9)
+	_block(Vector3(1.9, 0.75, 0.6), TV_AT + Vector3(0, 0.37, 0))
+	var top := Items.bounds(stand, Transform3D()).size.y
+	_prop(KF + "televisionModern.glb", TV_AT + Vector3(0, top, 0), 0.0, 1.5)
+	var kt := 1.5 / 0.6848
+	var screen := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.668, 0.3685) * kt
+	screen.mesh = q
+	_screen = ShaderMaterial.new()
+	_screen.shader = preload("res://scripts/tv.gdshader")
+	screen.material_override = _screen
+	screen.position = TV_AT + Vector3(0, top + 0.2622 * kt, 0.0214 * kt + 0.006)
+	screen.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(screen)
+	spots["tv"] = screen.position
+	thing("tv", Vector3(1.5, 0.95, 0.12), screen.position - Vector3(0, 0, 0.05))
+	var names: Array = []
+	for i in 3:
+		var at := screen.position + Vector3((i - 1) * q.size.x / 3.0, 0, 0.03)
+		thing("movie%d" % (i + 1), Vector3(q.size.x / 3.0 - 0.03, q.size.y, 0.05), at)
+		var l := label(self, ["κινούμενα\nσχέδια", "κωμωδία", "περιπέτεια"][i], at + Vector3(0, -0.29, 0.01), 0.0012)
+		l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		names.append(l)
+	_parts["movie_names"] = names
+	# Sofa, Teppich, Tisch
+	_prop(F + "couch.gltf", SOFA_AT, PI, 2.7)
+	_block(Vector3(2.7, 1.1, 1.3), SOFA_AT + Vector3(0, 0.55, 0.05))
+	thing("sofa", Vector3(2.5, 0.75, 1.15), SOFA_AT + Vector3(0, 0.4, 0.0), L_DOOR)
+	spots["sofa"] = SOFA_AT + Vector3(0, 0.5, -0.1)
+	var cushion := Node3D.new()
+	cushion.position = SOFA_AT + Vector3(0.88, 0.44, 0.05)
+	cushion.rotation = Vector3(0.35, PI / 2.0, 0.0)
+	add_child(cushion)
+	cushion.add_child(Items.visual("maxilari", false))
+	_parts["cushion"] = cushion
+	var rug := _deco(F + "rug_oval_A.gltf", Vector3(-1.3, 0.002, -1.2), 0.0, 3.6)
+	rug.scale.y *= 0.25
+	_surfaces(rug)
+	var table := _deco(F + "table_low.gltf", Vector3(-1.3, 0, -1.3), 0.0, 1.5)
+	table.scale.y = 1.5
+	_surfaces(table)
+	_block(Vector3(1.5, 0.47, 0.94), Vector3(-1.3, 0.235, -1.3))
+	source("tilekontrol", Vector3(-0.85, 0.47, -1.15), 0.5)
+	# Puzzle auf dem Tisch
+	var board := Items.box(self, Vector3(0.52, 0.02, 0.4), Vector3(-1.5, 0.48, -1.3), Color(0.55, 0.36, 0.2))
+	_parts["puzzle"] = board
+	var pic := MeshInstance3D.new()
+	var pq := PlaneMesh.new()
+	pq.size = Vector2(0.48, 0.36)
+	pic.mesh = pq
+	pic.position = Vector3(-1.5, 0.492, -1.3)
+	pic.material_override = Items.mat(Color.WHITE)
+	pic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pic)
+	_parts["puzzle_pic"] = pic
+	thing("puzzle", Vector3(0.56, 0.12, 0.44), Vector3(-1.5, 0.5, -1.3))
+	# Konsole und Controller auf dem Schränkchen neben dem Fernseher
+	var side_at := Vector3(-3.0, 0, -3.62)
+	_prop(F + "cabinet_small.gltf", side_at, 0.0, 0.7)
+	_block(Vector3(0.7, 0.7, 0.7), side_at + Vector3(0, 0.35, 0))
+	var con := Node3D.new()
+	con.position = side_at + Vector3(-0.08, 0.7, -0.1)
+	add_child(con)
+	var shell := MeshInstance3D.new()
+	shell.mesh = Mesh3.blob(Vector3(0.19, 0.045, 0.13), 6.0)
+	shell.position.y = 0.045
+	shell.material_override = Items.mat(Color(0.93, 0.94, 0.96))
+	con.add_child(shell)
+	Items.box(con, Vector3(0.3, 0.012, 0.004), Vector3(0, 0.045, 0.131), Color(0.14, 0.15, 0.2))
+	var led := Items.mesh(con, _ball(0.012), Vector3(0.13, 0.066, 0.127), Color(0.3, 0.33, 0.36))
+	_parts["led"] = led.material_override
+	thing("console", Vector3(0.44, 0.18, 0.32), con.position + Vector3(0, 0.08, 0))
+	source("xeiristirio", side_at + Vector3(0.14, 0.7, 0.22), 0.3)
+	# Bücherregale an der linken Wand, darin das Grammatikbuch und ein Buch zum Lesen
+	var kb := 2.0
+	for n in 2:
+		var at := Vector3(-3.7, 0, -2.0 + n * 0.94)
+		_prop(KF + "bookcaseOpen.glb", at, PI / 2.0, kb)
+		_block(Vector3(0.6, 2.0, 0.92), at + Vector3(0, 1.0, 0))
+		for i in 3:
+			if n == 0 and i == 2:
+				continue
+			for j in 2:
+				_deco(KF + "books.glb", at + Vector3(0.02, 0.148 * kb + 0.273 * kb * i, (j - 0.5) * 0.36), PI / 2.0 + 0.06 * (i - j), 0.3)
+	var shelf_y := (0.148 + 0.273 * 2) * kb
+	thing("bookcase", Vector3(0.2, 2.0, 1.86), Vector3(-3.88, 1.0, -1.53))
+	source("vivlio", Vector3(-3.62, shelf_y, -2.18), PI / 2.0)
+	var gram := Node3D.new()
+	gram.position = Vector3(-3.6, shelf_y, -1.78)
+	gram.rotation.y = PI / 2.0
+	add_child(gram)
+	Items.tint(Items.fit(gram, F + "book_single.gltf", 0.38), Color(0.45, 0.65, 1.0))
+	thing("grammar", Vector3(0.36, 0.42, 0.2), gram.position + Vector3(0.05, 0.2, 0))
+	# Sessel (mit dem Kissen), Bank unter dem Fenster (mit der Decke)
+	_prop(F + "armchair.gltf", Vector3(-3.15, 0, 0.25), PI / 2.0 + 0.5, 1.35)
+	_block(Vector3(1.15, 0.9, 1.15), Vector3(-3.15, 0.45, 0.25))
+	source("maxilari", Vector3(-3.05, 0.4, 0.2), 0.5)
+	_prop(F + "table_low.gltf", Vector3(-1.95, 0, 3.55), 0.0, 1.5)
+	_block(Vector3(1.5, 0.35, 0.9), Vector3(-1.95, 0.17, 3.55))
+	source("kouverta", Vector3(-1.6, 0.32, 3.5), 0.1)
+	# Radio auf dem Schränkchen rechts
+	var rad := Vector3(3.6, 0, 1.35)
+	_prop(F + "cabinet_small.gltf", rad, -PI / 2.0, 0.8)
+	_block(Vector3(0.8, 0.8, 0.8), rad + Vector3(0, 0.4, 0))
+	_prop(KF + "radio.glb", rad + Vector3(-0.05, 0.8, 0), -PI / 2.0, 0.46)
+	thing("radio", Vector3(0.34, 0.4, 0.52), rad + Vector3(-0.05, 0.98, 0))
+	spots["radio"] = rad + Vector3(-0.05, 0.8, 0)
+	for i in 4:
+		var n := label(self, ["♪", "♫", "♪", "♬"][i], spots["radio"], 0.004)
+		n.modulate = [UI.SUN, UI.CORAL, UI.SKY, UI.LEAF][i]
+		n.visible = false
+		_notes.append(n)
+	# Lichtschalter neben der Küchentür
+	_switch("light", Vector3(0.75, 1.25, -3.97), 0.0)
+	# Fenster zum Garten
+	thing("window", Vector3(1.7, 1.7, 0.3), Vector3(-2.0, 2.0, 4.1))
+	spots["window"] = Vector3(-2.0, 1.9, 4.0)
+	# Deko
+	_deco(F + "lamp_standing.gltf", Vector3(0.35, 0, 1.0), 0.0, 1.75)
+	_block(Vector3(0.35, 1.7, 0.35), Vector3(0.35, 0.85, 1.0))
+	_prop(KF + "pottedPlant.glb", Vector3(3.55, 0, 3.55), 0.6, 1.1)
+	_block(Vector3(0.42, 1.0, 0.42), Vector3(3.55, 0.5, 3.55))
+	_prop(F + "cactus_medium_A.gltf", Vector3(-3.6, 0, 3.6), 0.4, 0.7)
+	_block(Vector3(0.4, 0.8, 0.4), Vector3(-3.6, 0.4, 3.6))
+	_picture(F + "pictureframe_large_B.gltf", Vector3(3.96, 1.45, 0.2), -PI / 2.0, 1.1)
+	_picture(F + "pictureframe_medium.gltf", Vector3(-3.96, 1.7, 0.2), PI / 2.0, 0.6)
+
+
+## Lichtschalter an der Wand (Wippe kippt).
+func _switch(id: String, at: Vector3, yaw: float) -> void:
+	var h := Node3D.new()
+	h.position = at
+	h.rotation.y = yaw
+	add_child(h)
+	Items.box(h, Vector3(0.13, 0.2, 0.016), Vector3.ZERO, Color(0.97, 0.97, 0.95))
+	var rocker := Items.box(h, Vector3(0.07, 0.12, 0.024), Vector3(0, 0, 0.014), UI.SUN)
+	_parts["rocker"] = rocker
+	thing(id, Vector3(0.3, 0.36, 0.14), at)
+
+
+# ---------------------------------------------------------------- Το υπνοδωμάτιο
+
+const BED_AT := Vector3(-0.9, 0, 2.72)
+const WARD_AT := Vector3(-1.05, 0, -3.62)
+
+func _bedroom() -> void:
+	_shell(plank_texture(Color(0.72, 0.54, 0.4)), Vector2(0.8, 0.8))
+	_room_light(0.7)
+	_ceiling_lamp(Vector3(0, 0, -0.6))
+	_paint(Color(0.76, 0.84, 0.97), {"e": [[2.0, 0.0, 2.8]], "w": [[-2.0, 1.2, 2.8]]})
+	# Bett: Kissen und Decke sind eigene Teile, damit man es machen kann
+	var bed := Node3D.new()
+	bed.position = BED_AT
+	bed.rotation.y = PI
+	var bk := 2.5 / 3.1
+	bed.scale = Vector3.ONE * bk
+	add_child(bed)
+	var plain := Items.mat(Color(0.97, 0.96, 0.94))
+	var cover: Array = []
+	var pillows: Array = []
+	for p in Items.parts(F + "bed_double_A.gltf"):
+		var box: AABB = p["aabb"]
+		var mi := MeshInstance3D.new()
+		mi.mesh = p["mesh"]
+		bed.add_child(mi)
+		if box.size.x > 1.0 and box.size.x < 1.5:
+			pillows.append(mi)
+		elif box.size.x > 3.05:
+			cover.append(mi)
+		elif box.size.x > 2.9:
+			# die Matratze: mit Decke das Modell, ohne Decke weiß bezogen
+			cover.append(mi)
+			var sheet := MeshInstance3D.new()
+			sheet.mesh = p["mesh"]
+			sheet.material_override = plain
+			sheet.scale = Vector3(0.985, 0.985, 0.985)
+			bed.add_child(sheet)
+	_parts["cover"] = cover
+	_parts["pillows"] = pillows
+	_surfaces(bed)
+	_block(Vector3(2.5, 0.8, 2.42), BED_AT + Vector3(0, 0.4, 0))
+	thing("bed", Vector3(2.5, 0.7, 2.4), BED_AT + Vector3(0, 0.36, 0))
+	spots["bed"] = BED_AT + Vector3(0, 0.55, 0)
+	# Nachttisch mit Lampe und Wecker
+	var ns := Vector3(0.8, 0, 3.55)
+	_prop(F + "cabinet_small.gltf", ns, PI, 0.72)
+	_block(Vector3(0.72, 0.72, 0.72), ns + Vector3(0, 0.36, 0))
+	thing("nightstand", Vector3(0.7, 0.68, 0.7), ns + Vector3(0, 0.33, 0))
+	var lamp := _prop(F + "lamp_table.gltf", ns + Vector3(0.14, 0.72, 0.08), 0.0, 0.42)
+	_parts["shade2"] = _shine(lamp, Color(1.0, 0.8, 0.5), 0.9)
+	thing("lamp", Vector3(0.36, 0.44, 0.36), ns + Vector3(0.14, 0.93, 0.08))
+	_prop(HO + "ksypnitiri.glb", ns + Vector3(-0.19, 0.72, -0.12), PI, 0.27)
+	thing("alarm", Vector3(0.26, 0.3, 0.22), ns + Vector3(-0.19, 0.86, -0.12))
+	spots["alarm"] = ns + Vector3(-0.19, 0.95, -0.12)
+	var clock := label(self, "4:00", ns + Vector3(-0.19, 1.1, -0.12), 0.0026)
+	clock.modulate = UI.SUN_LIGHT
+	_parts["clock"] = clock
+	# Kleiderschrank: zwei Türen, darin die Kleidung auf den Böden
+	var kw := 2.3
+	var ward := _deco(KF + "bookcaseClosedDoors.glb", WARD_AT, 0.0, kw)
+	for m in ward.find_children("*", "MeshInstance3D", true, false):
+		if not str(m.name).begins_with("door") and not str(m.name).begins_with("knob"):
+			_surfaces(m as MeshInstance3D, false)
+	_block(Vector3(1.1, 2.3, 0.66), WARD_AT + Vector3(0, 1.15, 0))
+	var leaves: Array = []
+	for d in ward.find_children("door*", "Node3D", true, false):
+		leaves.append(d)
+	_parts["leaves"] = leaves
+	var body := thing("wardrobe", Vector3(1.08, 2.0, 0.1), WARD_AT + Vector3(0, 1.3, 0.33), L_DOOR)
+	_parts["ward_body"] = body
+	# offen: zum Schließen auf einen der Flügel klicken (dazwischen greift man nach den Kleidern)
+	var flaps: Array = []
+	for side in [-1.0, 1.0]:
+		var flap := solid(self, Vector3(0.16, 1.7, 0.5), WARD_AT + Vector3(side * 0.6, 1.25, 0.5), "use", 0)
+		flap.set_meta("id", "wardrobe")
+		flap.set_meta("room", key)
+		flap.set_meta("label", Rooms.THINGS["wardrobe"]["gr"])
+		flaps.append(flap)
+	_parts["flaps"] = flaps
+	var y1 := 0.153 * kw
+	var y2 := 0.435 * kw
+	source("roucha_kokkina", Vector3(WARD_AT.x - 0.24, y1, -3.6))
+	source("roucha_prasina", Vector3(WARD_AT.x + 0.24, y1, -3.6))
+	source("roucha_kitrina", Vector3(WARD_AT.x - 0.24, y2, -3.6))
+	source("pitzames", Vector3(WARD_AT.x + 0.24, y2, -3.6))
+	# Decke und Kissen warten auf der Bank, Sessel am Fenster
+	_prop(F + "table_low.gltf", Vector3(2.5, 0, -3.45), 0.0, 1.6)
+	_block(Vector3(1.6, 0.34, 1.0), Vector3(2.5, 0.17, -3.45))
+	source("kouverta_y", Vector3(2.15, 0.34, -3.4))
+	source("maxilari_y", Vector3(2.8, 0.34, -3.4))
+	_prop(F + "armchair.gltf", Vector3(-3.2, 0, -2.2), PI / 2.0, 1.3)
+	_block(Vector3(1.15, 0.9, 1.25), Vector3(-3.2, 0.45, -2.2))
+	var rug := _deco(F + "rug_rectangle_A.gltf", Vector3(-0.4, 0.002, -0.7), 0.0, 3.0)
+	rug.scale.y *= 0.25
+	_surfaces(rug)
+	_deco(F + "lamp_standing.gltf", Vector3(-3.5, 0, 0.0), 0.0, 1.7)
+	_block(Vector3(0.35, 1.7, 0.35), Vector3(-3.5, 0.85, 0.0))
+	_picture(F + "pictureframe_medium.gltf", Vector3(-0.9, 1.65, 3.96), PI, 0.8)
+	_picture(F + "pictureframe_small_C.gltf", Vector3(3.96, 1.6, -0.4), -PI / 2.0, 0.45)
+	_picture(F + "pictureframe_large_B.gltf", Vector3(1.0, 1.5, -3.96), 0.0, 1.0)
+	_prop(KF + "pottedPlant.glb", Vector3(3.5, 0, 0.3), 0.2, 1.0)
+	_block(Vector3(0.42, 1.0, 0.42), Vector3(3.5, 0.5, 0.3))
+
+
+# ---------------------------------------------------------------- Το μπάνιο
+
+const BASIN_AT := Vector3(0.0, 0, -2.72)
+const SHOWER_AT := Vector3(2.35, 0, 2.35)
+
+func _bathroom() -> void:
+	_shell(bath_texture(), Vector2(1.0, 1.0), Vector2(6, 6))
+	_room_light(0.75)
+	_ceiling_lamp(Vector3(0, 0, 0))
+	_paint(Color(0.72, 0.91, 0.9), {"w": [[-2.0, 0.0, 2.8]], "e": [[0.0, 1.2, 2.8]]}, Vector2(3, 3))
+	# Waschbecken, Spiegel, Hahn
+	var kb := 1.0
+	_prop(KF + "bathroomSinkSquare.glb", BASIN_AT, 0.0, kb)
+	_block(Vector3(0.74, 1.0, 0.52), BASIN_AT + Vector3(0, 0.5, 0))
+	thing("basin", Vector3(0.72, 0.3, 0.36), BASIN_AT + Vector3(0, 0.78, 0.08))
+	thing("tap", Vector3(0.24, 0.24, 0.2), BASIN_AT + Vector3(0, 1.0, -0.16))
+	spots["tap"] = BASIN_AT + Vector3(0, 0.955, -0.02)
+	_prop(KF + "bathroomMirror.glb", Vector3(0, 1.28, -2.9), 0.0, 1.0)
+	thing("mirror", Vector3(0.8, 1.0, 0.12), Vector3(0, 1.85, -2.9))
+	var stream := Items.disc(self, 0.012, 0.17, BASIN_AT + Vector3(0, 0.875, -0.02), Color(0.7, 0.9, 1.0, 0.75))
+	stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	stream.visible = false
+	_parts["stream"] = stream
+	# Zwei Schränkchen mit allem fürs Waschen
+	for x in [-1.0, 1.0]:
+		var at := Vector3(x, 0, -2.62)
+		_prop(F + "cabinet_small.gltf", at, 0.0, 0.8)
+		_block(Vector3(0.8, 0.8, 0.8), at + Vector3(0, 0.4, 0))
+	source("sapouni", Vector3(0.78, 0.8, -2.42), 0.2)
+	_prop(HO + "toothcup.glb", Vector3(1.05, 0.8, -2.75), 0.0, 0.14)
+	source("odontovourtsa", Vector3(1.05, 0.8, -2.42), 0.3)
+	source("odontokrema", Vector3(1.26, 0.8, -2.62), 0.2)
+	source("xtena", Vector3(-1.05, 0.8, -2.42), 0.6)
+	source("sampouan", Vector3(-0.78, 0.8, -2.68))
+	# Handtuch
+	_deco(HO + "towelrack.glb", Vector3(2.9, 1.15, -1.95), -PI / 2.0, 0.8)
+	var ts := Vector3(2.55, 0, -0.95)
+	_prop(F + "cabinet_small.gltf", ts, -PI / 2.0, 0.7)
+	_block(Vector3(0.7, 0.7, 0.7), ts + Vector3(0, 0.35, 0))
+	source("petseta", ts + Vector3(-0.02, 0.7, 0), 0.1)
+	_prop(KF + "toilet.glb", Vector3(2.5, 0, 0.45), -PI / 2.0, 0.85)
+	_block(Vector3(0.75, 0.85, 0.55), Vector3(2.5, 0.42, 0.45))
+	_prop(KF + "washer.glb", Vector3(-2.45, 0, 2.5), PI, 0.88)
+	_block(Vector3(0.75, 0.88, 0.75), Vector3(-2.45, 0.44, 2.5))
+	_prop(KF + "trashcan.glb", Vector3(-1.6, 0, 2.7), 0.0, 0.4)
+	# Dusche mit Vorhang
+	var shower := _deco(KF + "shower.glb", SHOWER_AT, 0.0, 2.3)
+	for d in shower.find_children("door*", "", true, false):
+		(d as Node3D).visible = false
+	_surfaces(shower)
+	_block(Vector3(1.2, 2.3, 1.2), SHOWER_AT + Vector3(0, 1.15, 0))
+	thing("shower", Vector3(1.24, 2.2, 1.24), SHOWER_AT + Vector3(0, 1.15, 0))
+	spots["shower"] = SHOWER_AT + Vector3(0, 1.2, 0)
+	var curtain := Node3D.new()
+	curtain.position = SHOWER_AT
+	add_child(curtain)
+	var cloth := StandardMaterial3D.new()
+	cloth.albedo_texture = _curtain_texture()
+	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cloth.roughness = 0.9
+	for side in 2:
+		var c := MeshInstance3D.new()
+		c.mesh = _wavy(1.26, 2.05)
+		c.material_override = cloth
+		c.position = Vector3(-0.63, 0.12, 0) if side == 0 else Vector3(0, 0.12, -0.65)
+		c.rotation.y = PI / 2.0 if side == 0 else 0.0
+		curtain.add_child(c)
+	_parts["curtain"] = curtain
+	for s in [[Vector3(0.03, 0.03, 1.3), Vector3(-0.63, 2.19, 0)], [Vector3(1.3, 0.03, 0.03), Vector3(0, 2.19, -0.65)]]:
+		Items.box(self, s[0], SHOWER_AT + s[1], METAL.lightened(0.3))
+	_parts["steam"] = _steam(SHOWER_AT + Vector3(0, 2.1, 0), 0.5, 22)
+	_parts["rain"] = _rain(SHOWER_AT + Vector3(0, 2.0, 0))
+	var mat := _deco(HO + "bathmat.glb", Vector3(1.15, 0.004, 1.9), PI / 2.0, 0.95)
+	_surfaces(mat)
+	_prop(KF + "pottedPlant.glb", Vector3(-2.6, 0, 0.6), 0.6, 0.9)
+	_block(Vector3(0.4, 0.9, 0.4), Vector3(-2.6, 0.45, 0.6))
+	_picture(F + "pictureframe_small_C.gltf", Vector3(-1.2, 1.5, 2.96), PI, 0.45)
+
+
+## Vorhang: gewellter Stoff, Breite w, Höhe h, Unterkante bei y = 0.
+func _wavy(w: float, h: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 42
+	for i in n:
+		for j in [[i, 0.0], [i + 1, 0.0], [i + 1, 1.0], [i, 0.0], [i + 1, 1.0], [i, 1.0]]:
+			var u: float = float(j[0]) / n
+			var x := (u - 0.5) * w
+			st.set_uv(Vector2(u, 1.0 - j[1]))
+			st.set_normal(Vector3(-cos(u * TAU * 7.0) * 0.75, 0, 1).normalized())
+			st.add_vertex(Vector3(x, j[1] * h, sin(u * TAU * 7.0) * 0.028))
+	return st.commit()
+
+
+func _curtain_texture() -> ImageTexture:
+	var img := Image.create(64, 64, true, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			var c := Color(0.98, 0.98, 0.99)
+			var p := Vector2(x % 16 - 7.5, (y + (8 if (x / 16) % 2 == 1 else 0)) % 16 - 7.5)
+			if p.length() < 4.2:
+				c = Color("58a6e0")
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+func _steam(at: Vector3, radius: float, count: int) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	var m := SphereMesh.new()
+	m.radius = 0.07
+	m.height = 0.14
+	m.radial_segments = 8
+	m.rings = 4
+	var sm := Items.mat(Color(1, 1, 1, 0.2))
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.material = sm
+	p.mesh = m
+	p.amount = count
+	p.lifetime = 1.8
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	p.emission_sphere_radius = radius
+	p.direction = Vector3.UP
+	p.spread = 20.0
+	p.initial_velocity_min = 0.1
+	p.initial_velocity_max = 0.3
+	p.gravity = Vector3(0, 0.15, 0)
+	p.scale_amount_min = 0.5
+	p.scale_amount_max = 1.6
+	p.position = at
+	p.emitting = false
+	add_child(p)
+	return p
+
+
+func _rain(at: Vector3) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	var m := BoxMesh.new()
+	m.size = Vector3(0.006, 0.06, 0.006)
+	var wm := Items.mat(Color(0.7, 0.88, 1.0, 0.7))
+	m.material = wm
+	p.mesh = m
+	p.amount = 50
+	p.lifetime = 0.55
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(0.22, 0.02, 0.22)
+	p.direction = Vector3.DOWN
+	p.spread = 3.0
+	p.initial_velocity_min = 2.4
+	p.initial_velocity_max = 2.9
+	p.gravity = Vector3(0, -4, 0)
+	p.position = at
+	p.emitting = false
+	add_child(p)
+	return p
+
+
+func _steam_tick() -> void:
+	var stream := _parts["stream"] as Node3D
+	if stream.visible:
+		stream.scale = Vector3(1.0 + sin(_t * 37.0) * 0.12, 1.0, 1.0 + cos(_t * 29.0) * 0.12)
+
+
+# ---------------------------------------------------------------- Ο κήπος
+
+const TREE_AT := Vector3(4.9, 0, 1.0)
+const FLOWERS_AT := Vector3(-4.3, 0, 0.2)
+const SOIL_AT := Vector3(-4.3, 0, 3.1)
+
+func _garden() -> void:
+	var web := is_web_look()
+	var g := Color(0.46, 0.7, 0.3) * (GRASS_WEB_TINT if web else 1.0)
+	# Rasen auf Höhe des Hausbodens
+	Items.box(self, Vector3(16.6, 0.1, 11.6), Vector3(0, -0.05, 0), Color(g, 1.0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	solid(self, Vector3(16.6, 0.2, 11.8), Vector3(0, -0.1, 0))
+	# Steinplatten von der Tür zum Baum
+	for i in 6:
+		var stone := Items.disc(self, 0.34, 0.03, Vector3(2.0 + sin(i * 1.3) * 0.25 + i * 0.22, 0.005, -4.7 + i * 0.85), Color(0.72, 0.69, 0.63) * (0.8 if web else 1.0))
+		stone.scale.z = 0.8
+		stone.rotation.y = i * 0.7
+		stone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Zaun
+	var fences := [[4, "x", 5.75], [3, "z", -8.15], [3, "z", 8.15]]
+	for f in fences:
+		var n: int = f[0]
+		var span := (16.3 if f[1] == "x" else 11.4) / n
+		for i in n:
+			var c := (i - (n - 1) / 2.0) * span
+			var h := _deco(HO + "fence.glb", Vector3(c, 0, f[2]) if f[1] == "x" else Vector3(f[2], 0, c), 0.0 if f[1] == "x" else PI / 2.0, span)
+			h.scale = Vector3(1.0, 0.62, 0.62)
+	solid(self, Vector3(16.6, 3, 0.3), Vector3(0, 1.5, 5.75))
+	for side in [-1.0, 1.0]:
+		solid(self, Vector3(0.3, 3, 11.8), Vector3(side * 8.15, 1.5, 0))
+	# rechts neben dem Haus: Hecke
+	solid(self, Vector3(4.2, 3, 0.4), Vector3(6.2, 1.5, -5.5))
+	for i in 5:
+		var b := _deco(N + ("Bush_Common_Flowers" if i % 2 else "Bush_Common") + ".gltf", Vector3(4.7 + i * 0.8, -0.05, -5.45), i * 1.3, 1.5)
+		if web:
+			_tint(b, PLANTS_WEB_TINT)
+	# Tisch unter dem Fenster mit Samen und Hundefutter
+	_surfaces(_model(R + "table_round_B.gltf", Vector3(-2.0, 0, -4.35), 0.0, Vector3(0.5, 0.75, 0.5)))
+	_block(Vector3(1.3, 0.75, 1.3), Vector3(-2.0, 0.37, -4.35))
+	source("sporoi", Vector3(-2.3, 0.75, -4.15))
+	source("trofi", Vector3(-1.75, 0.75, -4.1))
+	# Wasserhahn an der Hauswand
+	var hose := Vector3(-5.6, 0, -5.2)
+	Items.box(self, Vector3(0.22, 1.05, 0.2), hose + Vector3(0, 0.52, -0.1), Color(0.82, 0.8, 0.76))
+	var spout := MeshInstance3D.new()
+	spout.mesh = Items.part_at(Items.parts(R + "kitchencounter_sink_backsplash.gltf"), Vector3(0, 1.4, -0.38))["mesh"]
+	spout.scale = Vector3.ONE * 0.62
+	spout.position = hose + Vector3(0, 0.42, 0.33)
+	add_child(spout)
+	Items.disc(self, 0.42, 0.04, hose + Vector3(0, 0.02, 0.25), Color(0.6, 0.62, 0.64))
+	_block(Vector3(0.6, 1.2, 0.5), hose + Vector3(0, 0.6, 0.0))
+	thing("hose", Vector3(0.5, 1.4, 0.6), hose + Vector3(0, 0.75, 0.1))
+	spots["hose"] = hose + Vector3(0, 1.15, 0.3)
+	source("potistiri", hose + Vector3(0.9, 0, 0.35), 0.6)
+	# Beete
+	for b in [[FLOWERS_AT, "flowers"], [SOIL_AT, "soil"]]:
+		var at: Vector3 = b[0]
+		var frame := Color(0.6, 0.4, 0.24)
+		for s in [-1.0, 1.0]:
+			Items.box(self, Vector3(2.4, 0.2, 0.08), at + Vector3(0, 0.1, s * 0.6), frame)
+			Items.box(self, Vector3(0.08, 0.2, 1.28), at + Vector3(s * 1.2, 0.1, 0), frame)
+		var earth := MeshInstance3D.new()
+		earth.mesh = Mesh3.blob(Vector3(1.18, 0.16, 0.6), 6.0, 10, 24)
+		earth.material_override = Items.mat(SOIL)
+		earth.position = at + Vector3(0, 0.03, 0)
+		add_child(earth)
+		_parts[str(b[1]) + "_earth"] = earth.material_override
+		_block(Vector3(2.4, 0.5, 1.25), at + Vector3(0, 0.25, 0))
+		thing(b[1], Vector3(2.4, 0.6 if b[1] == "flowers" else 0.3, 1.25), at + Vector3(0, 0.3 if b[1] == "flowers" else 0.15, 0))
+		spots[b[1]] = at + Vector3(0, 0.45, 0)
+	_parts["flowers"] = _plants(FLOWERS_AT, web, 3)
+	_parts["grown"] = _plants(SOIL_AT, web, 9)
+	var seeds: Array = []
+	for i in 10:
+		var s := Items.mesh(self, Mesh3.blob(Vector3(0.05, 0.03, 0.05)), SOIL_AT + Vector3(-0.9 + (i % 5) * 0.45, 0.19, -0.22 + (i / 5) * 0.44), Color(0.9, 0.76, 0.5))
+		seeds.append(s)
+	_parts["seeds"] = seeds
+	# Der Apfelbaum
+	_deco(N + "CommonTree_1.gltf", TREE_AT + Vector3(0, -0.05, 0), 0.7, 4.6)
+	# auch der Stamm zählt als Baum (wer nah daran steht, ist schon unter den Ästen)
+	var trunk := solid(self, Vector3(0.5, 3, 0.5), TREE_AT + Vector3(0, 1.5, 0), "use")
+	trunk.set_meta("id", "tree")
+	trunk.set_meta("room", key)
+	trunk.set_meta("label", Rooms.THINGS["tree"]["gr"])
+	thing("tree", Vector3(1.9, 2.0, 1.9), TREE_AT + Vector3(0, 1.75, 0))
+	var apples: Array = []
+	for i in 9:
+		var a := TAU * i / 9.0 + 0.3
+		var h := Node3D.new()
+		h.position = TREE_AT + Vector3(cos(a) * (0.75 + 0.1 * (i % 3)), 2.3 + 0.22 * (i % 3), sin(a) * (0.75 + 0.1 * (i % 3)))
+		add_child(h)
+		Items.fit(h, K + "apple.glb", 0.17)
+		apples.append(h)
+	_parts["apples"] = apples
+	spots["tree"] = TREE_AT + Vector3(0, 1.8, 0)
+	source("kalathi", TREE_AT + Vector3(-1.5, 0, 0.9), 0.4)
+	source("bala", Vector3(2.7, 0, 2.7))
+	# Der Hund
+	var dog_at := Vector3(5.5, 0, -2.9)
+	var dog := _deco(HO + "skylos.glb", dog_at, -PI / 2.0 + 0.25, 1.15)
+	_parts["dog"] = dog
+	for a in dog.find_children("*", "AnimationPlayer", true, false):
+		_dog = a
+		for n in ["Idle", "Eating"]:
+			_dog.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+		_dog.play("Idle")
+	_block(Vector3(0.9, 0.8, 0.45), dog_at + Vector3(0, 0.4, 0))
+	thing("dog", Vector3(1.0, 0.85, 0.5), dog_at + Vector3(0.05, 0.42, 0))
+	spots["dog"] = dog_at + Vector3(0, 0.95, 0)
+	var bowl_at := Vector3(4.65, 0, -3.1)
+	Items.tint(_deco(HO + "bowl_empty.glb", bowl_at, 0.0, 0.4), Color(0.95, 0.45, 0.4), true)
+	thing("dogbowl", Vector3(0.5, 0.22, 0.5), bowl_at + Vector3(0, 0.11, 0))
+	spots["dogbowl"] = bowl_at + Vector3(0, 0.2, 0)
+	var food := Node3D.new()
+	food.position = bowl_at + Vector3(0, 0.06, 0)
+	add_child(food)
+	Items.mesh(food, Mesh3.blob(Vector3(0.14, 0.05, 0.14)), Vector3.ZERO, Color(0.5, 0.3, 0.17))
+	Items.specks(food, 26, 0.12, 0.045, Color(0.62, 0.38, 0.2), Vector3(0.03, 0.02, 0.03), 5, 0.02)
+	_parts["food"] = food
+	# Rundherum ein paar Büsche und Blumen
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in 12:
+		var x := -7.3 + i * 1.33
+		var p := _deco(N + ["Bush_Common", "Flower_3_Group", "Grass_Common_Tall", "Bush_Common_Flowers", "Fern_1", "Flower_4_Group"][i % 6] + ".gltf",
+			Vector3(x, 0, 5.05 + rng.randf_range(-0.15, 0.2)), rng.randf() * TAU, rng.randf_range(0.7, 1.1))
+		if web:
+			_tint(p, PLANTS_WEB_TINT)
+
+
+## Eine Reihe Blumen im Beet; welken und wachsen über scale und Neigung.
+func _plants(at: Vector3, web: bool, rseed: int) -> Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = rseed
+	var out: Array = []
+	for i in 6:
+		var h := _deco(N + ("Flower_3_Group" if i % 2 else "Flower_4_Group") + ".gltf",
+			at + Vector3(-0.9 + i * 0.36, 0.14, rng.randf_range(-0.2, 0.2)), rng.randf() * TAU, rng.randf_range(0.6, 0.75))
+		if web:
+			_tint(h, 0.9)
+		out.append(h)
+	return out
+
+
+# ---------------------------------------------------------------- Zustände zeigen
+
+## Zeigt einen Zustand (tv, window, light …). instant: ohne Bewegung (beim Aufbau und beim Beitritt).
+func show_state(what: String, v: int, instant := false) -> void:
+	var before := int(shown.get(what, -1))
+	shown[what] = v
+	var sec := 0.0 if instant else 0.45
+	match key + "/" + what:
+		"living/tv", "living/console":
+			var tv := int(shown.get("tv", 0))
+			var mode := tv
+			if tv == 0 and int(shown.get("console", 0)) == 1:
+				mode = 5
+			_screen.set_shader_parameter("mode", mode)
+			for i in 3:
+				(_parts["movie_names"][i] as Label3D).visible = tv == 1
+				(things["movie%d" % (i + 1)] as StaticBody3D).collision_layer = L_DOOR if tv == 1 else 0
+			var led := _parts["led"] as StandardMaterial3D
+			var on := int(shown.get("console", 0)) == 1
+			led.albedo_color = Color(0.3, 1.0, 0.45) if on else Color(0.3, 0.33, 0.36)
+			led.emission_enabled = on
+			led.emission = Color(0.2, 1.0, 0.4)
+		"living/light", "bedroom/lamp":
+			_lights(v == 1, sec)
+			if _parts.has("rocker"):
+				(_parts["rocker"] as Node3D).rotation.x = -0.18 if v == 1 else 0.18
+		"living/cushion":
+			(_parts["cushion"] as Node3D).visible = v == 1
+		"bedroom/wardrobe":
+			(_parts["ward_body"] as StaticBody3D).collision_layer = L_DOOR if v == 0 else 0
+			for flap in _parts["flaps"]:
+				(flap as StaticBody3D).collision_layer = L_DOOR if v == 1 else 0
+			var n := 0
+			for leaf in _parts["leaves"]:
+				var a: float = (-1.9 if str(leaf.name).contains("Left") else 1.9) * v
+				if instant:
+					(leaf as Node3D).rotation.y = a
+				else:
+					_ease("leaf%d" % n, leaf, "rotation:y", a, 0.5)
+				n += 1
+		"bedroom/bed":
+			for m in _parts["cover"]:
+				(m as Node3D).visible = v & 1 != 0
+			for m in _parts["pillows"]:
+				(m as Node3D).visible = v & 2 != 0
+		"bedroom/alarm":
+			(_parts["clock"] as Label3D).text = "%d:00" % maxi(v, 1)
+		"bathroom/tap":
+			(_parts["stream"] as Node3D).visible = v == 1
+		"bathroom/shower":
+			(_parts["steam"] as CPUParticles3D).emitting = v == 1
+			(_parts["rain"] as CPUParticles3D).emitting = v == 1
+		"bathroom/curtain":
+			(_parts["curtain"] as Node3D).visible = v == 1
+		"garden/flowers":
+			var n := 0
+			for f in _parts["flowers"]:
+				var up := Vector3.ONE if v == 1 else Vector3(0.85, 0.5, 0.85)
+				if instant:
+					(f as Node3D).scale = up
+					(f as Node3D).rotation.x = 0.0 if v == 1 else 0.55
+				else:
+					_ease("fl%d" % n, f, "scale", up, 1.2)
+					_ease("fr%d" % n, f, "rotation:x", 0.0 if v == 1 else 0.55, 1.2)
+				n += 1
+			(_parts["flowers_earth"] as StandardMaterial3D).albedo_color = SOIL.darkened(0.35) if v == 1 else SOIL.lightened(0.12)
+		"garden/soil":
+			for s in _parts["seeds"]:
+				(s as Node3D).visible = v == 1
+			var n := 0
+			for f in _parts["grown"]:
+				var size := Vector3.ONE if v == 2 else Vector3.ONE * 0.01
+				(f as Node3D).visible = v == 2
+				if instant or v != 2 or before == 2:
+					(f as Node3D).scale = size
+				else:
+					(f as Node3D).scale = Vector3.ONE * 0.01
+					_ease("gr%d" % n, f, "scale", size, 1.2 + n * 0.25)
+				n += 1
+			(_parts["soil_earth"] as StandardMaterial3D).albedo_color = SOIL.darkened(0.35) if v == 2 else SOIL
+		"garden/apples":
+			for i in (_parts["apples"] as Array).size():
+				# die vordersten drei werden gepflückt
+				(_parts["apples"][i] as Node3D).visible = not i in [3, 4, 5].slice(0, v)
+		"garden/dogbowl":
+			(_parts["food"] as Node3D).visible = v == 1
+			if _dog != null:
+				_dog.play("Eating" if v == 1 else "Idle", 0.3)
+
+
+## Raumlicht an/aus (die Helligkeit draußen und das Umgebungslicht regelt house.gd).
+func _lights(on: bool, sec: float) -> void:
+	var list: Array = [_lamp]
+	list.append_array(_fills)
+	for i in list.size():
+		var l := list[i] as OmniLight3D
+		var e: float = l.get_meta("energy") if on else 0.0
+		if sec <= 0.0:
+			l.light_energy = e
+		else:
+			_ease("l%d" % i, l, "light_energy", e, sec)
+	for part in ["shade", "shade2"]:
+		for m in _parts.get(part, []):
+			(m as BaseMaterial3D).emission_energy_multiplier = float(m.get_meta("energy")) if on else 0.0
+	if _parts.has("ceiling"):
+		(_parts["ceiling"] as StandardMaterial3D).emission_energy_multiplier = 0.42 if on else 0.02
+
+
+## Bild auf dem Puzzle-Tisch.
+func set_puzzle_picture(tex: Texture2D) -> void:
+	if _parts.has("puzzle_pic"):
+		var m := (_parts["puzzle_pic"] as MeshInstance3D).material_override as StandardMaterial3D
+		m.albedo_texture = tex
