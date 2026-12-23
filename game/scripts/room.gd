@@ -5,6 +5,7 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const AlarmClock := preload("res://scripts/alarm_clock.gd")
 const HO := "res://assets/house/"
 const SOIL := Color(0.42, 0.27, 0.17)
 
@@ -549,15 +550,20 @@ func _bedroom() -> void:
 	_prop(F + "cabinet_small.gltf", ns, PI, 0.72)
 	_block(Vector3(0.72, 0.72, 0.72), ns + Vector3(0, 0.36, 0))
 	thing("nightstand", Vector3(0.7, 0.68, 0.7), ns + Vector3(0, 0.33, 0))
-	var lamp := _prop(F + "lamp_table.gltf", ns + Vector3(0.14, 0.72, 0.08), 0.0, 0.42)
+	var lamp := _prop(F + "lamp_table.gltf", ns + Vector3(0.22, 0.72, 0.1), 0.0, 0.42)
 	_parts["shade2"] = _shine(lamp, Color(1.0, 0.8, 0.5), 0.9)
-	thing("lamp", Vector3(0.36, 0.44, 0.36), ns + Vector3(0.14, 0.93, 0.08))
-	_prop(HO + "ksypnitiri.glb", ns + Vector3(-0.19, 0.72, -0.12), PI, 0.27)
-	thing("alarm", Vector3(0.26, 0.3, 0.22), ns + Vector3(-0.19, 0.86, -0.12))
-	spots["alarm"] = ns + Vector3(-0.19, 0.95, -0.12)
-	var clock := label(self, "4:00", ns + Vector3(-0.19, 1.1, -0.12), 0.0026)
-	clock.modulate = UI.SUN_LIGHT
+	thing("lamp", Vector3(0.36, 0.44, 0.36), ns + Vector3(0.22, 0.93, 0.1))
+	# großer Wecker mit gehenden Zeigern: leicht nach hinten gelehnt und zu dem gedreht, der davorsteht
+	var clock := AlarmClock.new()
+	clock.position = ns + Vector3(-0.115, 0.72, -0.14)
+	clock.rotation = Vector3(0.16, -0.14, 0)
+	clock.scale = Vector3.ONE * AlarmClock.BIG
+	add_child(clock)
 	_parts["clock"] = clock
+	var alarm := thing("alarm", Vector3(0.5, 0.58, 0.26), ns + Vector3(-0.115, 1.05, -0.12))
+	# gegriffen wird das Rädchen an der Seite, damit die Hand nicht vor den Zeigern steht
+	alarm.set_meta("touch", clock.position + clock.basis * AlarmClock.KNOB - alarm.position)
+	spots["alarm"] = alarm.position
 	# Kleiderschrank: zwei Türen, darin die Kleidung auf den Böden
 	var kw := 2.3
 	var ward := _deco(KF + "bookcaseClosedDoors.glb", WARD_AT, 0.0, kw)
@@ -1121,7 +1127,7 @@ func show_state(what: String, v: int, instant := false) -> void:
 			for m in _parts["pillows"]:
 				(m as Node3D).visible = v & 2 != 0
 		"bedroom/alarm":
-			(_parts["clock"] as Label3D).text = "%d:00" % maxi(v, 1)
+			(_parts["clock"] as AlarmClock).show_hour(v, instant)
 		"bathroom/tap":
 			(_parts["stream"] as Node3D).visible = v == 1
 		"bathroom/shower":

@@ -35,7 +35,7 @@ const ROOMS := {
 const PEOPLE := {
 	"living": {"gr": "ο Νίκος", "acc": "τον Νίκο", "name": "Νίκος", "look": {"skin": 0, "outfit": 7, "pants": 0, "hat": 0, "extra": 1, "face": 0, "pack": 0}},
 	"bedroom": {"gr": "η Ελένη", "acc": "την Ελένη", "name": "Ελένη", "look": {"skin": 3, "outfit": 3, "pants": 1, "hat": 0, "extra": 0, "face": 1, "pack": 0}},
-	"bathroom": {"gr": "ο Γιάννης", "acc": "τον Γιάννη", "name": "Γιάννης", "look": {"skin": 5, "outfit": 5, "pants": 2, "hat": 0, "extra": 0, "face": 2, "pack": 0}},
+	"bathroom": {"gr": "ο Γιάννης", "acc": "τον Γιάννη", "name": "Γιάννης", "hair": Color("743d1e"), "look": {"skin": 5, "outfit": 5, "pants": 2, "hat": 0, "extra": 0, "face": 2, "pack": 0}},
 	"garden": {"gr": "η Σοφία", "acc": "τη Σοφία", "name": "Σοφία", "look": {"skin": 1, "outfit": 1, "pants": 3, "hat": 2, "extra": 3, "face": 0, "pack": 0}},
 }
 
@@ -113,7 +113,7 @@ const MISSIONS := {
 		{"key": "cold", "icon": "kouverta", "name": "Κρυώνω!", "setup": {"window": 1, "blanket": 0, "cushion": 0}, "mood": "cold", "npc": "sofa_sit", "done": "Ευχαριστώ! Τώρα δεν κρυώνω.", "steps": [
 			{"do": "set", "thing": "window", "is": [0], "text": "Κλείνω το παράθυρο"},
 			{"do": "take", "item": "kouverta", "text": "Παίρνω μια κουβέρτα"},
-			{"do": "use", "thing": "sofa", "item": "kouverta", "text": "Βάζω την κουβέρτα επάνω μου", "item_to": "home", "set": {"blanket": 1}, "mood": ""},
+			{"do": "use", "thing": ["sofa", "npc"], "item": "kouverta", "text": "Βάζω την κουβέρτα επάνω μου", "item_to": "home", "set": {"blanket": 1}, "mood": ""},
 		]},
 		{"key": "hot", "icon": "window", "name": "Ζεσταίνομαι!", "setup": {"window": 0, "blanket": 0}, "mood": "hot", "done": "Αχ, τι ωραία! Τώρα έχει δροσιά.", "steps": [
 			{"do": "set", "thing": "window", "is": [1], "text": "Ανοίγω το παράθυρο", "mood": ""},
@@ -137,7 +137,7 @@ const MISSIONS := {
 		{"key": "makebed", "icon": "maxilari_y", "name": "Θέλω να στρώσω το κρεβάτι.", "setup": {"bed": 0, "lamp": 1}, "done": "Τα κατάφερες! Το κρεβάτι είναι έτοιμο.", "steps": [
 			{"do": "use", "thing": "bed", "items": ["kouverta_y", "maxilari_y"], "text": "Βάζω την κουβέρτα και το μαξιλάρι στο κρεβάτι", "item_to": "home"},
 		]},
-		{"key": "wake", "icon": "alarm", "name": "Θέλω να ξυπνήσω στις επτά.", "setup": {"alarm": 4, "lamp": 1}, "done": "Μπράβο! Το ξυπνητήρι χτυπάει στις επτά.", "steps": [
+		{"key": "wake", "icon": "alarm", "name": "Θέλω να ξυπνήσω στις επτά.", "setup": {"alarm": 4, "lamp": 1}, "npc": "bedside", "done": "Μπράβο! Το ξυπνητήρι χτυπάει στις επτά.", "steps": [
 			{"do": "set", "thing": "alarm", "is": [7], "text": "Βάζω το ξυπνητήρι στις επτά"},
 		]},
 		{"key": "change", "icon": "roucha_prasina", "name": "Θέλω να αλλάξω ρούχα.", "setup": {"wardrobe": 0, "wear": 2, "lamp": 1}, "done": "Τέλεια! Τώρα φοράω άλλα ρούχα.", "steps": [
