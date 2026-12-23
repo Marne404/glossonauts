@@ -5,6 +5,7 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const TapWater := preload("res://scripts/tap_water.gd")
 const HO := "res://assets/house/"
 const SOIL := Color(0.42, 0.27, 0.17)
 
@@ -17,6 +18,8 @@ var things := {}
 var shown := {}
 ## Wohin eine Wirkung gehört (Hände am Waschbecken, Blumen …): Kennwort -> Ort im Raum
 var spots := {}
+## Bad: das Wasser am Waschbecken (tap_water.gd). Aufträge melden mit water.hit(höhe), was unter dem Strahl ist.
+var water: TapWater
 
 var _t := 0.0
 var _parts := {}         # Kennwort -> Knoten (oder Liste)
@@ -53,8 +56,6 @@ func _process(delta: float) -> void:
 			var p := fposmod(_t * 0.42 + i / float(_notes.size()), 1.0)
 			n.position = (spots["radio"] as Vector3) + Vector3(sin(p * 6.0 + i * 2.1) * 0.12 - 0.1, 0.28 + p * 0.75, 0.12 * cos(i * 1.7))
 			n.modulate.a = sin(p * PI)
-	if key == "bathroom":
-		_steam_tick()
 
 
 # ---------------------------------------------------------------- Hilfen
@@ -598,10 +599,12 @@ func _bathroom() -> void:
 	# Spiegel: Holzrahmen mit Glas (das Modell aus dem Möbelpaket sah vor der hellen Wand aus wie ein Brett)
 	_picture(F + "pictureframe_medium.gltf", Vector3(0, 1.32, -2.93), 0.0, 1.05, "")
 	thing("mirror", Vector3(0.8, 1.0, 0.12), Vector3(0, 1.85, -2.9))
-	var stream := Items.disc(self, 0.012, 0.17, BASIN_AT + Vector3(0, 0.875, -0.02), Color(0.7, 0.9, 1.0, 0.75))
-	stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	stream.visible = false
-	_parts["stream"] = stream
+	water = TapWater.new()
+	water.position = BASIN_AT + Vector3(0, 0.947, -0.012)
+	water.depth = 0.166
+	water.pool_at = Vector3(0, 0, 0.038)
+	water.sfx = k.sfx
+	add_child(water)
 	# Zwei Schränkchen mit allem fürs Waschen
 	for x in [-1.0, 1.0]:
 		var at := Vector3(x, 0, -2.62)
@@ -750,12 +753,6 @@ func _rain(at: Vector3) -> CPUParticles3D:
 	p.emitting = false
 	add_child(p)
 	return p
-
-
-func _steam_tick() -> void:
-	var stream := _parts["stream"] as Node3D
-	if stream.visible:
-		stream.scale = Vector3(1.0 + sin(_t * 37.0) * 0.12, 1.0, 1.0 + cos(_t * 29.0) * 0.12)
 
 
 # ---------------------------------------------------------------- Ο κήπος
@@ -1067,7 +1064,9 @@ func show_state(what: String, v: int, instant := false) -> void:
 		"bedroom/alarm":
 			(_parts["clock"] as Label3D).text = "%d:00" % maxi(v, 1)
 		"bathroom/tap":
-			(_parts["stream"] as Node3D).visible = v == 1
+			if instant:
+				water.snap(v == 1)
+			water.on = v == 1
 		"bathroom/shower":
 			(_parts["steam"] as CPUParticles3D).emitting = v == 1
 			(_parts["rain"] as CPUParticles3D).emitting = v == 1
