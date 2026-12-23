@@ -6,6 +6,11 @@
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
+- **Körper der Hausfiguren:** `scripts/npc_motion.gd` (gehen um die Möbel, hinsetzen, hinlegen, aufstehen, umdrehen, grüßen, Schilder; alle Zeiten als
+  Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.
+  Der Zustand (`npcs[..]["at"]`) gilt sofort, der Körper kommt nach: bis zu ~3 s vom Stehen bis zum Liegen. In Aufträgen deshalb `settled()`/`posture()`
+  fragen, Orte am Körper über `body_point()` holen (gehen im Sitzen und Liegen mit; `at_scout()` stimmt nur im Stehen und ungefähr im Sitzen),
+  Blick `look_to()`, Gesicht `face_for()`, eigene Begrüßung oder eigener Jubel: `quiet()`.
 - **Eigene Hände** (Ego-Sicht): `player.gd`. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 
 ## Regeln
@@ -24,5 +29,6 @@
 ## Prüfen (immer unsichtbar, nie ein Fenster öffnen)
 - `tools/film.sh living/nap [ordner]` filmt einen Auftrag, `tools/film.sh cut` ein Drehbuch aus `tests/films/cut.gd`. Danach die PNG-Bögen ansehen
   (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
-- Tests: `godot --headless --path . -s res://tests/house_test.gd` (Aufträge), `kitchen_logic_test.gd`, `kitchen_click_test.gd`, `hitbox_test.gd`, `input_test.gd`,
+- `PART=sofa tools/film.sh figur` filmt nur den Körper (sofa, bed, shower, moods, sitmoods, greet, round; `CAM=…` für eine eigene Kamera).
+- Tests: `godot --headless --path . -s res://tests/house_test.gd` (Aufträge), `figur_test.gd` (Körper: kommt an, geht um Möbel, nichts springt; mit `--fixed-fps 30`), `kitchen_logic_test.gd`, `kitchen_click_test.gd`, `hitbox_test.gd`, `input_test.gd`,
   `net_test.gd` (Mehrspieler, Aufruf steht oben in der Datei). Neue Dateien mit `class_name` oder neue Assets: vorher `godot --headless --path . --import`.
