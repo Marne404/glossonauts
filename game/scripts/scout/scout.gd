@@ -172,6 +172,12 @@ var ground_fn := Callable()
 var step_lift := 0.0
 ## true: nach dem Drehen stellt die Figur die Füße wieder ordentlich unter sich
 var tidy_feet := false
+## Eigene Bewegung eines Auftrags im Stehen, statt der Stimmung (z. B. Tanzen): func(arm, face, fx, moving) -> Dictionary wie
+## ScoutMoods.pose(), dazu "feet": [Vector3 ×2] = so weit stehen die Füße neben ihrem Platz (Figurkoordinaten). Leer = Stimmung.
+var pose_fn := Callable()
+var _fn_rig := Vector3.ZERO
+var _fn_feet := [Vector3.ZERO, Vector3.ZERO]
+var _fn_back := false
 ## wie stark die Stimmung den Körper bewegt (siehe scout_moods.gd; 0 beim Hinsetzen und Aufstehen)
 var mood_w := 1.0
 var _mood_t := 0.0
@@ -1211,9 +1217,17 @@ func animate(delta: float) -> void:
 		_mood_t = 0.0
 		_mood_st = {}
 	_mood_t += delta
-	if mood != Mood.NORMAL and mood_w > 0.01 and (standing and on_floor or posed):
+	var own := pose_fn.is_valid() and standing and on_floor
+	if own or mood != Mood.NORMAL and mood_w > 0.01 and (standing and on_floor or posed):
 		var mf := [Vector2.ZERO, Vector2.ZERO]
-		var moff := ScoutMoods.pose(self, mood, _mood_t, mood_w, smoothstep(0.02, 0.2, a), arm, face, mf, _mood_st)
+		var moff: Dictionary
+		if own:
+			moff = pose_fn.call(arm, face, mf, smoothstep(0.02, 0.2, a))
+			_fn_rig = Vector3(moff["rig"].x, 0, moff["rig"].z)
+			_fn_feet = moff["feet"]
+			moff["rig"] = Vector3(0, moff["rig"].y, 0)
+		else:
+			moff = ScoutMoods.pose(self, mood, _mood_t, mood_w, smoothstep(0.02, 0.2, a), arm, face, mf, _mood_st)
 		hip_rot += moff["hip"]
 		chest_rot += moff["chest"]
 		head_rot += moff["head"]
@@ -1222,6 +1236,15 @@ func animate(delta: float) -> void:
 			for i in 2:
 				feet_fx[i] += mf[i]
 				arm_osc[i] = [arm_osc[i][0] * moff["swing"], arm_osc[i][1] * moff["swing"], arm_osc[i][2] * moff["swing"]]
+	if own:
+		_fn_back = true
+	elif _fn_back:
+		# mittendrin abgebrochen: weich zurück an den Platz
+		_fn_rig = _fn_rig.move_toward(Vector3.ZERO, delta * 0.9)
+		for i in 2:
+			_fn_feet[i] = (_fn_feet[i] as Vector3).move_toward(Vector3.ZERO, delta * 0.9)
+		_fn_back = _fn_rig != Vector3.ZERO or _fn_feet[0] != Vector3.ZERO or _fn_feet[1] != Vector3.ZERO
+	rig_pos += _fn_rig
 
 	# items in the hands (emotes still override them)
 	var hands_busy := pose in [Pose.SWIM, Pose.CLIMB, Pose.LIE] or (not on_floor and _air_t > 0.45)
@@ -1598,6 +1621,7 @@ func _gait_update(gxf: Transform3D, delta: float, gp: Dictionary, feet_fx: Array
 				g = gxf * g_loc
 			ankle = _ankle(g, lerp_angle(ft["lift_yaw"], ft["t_yaw"], e), pitch + feet_fx[i].y)
 		ankle.y += feet_fx[i].x
+		ankle += gxf.basis * (_fn_feet[i] as Vector3)
 		ft["ankle"] = ankle
 		# the pelvis may not be higher than a planted (or landing) leg can reach
 		var al := to_local * ankle

@@ -972,5 +972,6 @@ func release() -> void:
 	_look_for = 0.0
 	face_for({}, 0.0)
 	scout.attention_w = 0.0
+	scout.pose_fn = Callable()
 	scout.stop_emote()
 	scout.stop_action()
