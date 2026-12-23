@@ -424,7 +424,7 @@ func _tick_body(delta: float) -> void:
 	quiet()
 	# keine beiläufigen Gesten (strecken, summen), solange er dem Spieler etwas zeigt
 	scout._fidget = ""
-	scout._idle_t = 0.0
+	scout._next_fidget = maxf(scout._next_fidget, 1.0)
 	# ---- drehen
 	var goal := _yaw_to_player()
 	if b > T_TURN and b < T_UP and f < 0.0:
