@@ -385,6 +385,9 @@ func apply_look() -> void:
 	_set_color("pack2", pack.darkened(0.25))
 	_set_color("pad", Color("5b86b5") if pack.b < pack.r else Color("d9824a"))
 	var hat_i: int = wear.get("hat", look["hat"] % HAT_NAMES.size())
+	if wear.has("hat") and hat_i == 3:
+		# zum Schlafanzug gehört eine Schlafmütze (nicht im Aussehen-Menü, steht hinter den anderen)
+		hat_i = HAT_NAMES.size()
 	for i in _hats.size():
 		_hats[i].visible = i == hat_i
 	var ex: int = look["extra"] % EXTRA_NAMES.size()
@@ -867,6 +870,18 @@ func _build_hats(space: Node3D) -> void:
 	_add(sailor, Mesh3.lathe([Vector2(0.0, 1.418), Vector2(rb - 0.01, 1.42), Vector2(rb + 0.01, 1.47), Vector2(rb + 0.035, 1.53), Vector2(rb + 0.03, 1.56), Vector2(0.0, 1.565)], 40, dz), "sock")
 	_add(sailor, Mesh3.lathe([Vector2(rb + 0.002, 1.435), Vector2(rb + 0.012, 1.44), Vector2(rb + 0.02, 1.47), Vector2(rb + 0.012, 1.475)], 40, dz), "hat")
 	_hats.append(sailor)
+	# Schlafmütze: weicher Zipfel, der zur Seite fällt, mit Bommel und weißem Rand
+	var night := _node(inner, "HatNight")
+	var tip := [Vector3(0, 1.43, 0), Vector3(0, 1.5, 0), Vector3(0.004, 1.565, 0.002), Vector3(0.025, 1.625, 0.008), Vector3(0.075, 1.675, 0.018),
+		Vector3(0.145, 1.69, 0.03), Vector3(0.215, 1.66, 0.04), Vector3(0.265, 1.6, 0.045), Vector3(0.29, 1.53, 0.045)]
+	_add(night, Mesh3.tube(tip, [rb + 0.004, rb - 0.012, rb - 0.05, 0.168, 0.128, 0.095, 0.07, 0.05, 0.036], 28, [], 1.0, false), "hat")
+	var rim := []
+	for i in 33:
+		var a := PI + TAU * i / 32.0     # die Naht liegt hinten
+		rim.append(Vector3(sin(a) * (rb + 0.006), 1.425, -cos(a) * (rb + 0.006) * dz))
+	_add(night, Mesh3.tube(rim, 0.036, 10, [], 1.0, false), "sock")
+	_add(night, Mesh3.blob(Vector3(0.06, 0.058, 0.06), 2.0, 10, 14, Transform3D(Basis(), Vector3(0.297, 1.485, 0.045))), "sock")
+	_hats.append(night)
 
 
 # ================================================================ Merging
