@@ -1272,7 +1272,7 @@ func animate(delta: float) -> void:
 			var local: Vector3 = cs.global_transform.affine_inverse() * (hg["pos"] as Vector3)
 			arm[i] = _blend_arm(arm[i], reach(i, local, Vector2(-0.6 if hg.get("open", true) else 0.2, 0.0)), clampf(w, 0.0, 1.0))
 			# low things: bend down to them
-			var low := clampf((0.75 - local.y) / 0.6, 0.0, 1.0) * w
+			var low := maxf(clampf((0.75 - local.y) / 0.6, 0.0, 1.0), float(hg.get("bend", 0.0))) * w   # bend: von sich aus vorbeugen
 			chest_rot.x -= 0.55 * low
 			hip_rot.x -= 0.35 * low
 			head_rot.x -= 0.2 * low

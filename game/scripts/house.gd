@@ -23,7 +23,7 @@ const POSES := {
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
-	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}]},
+	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "flowers": [Vector3(-3.86, 0, 1.06), 0.0, "stand", {"turns": true}]},
 }
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
@@ -68,6 +68,9 @@ var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
 var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
 var fx_hides := {}
+## Dinge in einer Hand, die eine Animation führt: Kennwort -> Callable(lage: Transform3D, ding: Dictionary) -> Transform3D (kitchen.gd ruft es
+## jedes Bild auf, nachdem das Ding seinen Platz in der Hand hat; die Hand folgt dem Ding)
+var fx_pose := {}
 var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
 var _synced := false         # als Gast schon einen Stand bekommen
 var _turn := {}              # zählt mit, wie oft ein Auftrag begonnen hat (späte Handgriffe verfallen)
@@ -697,7 +700,7 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	completed[key][int(mission[key])] = true
 	if n["mood"] in ["cold", "hot", "scared"]:
 		n["mood"] = ""
-	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat"]:
+	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat", "flowers"]:
 		n["mood"] = "joy"
 	_changed(key)
 	save_progress()

@@ -180,7 +180,7 @@ const MISSIONS := {
 	"garden": [
 		{"key": "water", "icon": "potistiri", "name": "Θέλω να ποτίσω τα λουλούδια.", "setup": {"flowers": 0, "can": 0}, "done": "Μπράβο! Τα λουλούδια είναι χαρούμενα!", "steps": [
 			{"do": "take", "item": "potistiri", "text": "Παίρνω το ποτιστήρι"},
-			{"do": "use", "thing": "hose", "item": "potistiri", "text": "Γεμίζω το ποτιστήρι με νερό", "item_to": "keep", "set": {"can": 1}, "act": "fill", "seconds": 1.4},
+			{"do": "use", "thing": "hose", "item": "potistiri", "text": "Γεμίζω το ποτιστήρι με νερό", "item_to": "keep", "set": {"can": 1}, "act": "fill", "seconds": 1.4, "npc": "flowers"},
 			{"do": "use", "thing": "flowers", "item": "potistiri", "text": "Ποτίζω τα λουλούδια", "item_to": "keep", "set": {"can": 0, "flowers": 1}, "act": "water", "seconds": 1.8},
 		]},
 		{"key": "plant", "icon": "sporoi", "name": "Θέλω να φυτέψω λουλούδια.", "setup": {"soil": 0, "can": 0}, "done": "Τέλεια! Τα λουλούδια μεγαλώνουν!", "steps": [
