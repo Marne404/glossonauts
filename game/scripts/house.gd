@@ -1058,6 +1058,15 @@ func use_item(who: int, target_id: String) -> bool:
 	return true
 
 
+## Wo Figuren stehen, die dieses geworfene Ding fangen wollen (ihr Auftrag heißt: werfen)
+func catchers(id: String) -> Array:
+	var out := []
+	for key in npcs:
+		if (current(key)["steps"] as Array).any(func(s): return s["do"] == "throw" and Rooms.step_items(s).has(id)):
+			out.append((npcs[key]["node"] as Node3D).global_position)
+	return out
+
+
 ## Etwas wurde geworfen (Ball).
 func thrown(who: int, id: String) -> void:
 	var key := str(Ing.ITEMS[id].get("room", ""))

@@ -88,27 +88,27 @@ const STATES := {
 
 const MISSIONS := {
 	"living": [
-		{"key": "movie", "icon": "tilekontrol", "name": "Θέλω να δω μια ταινία.", "setup": {"tv": 0}, "done": "Μπράβο! Τώρα βλέπω μια ταινία!", "steps": [
+		{"key": "movie", "icon": "tilekontrol", "name": "Θέλω να δω μια ταινία.", "setup": {"tv": 0, "console": 0}, "done": "Μπράβο! Τώρα βλέπω μια ταινία!", "steps": [
 			{"do": "take", "item": "tilekontrol", "text": "Παίρνω το τηλεκοντρόλ"},
 			{"do": "set", "thing": "tv", "is": [1, 2, 3, 4], "text": "Ανοίγω την τηλεόραση"},
 			{"do": "set", "thing": "tv", "is": [2, 3, 4], "text": "Διαλέγω μια ταινία", "npc": "sofa_sit"},
 		]},
-		{"key": "nap", "icon": "maxilari", "name": "Θέλω να κοιμηθώ στον καναπέ.", "setup": {"cushion": 0, "tv": 0, "radio": 0}, "mood": "tired", "done": "Τέλεια! Τώρα κοιμάμαι στον καναπέ.", "steps": [
+		{"key": "nap", "icon": "maxilari", "name": "Θέλω να κοιμηθώ στον καναπέ.", "setup": {"cushion": 0, "tv": 0, "radio": 0, "console": 0}, "mood": "tired", "done": "Τέλεια! Τώρα κοιμάμαι στον καναπέ.", "steps": [
 			{"do": "take", "item": "maxilari", "text": "Παίρνω ένα μαξιλάρι"},
 			{"do": "use", "thing": "sofa", "item": "maxilari", "text": "Βάζω το μαξιλάρι στον καναπέ", "item_to": "home", "set": {"cushion": 1}},
 			{"do": "use", "thing": "sofa", "item": "", "text": "Ξαπλώνω στον καναπέ", "npc": "sofa_lie", "mood": "asleep"},
 		]},
 		{"key": "read", "icon": "vivlio", "name": "Θέλω να διαβάσω ένα βιβλίο.", "setup": {"light": 1, "cushion": 0}, "done": "Τα κατάφερες! Τώρα διαβάζω ένα βιβλίο.", "steps": [
 			{"do": "take", "item": "vivlio", "text": "Παίρνω ένα βιβλίο από τη βιβλιοθήκη"},
-			{"do": "use", "thing": "sofa", "item": "vivlio", "text": "Κάθομαι στον καναπέ", "item_to": "npc", "npc": "sofa_sit"},
+			{"do": "use", "thing": ["sofa", "npc"], "item": "vivlio", "text": "Κάθομαι στον καναπέ", "item_to": "npc", "npc": "sofa_sit"},
 		]},
-		{"key": "music", "icon": "radio", "name": "Θέλω να ακούσω μουσική.", "setup": {"radio": 0, "tv": 0}, "done": "Μπράβο! Τι ωραία μουσική!", "steps": [
+		{"key": "music", "icon": "radio", "name": "Θέλω να ακούσω μουσική.", "setup": {"radio": 0, "tv": 0, "console": 0}, "done": "Μπράβο! Τι ωραία μουσική!", "steps": [
 			{"do": "set", "thing": "radio", "is": [1], "text": "Ανοίγω το ραδιόφωνο", "mood": "dance"},
 		]},
-		{"key": "games", "icon": "xeiristirio", "name": "Θέλω να παίξω βιντεοπαιχνίδια.", "setup": {"console": 0, "tv": 0, "cushion": 0}, "done": "Τέλεια! Τώρα παίζω βιντεοπαιχνίδια!", "steps": [
+		{"key": "games", "icon": "xeiristirio", "name": "Θέλω να παίξω βιντεοπαιχνίδια.", "setup": {"console": 0, "tv": 0, "cushion": 0, "blanket": 0, "radio": 0}, "done": "Τέλεια! Τώρα παίζω βιντεοπαιχνίδια!", "steps": [
 			{"do": "set", "thing": "console", "is": [1], "text": "Ανοίγω την κονσόλα"},
 			{"do": "take", "item": "xeiristirio", "text": "Παίρνω το χειριστήριο"},
-			{"do": "use", "thing": "sofa", "item": "xeiristirio", "text": "Κάθομαι στον καναπέ και παίζω", "item_to": "npc", "npc": "sofa_sit"},
+			{"do": "use", "thing": ["sofa", "npc"], "item": "xeiristirio", "text": "Κάθομαι στον καναπέ και παίζω", "item_to": "npc", "npc": "sofa_sit"},
 		]},
 		{"key": "cold", "icon": "kouverta", "name": "Κρυώνω!", "setup": {"window": 1, "blanket": 0, "cushion": 0}, "mood": "cold", "npc": "sofa_sit", "done": "Ευχαριστώ! Τώρα δεν κρυώνω.", "steps": [
 			{"do": "set", "thing": "window", "is": [0], "text": "Κλείνω το παράθυρο"},
