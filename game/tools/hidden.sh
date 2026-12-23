@@ -15,7 +15,7 @@ cat > "$d/run.sh" <<R
 echo "\$WAYLAND_DISPLAY" > $d/ready
 R
 chmod +x "$d/run.sh"
-printf 'xwayland disable\noutput HEADLESS-1 resolution 1280x720\ndefault_border none\nexec %s\n' "$d/run.sh" > "$d/conf"
+printf 'xwayland disable\noutput HEADLESS-1 resolution %s\ndefault_border none\nexec %s\n' "${SIZE:-1280x720}" "$d/run.sh" > "$d/conf"
 env -u DISPLAY -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE WLR_BACKENDS=headless \
 	WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=gles2 sway -c "$d/conf" > "$d/sway.log" 2>&1 9>&- &
 sway=$!

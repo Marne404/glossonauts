@@ -193,7 +193,8 @@ func set_door(index: int, open: bool, instant := false) -> void:
 			node.set_indexed(prop, value)
 		else:
 			var tw := create_tween()
-			tw.tween_property(node, prop, value, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			# weich anfahren: so ist die Hand am Griff, bevor die Tür losschwingt
+			tw.tween_property(node, prop, value, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 			entry["tween"] = tw
 
 
