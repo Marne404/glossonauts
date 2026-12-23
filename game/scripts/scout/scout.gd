@@ -32,7 +32,7 @@ const EMOTES := ScoutEmotes.EMOTES
 const DEFAULT_WHEEL := ScoutEmotes.DEFAULT_WHEEL
 
 enum Pose { STAND, CROUCH, SIT, LIE, SWIM, CLIMB }
-enum Mood { NORMAL, TIRED, KNOCKED_OUT, ASLEEP, JOY, EFFORT, SCARED, COLD }
+enum Mood { NORMAL, TIRED, KNOCKED_OUT, ASLEEP, JOY, EFFORT, SCARED, COLD, HOT, DANCE }
 
 # Proportions (meters, feet at y = 0, facing -Z)
 const HIP_Y := 0.58
@@ -45,6 +45,7 @@ const HEAD_SCALE := Vector3(1.0, 0.95, 0.95)
 const EYE_EL := -0.07
 const EYE_AZ := 0.36
 const LID_UP := 0.11
+const LID_TOP := 0.066
 const TORSO_DZ := 0.78
 const THIGH := 0.235
 const SHIN := 0.22
@@ -117,6 +118,7 @@ var _ik_w := 0.0
 var _osc_w := 0.0
 var _pelvis_h := HIP_Y
 var _pelvis_ok := false
+var _was_active := false
 var _rig_s := Vector3.ZERO
 var _last_rig_y := 0.0
 var _step_pending: Array[Node3D] = []
@@ -160,6 +162,21 @@ var _att_w := 0.0
 var world_state := {}
 ## the hands (Hands): per hand {"pos": world point, "w": 0..1, "open": bool}; empty = the animation decides
 var hand_goal: Array = [{}, {}]
+## Haltung von außen (npc_motion.gd) bei SIT und LIE: pelvis (Hüfte, Ort in Figurkoordinaten), yaw / recline / roll (Drehung,
+## Zurücklehnen und Rollen des ganzen Körpers um die Hüfte), hip, chest, head (Winkel), leg [[Oberschenkel, Knie] ×2] (Oberschenkel gegen
+## die Senkrechte: PI/2 = waagerecht nach vorn), arm [[…] ×2], feet = Füße stehen am Boden. Leer = Haltung wie bisher.
+var body := {}
+## Bodenhöhe unter einem Fuß: func(p: Vector3) -> float (Weltpunkt); leer = Strahl nach unten
+var ground_fn := Callable()
+## so viel höher heben die Füße beim Gehen (über eine Schwelle)
+var step_lift := 0.0
+## true: nach dem Drehen stellt die Figur die Füße wieder ordentlich unter sich
+var tidy_feet := false
+## wie stark die Stimmung den Körper bewegt (siehe scout_moods.gd; 0 beim Hinsetzen und Aufstehen)
+var mood_w := 1.0
+var _mood_t := 0.0
+var _mood_last := Mood.NORMAL
+var _mood_st := {}
 var _punch_side := -1
 var _breath_t := 2.0
 ## Carried, held and worn items (see ScoutGear)
@@ -306,6 +323,22 @@ func emote_playing() -> String:
 const FIDGETS := {"stretch": 2.2, "look": 2.2, "straps": 2.2, "scratch": 2.2, "tap": 2.2, "hum": 3.4, "rock": 2.6}
 
 ## Plays an idle gesture right away (a key of FIDGETS; empty = random)
+## Weltpunkt am Körper, in Ruhekoordinaten der stehenden Figur (−z = vorn; Brust ≈ (0, 0.85, −0.25), Knie unerreichbar): geht im Sitzen
+## und Liegen mit. part: "chest" (Rumpf und Hände) oder "head" (Gesicht ≈ (0, 1.2, −0.3), Scheitel ≈ (0, 1.57, 0))
+func body_point(p: Vector3, part := "chest") -> Vector3:
+	var n: Node3D = neck if part == "head" else chest
+	return (n.get_child(0) as Node3D).global_transform * p
+
+
+## Lässt Federn und Füße zur Ruhe kommen (nach dem Versetzen, bevor jemand hinsieht)
+func settle() -> void:
+	_feet_ok = false
+	_has_prev = false
+	_gait_v = Vector3.ZERO
+	for i in 24:
+		animate(0.05)
+
+
 func fidget(which := "") -> void:
 	var all := FIDGETS.keys()
 	_fidget = which if which != "" else all[randi() % all.size()]
@@ -984,7 +1017,8 @@ func animate(delta: float) -> void:
 	# 1 at the middle of each stance (lowest point of a run), -1 in between
 	var mid := cos(2.0 * TAU * (_gait_g - beta * 0.5))
 	var tired := mood == Mood.TIRED
-	var breathe := sin(_t * (1.7 + (2.5 if tired else 0.0)))
+	var asleep := mood == Mood.ASLEEP
+	var breathe := sin(_t * (1.35 if asleep else 1.7))
 	_wave_t = maxf(_wave_t - delta, 0.0)
 
 	# airborne / landing
@@ -1001,13 +1035,13 @@ func animate(delta: float) -> void:
 	var land := maxf(_spring("land", 0.0, delta, 120.0, 11.0), 0.0)
 
 	# idle fidgets
-	if moving and a < 0.05 and not waving and _wave_t <= 0.0 and _emote == "" and mood in [Mood.NORMAL, Mood.COLD]:
+	if moving and a < 0.05 and not waving and _wave_t <= 0.0 and _emote == "" and mood == Mood.NORMAL:
 		_idle_t += delta
 		_next_fidget -= delta
 		if _next_fidget <= 0.0 and _fidget == "":
 			fidget()
 			_next_fidget = randf_range(7.0, 14.0)
-	elif a > 0.2:
+	elif a > 0.2 or mood != Mood.NORMAL:
 		_fidget = ""
 	if _fidget != "":
 		_fidget_t += delta
@@ -1017,13 +1051,13 @@ func animate(delta: float) -> void:
 	# ------------------------------------------------ pose targets
 	# walking and running: the legs follow the planted feet (IK below); these are the upper body's targets
 	var fwd_acc := clampf(_gait_acc, -8.0, 8.0)
-	var lean := -0.035 * minf(v, 3.4) - 0.3 * run - load * 0.12 - (0.1 if tired else 0.0) - clampf(fwd_acc * 0.03, -0.14, 0.18)
+	var lean := -0.035 * minf(v, 3.4) - 0.3 * run - load * 0.12 - clampf(fwd_acc * 0.03, -0.14, 0.18)
 	var pyaw := -(0.1 + 0.05 * run) * walk * c
 	var rig_pos := Vector3(0, -land * 0.5, 0)
 	var rig_rot := Vector3(0, 0, -turn_rate * 0.05 * minf(v / 3.4, 1.4))
 	var hip_rot := Vector3(lean * 0.4, 0.0, 0.0)
-	var chest_rot := Vector3(lean * 0.6 - (0.1 if tired else 0.0), 0.0, 0.0)
-	var head_rot := Vector3(-lean * 0.75 - (0.16 if tired else 0.0) + 0.03 * run * mid, pyaw * 0.8, -turn_rate * 0.04 * minf(v / 3.4, 1.0))
+	var chest_rot := Vector3(lean * 0.6, 0.0, 0.0)
+	var head_rot := Vector3(-lean * 0.75 + 0.03 * run * mid, pyaw * 0.8, -turn_rate * 0.04 * minf(v / 3.4, 1.0))
 	# the head looks into a turn first
 	head_rot.y += clampf(turn_rate * 0.12, -0.35, 0.35)
 	var leg := [[land * 0.6, -land * 1.6], [land * 0.6, -land * 1.6]]
@@ -1058,7 +1092,17 @@ func animate(delta: float) -> void:
 		face["open"] = 0.8
 		face["brow_r"] = 0.8
 
-	match pose:
+	var posed := not body.is_empty() and pose in [Pose.SIT, Pose.LIE]
+	match pose if not posed else -1:
+		-1:
+			# Haltung von npc_motion.gd: Rumpf, Kopf und Arme laufen über die Federn, die Hüfte liegt genau, wo sie soll
+			hip_rot = body["hip"]
+			chest_rot = body["chest"]
+			head_rot = body["head"]
+			var bl: Array = body["leg"]
+			leg = [[bl[0][0] - body["recline"], bl[0][1]], [bl[1][0] - body["recline"], bl[1][1]]]
+			arm = [(body["arm"][0] as Array).duplicate(), (body["arm"][1] as Array).duplicate()]
+			squash = 1.0 + breathe * (0.03 if asleep else 0.018)
 		Pose.CROUCH:
 			hip_rot.x = -0.25
 			chest_rot.x = -0.2
@@ -1072,7 +1116,6 @@ func animate(delta: float) -> void:
 			face["eyes"] = "sclera"
 			_pupil = Vector2(sin(_t * 0.9) * 0.6, -0.1)
 		Pose.SIT:
-			var asleep := mood == Mood.ASLEEP
 			rig_pos = Vector3(0, -0.4, 0.05)
 			hip_rot = Vector3(0.22, 0, 0)
 			chest_rot = Vector3(-0.3 if asleep else -0.05, 0, sin(_t * 0.4) * 0.03)
@@ -1161,12 +1204,24 @@ func animate(delta: float) -> void:
 					"rock":
 						head_rot.x += 0.06 * k
 						rig_pos.y += 0.05 * maxf(sin(_fidget_t * 5.0), 0.0) * k
-				# cold: arms hugged in, shivering
-				if mood == Mood.COLD:
-					arm[0] = [0.55, 0.35, 1.9]
-					arm[1] = [0.55, -0.35, 1.9]
-					chest_rot.z += sin(_t * 40.0) * 0.012
-					head_rot.x -= 0.12
+
+	# Stimmung: Körper, Arme und Gesicht (Zeit seit Beginn der Stimmung)
+	if mood != _mood_last:
+		_mood_last = mood
+		_mood_t = 0.0
+		_mood_st = {}
+	_mood_t += delta
+	if mood != Mood.NORMAL and mood_w > 0.01 and (standing and on_floor or posed):
+		var mf := [Vector2.ZERO, Vector2.ZERO]
+		var moff := ScoutMoods.pose(self, mood, _mood_t, mood_w, smoothstep(0.02, 0.2, a), arm, face, mf, _mood_st)
+		hip_rot += moff["hip"]
+		chest_rot += moff["chest"]
+		head_rot += moff["head"]
+		if standing:
+			rig_pos += moff["rig"]
+			for i in 2:
+				feet_fx[i] += mf[i]
+				arm_osc[i] = [arm_osc[i][0] * moff["swing"], arm_osc[i][1] * moff["swing"], arm_osc[i][2] * moff["swing"]]
 
 	# items in the hands (emotes still override them)
 	var hands_busy := pose in [Pose.SWIM, Pose.CLIMB, Pose.LIE] or (not on_floor and _air_t > 0.45)
@@ -1253,7 +1308,7 @@ func animate(delta: float) -> void:
 			hip_rot += off["hip"]
 			chest_rot += off["chest"]
 			head_rot += off["head"]
-	var waving_now := (waving or _wave_t > 0.0) and standing and on_floor
+	var waving_now := (waving or _wave_t > 0.0) and (standing and on_floor or posed and pose == Pose.SIT)
 	if waving_now:
 		arm[1] = [0.3, 2.7, 0.2]
 		head_rot.z = 0.18
@@ -1280,16 +1335,24 @@ func animate(delta: float) -> void:
 	_osc_w = move_toward(_osc_w, 1.0 if rhythm_on else 0.0, delta * 5.0)
 	var ow := _osc_w * _osc_w * (3.0 - 2.0 * _osc_w)
 	# feet on the ground (IK) while standing, walking, running and sneaking; the other poses blend back to angles
-	var ik_on := on_ground
+	var ik_on: bool = on_ground or (posed and body["feet"])
 	_ik_w = move_toward(_ik_w, 1.0 if ik_on else 0.0, delta * (6.0 if ik_on else 10.0))
 	if _ik_w <= 0.0:
 		_feet_ok = false
 	_rig_s = _rig_s.lerp(rig_pos, 1.0 - exp(-12.0 * delta))
+	var turned := Basis()
+	if posed:
+		turned = Basis(Vector3.UP, body["yaw"]) * Basis(Vector3.RIGHT, body["recline"]) * Basis(Vector3.UP, body["roll"])
+		_rig_s = (body["pelvis"] as Vector3) - turned * Vector3(0, HIP_Y, 0)
+		rig_pos = (body["pelvis"] as Vector3) - Vector3(0, float(gp["h0"]), 0)
 	var ik_rig := Vector3.ZERO
 	if _ik_w > 0.0:
 		ik_rig = _gait_update(gxf, delta, gp, feet_fx, rig_pos, pyaw)
 	rig.position = _rig_s.lerp(ik_rig, _ik_w)
-	rig.rotation = rig.rotation.lerp(rig_rot, 1.0 - exp(-6.0 * delta))
+	if posed:
+		rig.basis = turned
+	else:
+		rig.rotation = rig.rotation.lerp(rig_rot, 1.0 - exp(-6.0 * delta))
 	hips.rotation = Vector3(_spring("hx", hip_rot.x, delta, 110.0, 14.0), _spring("hy", hip_rot.y, delta, 160.0, 18.0) + rhythm["hy"] * ow, _spring("hz", hip_rot.z, delta, 110.0, 12.0) + rhythm["hz"] * ow)
 	hips.scale = Vector3(1.0 / sqrt(squash), squash, 1.0 / sqrt(squash))
 	chest.rotation = Vector3(_spring("cx", chest_rot.x, delta, 90.0, 11.0) + rhythm["cx"] * ow, _spring("cy", chest_rot.y, delta, 120.0, 13.0) + rhythm["cy"] * ow, _spring("cz", chest_rot.z, delta, 120.0, 10.0) + rhythm["cz"] * ow)
@@ -1362,7 +1425,7 @@ func _gait_params(v: float) -> Dictionary:
 	var beta := lerpf(lerpf(0.64, 0.46, smoothstep(0.5, 3.4, v)), lerpf(0.36, 0.3, fast), run)
 	# how far the body travels over a planted foot (limited by the leg's reach)
 	var d := lerpf(lerpf(0.2, 0.5, smoothstep(0.0, 1.6, v)), lerpf(0.42, 0.56, fast), run)
-	var lift := lerpf(0.045 + 0.012 * minf(v, 3.4), 0.15, run) * (0.6 if mood == Mood.TIRED else 1.0) * (1.0 + 1.3 * float(world_state.get("mud", 0.0)))
+	var lift := step_lift + lerpf(0.045 + 0.012 * minf(v, 3.4), 0.15, run) * (0.6 if mood == Mood.TIRED else 1.0) * (1.0 + 1.3 * float(world_state.get("mud", 0.0)))
 	var h0 := lerpf(0.578 - 0.006 * minf(v, 3.4), 0.55, run)
 	if crouch:
 		beta = lerpf(0.66, 0.56, smoothstep(0.3, 1.6, v))
@@ -1375,6 +1438,8 @@ func _gait_params(v: float) -> Dictionary:
 ## Ground height below p (world): a short ray in the game, the scout's own level elsewhere (studio, menu)
 func _ground_at(p: Vector3, gxf: Transform3D) -> float:
 	var y := gxf.origin.y
+	if ground_fn.is_valid():
+		return ground_fn.call(p)
 	if not is_inside_tree():
 		return y
 	var space := get_world_3d().direct_space_state
@@ -1435,10 +1500,21 @@ func _gait_update(gxf: Transform3D, delta: float, gp: Dictionary, feet_fx: Array
 		var home := gxf * Vector3((i * 2 - 1) * width, 0, 0)
 		if not ft["stance"]:
 			active = true
-		elif Vector2(home.x - ft["p"].x, home.z - ft["p"].z).length() > 0.1 or absf(angle_difference(ft["yaw"], yaw)) > 0.55:
+		elif Vector2(home.x - ft["p"].x, home.z - ft["p"].z).length() > 0.1 or absf(angle_difference(ft["yaw"], yaw)) > (0.2 if tidy_feet and absf(turn_rate) < 0.3 else 0.55):
 			active = true
 	if active:
+		if tidy_feet and _feet[0]["stance"] and _feet[1]["stance"]:
+			# Losgehen: gleich den Fuß heben, der weiter hinten steht – sonst bleibt er stehen und zieht die Hüfte nach unten
+			var back := [0.0, 0.0]
+			for i in 2:
+				var home := gxf * Vector3((i * 2 - 1) * width, 0, 0)
+				var d := (_feet[i]["p"] as Vector3) - home
+				back[i] = -(d.x * v3.x + d.z * v3.z) / maxf(v, 0.05)
+			var i := 0 if back[0] >= back[1] else 1
+			if not _was_active or back[i] > 0.24:
+				_gait_g = fposmod(beta - 0.5 * i, 1.0)
 		_gait_g = fposmod(_gait_g + f * delta, 1.0)
+	_was_active = active
 	var tst := beta / f
 	var fwd := Vector3(-gxf.basis.z.x, 0, -gxf.basis.z.z).normalized()
 	var ph := lerpf(0.26, 0.06, run) * walk
@@ -1493,6 +1569,9 @@ func _gait_update(gxf: Transform3D, delta: float, gp: Dictionary, feet_fx: Array
 			var home := gxf * Vector3(side * width, 0, 0)
 			var tgt := home + (v3 * (t_rem + tst * 0.5)).limit_length(0.45)
 			tgt.y = _ground_at(tgt, gxf)
+			if step_lift > 0.0 and w > 0.4:
+				# über eine Stufe: der Fuß weiß ab der Mitte des Schritts, wo er landet
+				tgt = ft["t"]
 			ft["t"] = tgt
 			ft["t_yaw"] = yaw - side * 0.07
 			var t_loc: Vector3 = gxf.affine_inverse() * (ft["t"] as Vector3)
@@ -1519,7 +1598,7 @@ func _gait_update(gxf: Transform3D, delta: float, gp: Dictionary, feet_fx: Array
 		var al := to_local * ankle
 		var jx := side * FOOT_X * cos(pyaw)
 		var jz := -side * FOOT_X * sin(pyaw)
-		var dxz := Vector2(al.x - jx - extra.x, al.z - jz).length()
+		var dxz := Vector2(al.x - jx - extra.x, al.z - jz - extra.z).length()
 		var hmax := al.y + sqrt(maxf(reach * reach - dxz * dxz, 0.0))
 		var k := 1.0 if ft["stance"] else smoothstep(0.55, 1.0, ft["w"])
 		if feet_fx[i].x > 0.0:
@@ -1560,6 +1639,8 @@ func _apply_legs(gxf: Transform3D, leg: Array, delta: float) -> void:
 		var kx := _spring("kx%d" % i, leg[i][1], delta, 260.0, 26.0)
 		var hz := 0.0
 		var foot_b := Basis(Vector3.RIGHT, -(hx + kx) * (0.8 if pose != Pose.LIE else 0.3))
+		if not body.is_empty() and body.has("foot"):
+			foot_b = Basis(Vector3.RIGHT, _spring("fx%d" % i, body["foot"][i], delta, 200.0, 18.0))
 		if _ik_w > 0.0 and _feet.size() == 2:
 			var ft: Dictionary = _feet[i]
 			var ik := _leg_ik(i, to_rig * (ft["ankle"] as Vector3))
@@ -1836,6 +1917,10 @@ func _idle_pose(arm: Array, leg: Array, face: Dictionary, fx: Array) -> void:
 
 
 func _glance(delta: float, a: float) -> Vector3:
+	if mood == Mood.ASLEEP:
+		_pupil = Vector2.ZERO
+		_att_w = 0.0
+		return Vector3.ZERO
 	if look_target != Vector3.INF and is_inside_tree():
 		var local: Vector3 = (neck.get_parent() as Node3D).global_transform.affine_inverse() * look_target - neck.position
 		var yaw := atan2(-local.x, -local.z)
@@ -1884,11 +1969,11 @@ func _face_base() -> Dictionary:
 			f["mouth"] = "flat"
 	match mood:
 		Mood.TIRED:
-			f["lid"] = 0.5
-			f["brow_a"] = -0.7
-			f["brow_r"] = -0.2
-			f["mouth"] = "open" if speed > 0.5 else "wavy"
-			f["open"] = 0.35 + 0.25 * sin(_t * 9.0)
+			f["eyes"] = "sclera"
+			f["lid"] = 0.62
+			f["brow_a"] = -0.6
+			f["brow_r"] = -0.3
+			f["mouth"] = "flat"
 		Mood.KNOCKED_OUT:
 			f["eyes"] = "x"
 			f["mouth"] = "open"
@@ -1896,8 +1981,8 @@ func _face_base() -> Dictionary:
 			f["brow_r"] = -0.5
 		Mood.ASLEEP:
 			f["eyes"] = "closed"
-			f["mouth"] = "flat"
-			f["brow_r"] = -0.4
+			f["mouth"] = "smile"
+			f["brow_r"] = -0.2
 			f["lid"] = 0.0
 		Mood.JOY:
 			f["eyes"] = "happy"
@@ -1918,6 +2003,19 @@ func _face_base() -> Dictionary:
 			f["mouth"] = "teeth"
 			f["brow_a"] = -0.8
 			f["brow_r"] = 0.2
+		Mood.HOT:
+			f["eyes"] = "sclera"
+			f["lid"] = 0.4
+			f["mouth"] = "open"
+			f["open"] = 0.35 + 0.2 * sin(_t * 5.0)
+			f["brow_a"] = -0.6
+			f["blush"] = 1.0
+			f["sweat"] = 1.0
+		Mood.DANCE:
+			f["eyes"] = "happy"
+			f["mouth"] = "grin"
+			f["brow_r"] = 0.5
+			f["blush"] = 0.3
 	if sprint and speed > 3.0 and f["mouth"] in ["smile", "flat", "wavy", "cheeky"]:
 		# sprinting: determined brows, puffing
 		f["mouth"] = "open"
@@ -1972,7 +2070,10 @@ func _update_face(delta: float, f: Dictionary) -> void:
 		var eye: Node3D = _face["eye" + s]
 		eye.transform = (eye.get_meta("rest") as Transform3D).scaled_local(Vector3(eye_s, eye_s, 1.0))
 		var lidn: Node3D = _face["lid" + s]
-		lidn.position.y = lerpf(LID_UP, 0.02, clampf(lid, 0.0, 1.0))
+		# oben am Auge fest, unten zieht es sich zu (als ganze Scheibe verschoben stünde es wie eine Beule auf der Stirn)
+		var edge := lerpf(LID_UP - 0.054, -0.036, clampf(lid, 0.0, 1.0))
+		lidn.position.y = (LID_TOP + edge) * 0.5
+		lidn.scale.y = maxf((LID_TOP - edge) / 0.108, 0.05)
 		# only while it covers the eye (at rest it would be a bump on the forehead)
 		lidn.visible = lid > 0.1 and eyes in ["dot", "sclera", "wide", "teary"]
 		var pupil: Node3D = _face["pupil" + s]
@@ -1982,12 +2083,14 @@ func _update_face(delta: float, f: Dictionary) -> void:
 		pupil.scale = Vector3(pup_s, pup_s, 1.0)
 		var brow: Node3D = _face["brow" + s]
 		# angry: inner ends down; worried: inner ends up
-		brow.transform = (brow.get_meta("rest") as Transform3D).translated_local(Vector3(0, clampf(brow_r, -0.6, 0.7) * 0.011, 0.004)).rotated_local(Vector3(0, 0, 1), clampf(brow_a, -0.8, 0.8) * 0.2 * side)
+		brow.transform = (brow.get_meta("rest") as Transform3D).translated_local(Vector3(0, clampf(brow_r, -0.6, 0.7) * 0.011, 0.004)).rotated_local(Vector3(0, 0, 1), clampf(brow_a, -0.8, 0.8) * -0.3 * side)
 	# blush, sweat drop, tears running down
 	var bl := _spring("blush", float(f.get("blush", 0.0)), delta, 120.0, 14.0)
 	var blush: Node3D = _face["blush"]
 	blush.visible = bl > 0.04
-	blush.scale = Vector3.ONE * clampf(0.6 + bl * 0.5, 0.6, 1.1)
+	for c in blush.get_children():
+		# jede Wange um ihre eigene Mitte
+		(c as Node3D).scale = Vector3.ONE * clampf(0.6 + bl * 0.5, 0.6, 1.1)
 	var sw := _spring("sweat", float(f.get("sweat", 0.0)), delta, 150.0, 12.0)
 	var sweat: Node3D = _face["sweat"]
 	sweat.visible = sw > 0.05

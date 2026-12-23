@@ -2879,6 +2879,11 @@ func _physics_process(delta: float) -> void:
 	# Schüssel/Teller haben schon ein festes Schild darüber, Figuren ihr Namensschild
 	if not hit.is_empty() and not kind in ["bowl", "player"]:
 		word = str(hit.collider.get_meta("label", ""))
+	# Hausfiguren: ihr Name steht schon über dem Kopf und bekommt beim Hinsehen den Artikel (statt eines Worts mitten im Gesicht)
+	house.npc_aimed = ""
+	if not hit.is_empty() and str(hit.collider.get_meta("id", "")) == "npc":
+		house.npc_aimed = str(hit.collider.get_meta("room", ""))
+		word = ""
 	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "use"]
 		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))

@@ -9,16 +9,21 @@ extends "res://scripts/world.gd"
 const Rooms := preload("res://scripts/rooms.gd")
 const Room := preload("res://scripts/room.gd")
 const MissionFx := preload("res://scripts/missions/mission_fx.gd")
+const NpcMotion := preload("res://scripts/npc_motion.gd")
 const SAVE := "user://house.cfg"
 
-## Wo die Figur in ihrem Raum ist: [Ort, Drehung, Haltung]
+## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
+## Angaben (siehe npc_motion.gd): seat = Sitzplatz, front = so weit davor stehen die Füße beim Hinsetzen, lie = Hüfte im Liegen (vom
+## Sitzpunkt aus, y über dem Boden), via = nur über diesen Punkt hinein und hinaus,
+## turns = dreht sich im Stehen zu den Spielenden um
 const POSES := {
-	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand"], "sofa_sit": [Vector3(-1.3, 0.44, 0.72), 0.0, "sit"],
-		"sofa_lie": [Vector3(-1.35, 0.46, 0.8), 0.0, "lie"]},
-	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand"], "bed_lie": [Vector3(-1.4, 0.42, 2.75), PI / 2.0, "bed"]},
-	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand"], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
-		"shower": [Vector3(2.35, 0.16, 2.35), PI / 2.0, "stand"], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand"]},
-	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand"]},
+	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand", {"turns": true}], "sofa_sit": [Vector3(-1.3, 0.45, 0.4), 0.0, "sit", {"seat": "sofa", "front": 0.42}],
+		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
+	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], 
+		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
+	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
+		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
+	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}]},
 }
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
@@ -43,6 +48,7 @@ var recipes_done := 0
 ## Raum -> Nummer der Tür in world.doors, durch die man ihn betritt
 var room_door := {}
 var here := "kitchen"
+var npc_aimed := ""           # Raum der Figur, die man gerade ansieht (ihr Schild zeigt dann „ο Νίκος“)
 var open_all := false
 
 var _walls: Array = []       # [Knoten, [Räume]]
@@ -63,6 +69,7 @@ var fx := {}                # Raum -> Animationen des laufenden Auftrags (missio
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
 var fx_hides := {}
 var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
+var _synced := false         # als Gast schon einen Stand bekommen
 var _turn := {}              # zählt mit, wie oft ein Auftrag begonnen hat (späte Handgriffe verfallen)
 
 
@@ -107,6 +114,12 @@ func _ready() -> void:
 
 func _process(_delta: float) -> void:
 	pass
+
+
+func _exit_tree() -> void:
+	# Figur und Bewegung kennen sich gegenseitig: Ring auflösen
+	for key in npcs:
+		npcs[key].erase("motion")
 
 
 ## Jeden Raum einmal klein im Hintergrund zeichnen, solange noch das Menü zu sehen ist. Sonst übersetzt der Browser
@@ -273,7 +286,9 @@ func _make_npc(key: String) -> void:
 	holder.position = p[0]
 	holder.rotation.y = p[1]
 	npcs[key] = {"node": holder, "scout": scout, "tag": tag, "wish": wish, "body": body, "at": "stand", "mood": "", "held": "",
-		"look": look, "worn": -1, "visual": null, "visual_id": "", "arrived": true, "sway": 0.0}
+		"look": look, "worn": -1, "visual": null, "visual_id": "", "arrived": true}
+	npcs[key]["motion"] = NpcMotion.new()
+	npcs[key]["motion"].setup(self, key, npcs[key], POSES[key])
 
 
 func _make_bear() -> void:
@@ -368,6 +383,7 @@ func _fx_tick(key: String, delta: float) -> void:
 		if fx.has(key):
 			(fx[key] as MissionFx).drop_prop()
 			(fx[key] as MissionFx).end()
+			npcs[key]["motion"].release()
 			(fx[key] as Node).queue_free()
 		var path := "res://scripts/missions/%s_%s.gd" % [key, current(key)["key"]]
 		var f: MissionFx = (load(path) if ResourceLoader.exists(path) else MissionFx).new()
@@ -407,45 +423,10 @@ func _fx_tick(key: String, delta: float) -> void:
 
 func _move_npc(key: String, delta: float) -> void:
 	var n: Dictionary = npcs[key]
-	var node: Node3D = n["node"]
-	var scout: Scout = n["scout"]
-	var p: Array = POSES[key].get(n["at"], POSES[key]["stand"])
-	var goal: Vector3 = p[0]
-	if not (rooms[key] as Node3D).visible:
-		# niemand sieht zu: gleich dort sein
-		node.position = goal
-		node.rotation.y = p[1]
-		n["arrived"] = true
-	var flat := Vector3(goal.x, node.position.y, goal.z)
-	var left := node.position.distance_to(flat)
-	if left > 0.03 and not n["arrived"]:
-		# aufstehen, hingehen, sich setzen
-		node.position.y = move_toward(node.position.y, 0.0 if left > 0.75 else goal.y, delta * 2.2)
-		var dir := (flat - node.position).normalized()
-		node.position += dir * minf(delta * 1.9, left)
-		if left > 0.4:
-			node.rotation.y = lerp_angle(node.rotation.y, atan2(-dir.x, -dir.z), 1.0 - exp(-9.0 * delta))
-		scout.pose = Scout.Pose.STAND
-		scout.speed = 1.9
-	else:
-		n["arrived"] = true
-		scout.speed = 0.0
-		node.position = node.position.lerp(goal, 1.0 - exp(-10.0 * delta))
-		node.rotation.y = lerp_angle(node.rotation.y, p[1], 1.0 - exp(-8.0 * delta))
-		scout.pose = {"sit": Scout.Pose.SIT, "lie": Scout.Pose.LIE, "bed": Scout.Pose.LIE}.get(p[2], Scout.Pose.STAND)
-	var mood := str(n["mood"])
-	scout.mood = {"cold": Scout.Mood.COLD, "tired": Scout.Mood.TIRED, "asleep": Scout.Mood.ASLEEP, "joy": Scout.Mood.JOY,
-		"dance": Scout.Mood.JOY, "scared": Scout.Mood.SCARED, "hot": Scout.Mood.TIRED}.get(mood, Scout.Mood.NORMAL)
-	n["sway"] = float(n["sway"]) + delta
-	if mood == "dance" and n["arrived"]:
-		node.rotation.y = p[1] + sin(float(n["sway"]) * 5.0) * 0.28
-		node.position.y = goal.y + absf(sin(float(n["sway"]) * 5.0)) * 0.05
-	# Schilder höher oder tiefer, je nachdem ob die Figur steht, sitzt oder liegt
-	var high: float = {"stand": 1.86, "sit": 1.42, "lie": 0.95, "bed": 1.0}[p[2]] if n["arrived"] else 1.86
-	(n["tag"] as Node3D).position.y = high
-	(n["wish"] as Node3D).position.y = high + 0.2
+	(n["motion"] as NpcMotion).step(delta, (rooms[key] as Node3D).visible)
 	if n.has("cover"):
-		(n["cover"] as Node3D).visible = int(state[key]["blanket"]) == 1 and p[2] in ["sit", "lie"] and n["arrived"]
+		var on: bool = int(state[key]["blanket"]) == 1 and n["motion"].posture != "stand"
+		_fit_cover(n, on, delta)
 	_npc_hands(key, n)
 
 
@@ -475,7 +456,9 @@ func _npc_hands(key: String, n: Dictionary) -> void:
 			goals[1] = at.call(Vector3(0.24, 1.5 - 0.14 * absf(sin(t * 4.0)), -0.12 + 0.1 * sin(t * 4.0)))
 		_:
 			if n["held"] != "":
-				goals = [at.call(Vector3(-0.12, 0.92, -0.36)), at.call(Vector3(0.12, 0.92, -0.36))]
+				# vor der Brust, geht bei jeder Haltung mit
+				for i in 2:
+					goals[i] = {"pos": scout.body_point(Vector3(-0.12 + 0.24 * i, 0.84, -0.35)), "w": 1.0, "open": false}
 	scout.hand_goal[0] = goals[0]
 	scout.hand_goal[1] = goals[1]
 	# sichtbares Ding in der Hand
@@ -486,8 +469,6 @@ func _npc_hands(key: String, n: Dictionary) -> void:
 
 func _npc_visual(key: String, n: Dictionary) -> void:
 	var scout: Scout = n["scout"]
-	var at := func(p: Vector3) -> Dictionary:
-		return {"pos": scout.to_global(p), "w": 1.0, "open": false}
 	if n["held"] != n["visual_id"]:
 		n["visual_id"] = n["held"]
 		if n["visual"] != null:
@@ -499,12 +480,10 @@ func _npc_visual(key: String, n: Dictionary) -> void:
 			n["visual"] = v
 	if n["visual"] != null:
 		var v := n["visual"] as Node3D
-		v.position = Vector3(0, 0.86, -0.4)
-		v.rotation = Vector3(0.5, PI, 0) if n["held"] == "vivlio" else Vector3(0.25, 0, 0)
-		if (n["arrived"] and POSES[key].get(n["at"], [0, 0, ""])[2] == "sit"):
-			v.position = Vector3(0, 0.56, -0.42)
-			scout.hand_goal[0] = at.call(Vector3(-0.12, 0.6, -0.36))
-			scout.hand_goal[1] = at.call(Vector3(0.12, 0.6, -0.36))
+		# zwischen den Händen: kommt mit ihnen hoch und geht beim Gehen und Hinsetzen mit
+		var mid := ((scout._arms[0][2] as Node3D).global_position + (scout._arms[1][2] as Node3D).global_position) * 0.5
+		var tilt := (scout.chest.global_basis.orthonormalized() * Basis.from_euler(Vector3(0.5, PI, 0) if n["held"] == "vivlio" else Vector3(0.25, 0, 0)))
+		v.global_transform = Transform3D(tilt, mid + scout.chest.global_basis.orthonormalized() * Vector3(0, -0.02, -0.05))
 
 
 func _show(key: String, what: String, instant := false) -> void:
@@ -535,10 +514,23 @@ func _cover_npc(key: String, on: bool) -> void:
 		var c := MeshInstance3D.new()
 		c.mesh = Room.Mesh3.blob(Vector3(0.38, 0.17, 0.4), 3.0, 10, 24)
 		c.material_override = Items.mat(Color("d9604f"))
-		c.position = Vector3(0, 0.12, -0.3)
-		(n["node"] as Node3D).add_child(c)
+		c.visible = false
+		# am Körper (nicht am Boden): bleibt beim Hinlegen auf den Beinen
+		(n["scout"] as Scout).rig.add_child(c)
 		n["cover"] = c
-	(n["cover"] as Node3D).visible = on
+		n["cover_w"] = 0.0
+
+
+func _fit_cover(n: Dictionary, on: bool, delta: float) -> void:
+	var c := n["cover"] as Node3D
+	n["cover_w"] = move_toward(float(n["cover_w"]), 1.0 if on else 0.0, delta * 3.5)
+	var w := smoothstep(0.0, 1.0, float(n["cover_w"]))
+	c.visible = w > 0.01
+	if not c.visible:
+		return
+	var flat: float = clampf(float((n["scout"] as Scout).body.get("recline", 0.0)) / 1.3, 0.0, 1.0)
+	c.position = Vector3(0, 0.56, -0.17).lerp(Vector3(0, 0.38, -0.05), flat)
+	c.scale = Vector3(0.82, 0.95, 0.68).lerp(Vector3(0.8, 2.2, 0.55), flat) * lerpf(0.4, 1.0, w)
 
 
 ## Kleidung im Schlafzimmer: wear -> Farbe von Jacke und Hose.
@@ -1279,7 +1271,11 @@ func apply_block(b: Dictionary) -> void:
 				npcs[key]["arrived"] = false
 			npcs[key]["mood"] = str(n[1])
 			npcs[key]["held"] = str(n[2]) if Ing.ITEMS.has(str(n[2])) else ""
+			if not _synced:
+				# frisch dazugekommen: die Figuren sind schon da, wo sie hingehören
+				npcs[key]["motion"].snap()
 		_show_wish(key)
+	_synced = true
 	unlocked = {}
 	for r in b.get("u", []):
 		unlocked[str(r)] = true
@@ -1332,6 +1328,7 @@ func load_progress() -> void:
 ## Zurück aus der Klasse: der eigene Fortschritt und alles auf Anfang.
 func leave_class() -> void:
 	hide_game = {}
+	_synced = false
 	_show_bear()
 	load_progress()
 	reset()

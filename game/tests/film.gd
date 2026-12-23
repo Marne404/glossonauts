@@ -122,13 +122,13 @@ func player_view() -> void:
 
 
 func use(key: String, thing: String, seconds := 0.1) -> void:
-	# zu weit weg zum Anfassen: nur für diesen Klick hingehen (das Bild bleibt, wo es ist)
-	var was: Vector3 = k.player.global_position
-	var at: Vector3 = h._place_of(key, thing)
-	if was.distance_to(at) > 4.5:
-		k.player.global_position = Rooms.clamp_to_room(Vector3(at.x, 0, at.z).move_toward(Rooms.center(key), 1.0), key, 0.4)
+	# zu weit weg zum Anfassen: nur für den Klick näher heran, das Bild bleibt, wie es ist
+	var back: Vector3 = k.player.global_position
+	var to: Vector3 = h._place_of(key, thing) if h.rooms[key].things.has(thing) or thing == "npc" else back
+	if back.distance_to(to) > 4.5:
+		k.player.global_position = to.move_toward(back, 3.0)
 	req("use", key + "/" + thing)
-	k.player.global_position = was
+	k.player.global_position = back
 	await wait(seconds)
 
 

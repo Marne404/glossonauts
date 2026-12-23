@@ -309,8 +309,9 @@ func _living() -> void:
 	thing("sofa", Vector3(2.5, 0.75, 1.15), SOFA_AT + Vector3(0, 0.4, 0.0), L_DOOR)
 	spots["sofa"] = SOFA_AT + Vector3(0, 0.5, -0.1)
 	var cushion := Node3D.new()
-	cushion.position = SOFA_AT + Vector3(0.88, 0.44, 0.05)
-	cushion.rotation = Vector3(0.35, PI / 2.0, 0.0)
+	# liegt da, wo die Figur später den Kopf hinlegt (POSES "sofa_lie" in house.gd)
+	cushion.position = SOFA_AT + Vector3(0.70, 0.44, -0.18)
+	cushion.rotation = Vector3(0.1, PI / 2.0, 0.0)
 	add_child(cushion)
 	cushion.add_child(Items.visual("maxilari", false))
 	_parts["cushion"] = cushion

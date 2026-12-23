@@ -69,6 +69,35 @@ func at_scout(p: Vector3) -> Vector3:
 func hand(i: int, world: Vector3, w := 1.0, open := false) -> void:
 	scout.hand_goal[i] = {"pos": world, "w": w, "open": open}
 
+## Weltpunkt am Körper, der im Sitzen, Liegen und Gehen mitgeht (at_scout() kennt nur die stehende Figur). Gleiche Koordinaten wie dort:
+## Brust ≈ (0, 0.85, −0.25), Bauch ≈ (0, 0.75, −0.25). part = "head": Mund ≈ (0, 1.13, −0.33), Stirn ≈ (0, 1.4, −0.3), Scheitel ≈ (0, 1.57, 0)
+func body_point(p: Vector3, part := "chest") -> Vector3:
+	return scout.body_point(p, part)
+
+## Hat die Figur ihren Platz erreicht (steht, sitzt oder liegt ruhig)? Handgriffe am besten erst dann zeigen.
+func settled() -> bool:
+	return npc["motion"].settled
+
+## Haltung: "stand", "sit" oder "lie"; moving() = laufende Bewegung ("" | "walk" | "sit_down" | "lie_down" | "sit_up" | "get_up")
+func posture() -> String:
+	return npc["motion"].posture
+
+func moving() -> String:
+	return npc["motion"].move
+
+## Kopf und Augen für eine Weile auf einen Weltpunkt richten (geht vor dem Blick zu den Spielenden). Für Bewegtes jedes Bild aufrufen.
+func look_to(p: Vector3, seconds := 0.3, w := 1.0) -> void:
+	npc["motion"].look_to(p, seconds, w)
+
+## Gesicht für eine Weile, z. B. {"eyes": "happy", "mouth": "grin", "blush": 0.5}. eyes: dot sclera wide happy closed squeeze star heart
+## teary; mouth: smile flat wavy open teeth cheeky o pout grin frown tongue; dazu open, lid 0..1, brow_r, brow_a, sweat, tears
+func face_for(face: Dictionary, seconds: float) -> void:
+	npc["motion"].face_for(face, seconds)
+
+## true: Die Figur grüßt und jubelt nicht von selbst (der Auftrag zeigt etwas Eigenes). Endet mit dem Auftrag.
+func quiet(on := true) -> void:
+	npc["motion"].quiet = on
+
 func hand_pos(i: int) -> Vector3:
 	return (scout._arms[i][2] as Node3D).global_position
 
