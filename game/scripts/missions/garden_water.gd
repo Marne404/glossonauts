@@ -52,6 +52,7 @@ func end() -> void:
 	if is_instance_valid(can):
 		can.release()
 	bed.nod(SMELL, Vector3.ZERO, 0.0)
+	scout.bow = Vector3.ZERO
 	# mitten im Gießen abgebrochen: was schon wach war, richtet sich wieder nach dem Stand
 	if int(house.state[key]["flowers"]) == 0:
 		bed.show_all(false)
@@ -127,15 +128,16 @@ func _first(what: String) -> bool:
 ## Beide Hände um die Blüte, der Oberkörper beugt sich vor
 func hands(_delta: float) -> bool:
 	if _smell <= 0.0:
+		scout.bow = Vector3.ZERO
 		return false
 	var w := smoothstep(0.0, 1.0, _smell)
-	var sniff := 0.06 * sin(_cycle * 5.0)
+	scout.bow = Vector3(-(0.46 + 0.05 * sin(_cycle * 5.0)) * w, 0, 0)
 	var head: Vector3 = bed.head(SMELL)
 	var to_me := ((scout.global_position - head) * Vector3(1, 0, 1)).normalized()
 	var side := to_me.cross(Vector3.UP)
 	for i in 2:
 		var p := head + to_me * 0.12 + side * (0.075 if i == 0 else -0.075) - Vector3(0, 0.07, 0)
-		scout.hand_goal[i] = {"pos": p, "w": w, "open": true, "bend": 0.52 + sniff}
+		scout.hand_goal[i] = {"pos": p, "w": w, "open": true}
 	return true
 
 

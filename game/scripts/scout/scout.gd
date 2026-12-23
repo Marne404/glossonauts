@@ -1320,7 +1320,7 @@ func animate(delta: float) -> void:
 			hip_rot.x -= 0.3 * far
 			head_rot.x += 0.45 * far
 			# low things: bend down to them
-			var low := maxf(clampf((0.75 - local.y) / 0.6, 0.0, 1.0), float(hg.get("bend", 0.0))) * w   # bend: von sich aus vorbeugen
+			var low := clampf((0.75 - local.y) / 0.6, 0.0, 1.0) * w
 			chest_rot.x -= 0.55 * low
 			hip_rot.x -= 0.35 * low
 			head_rot.x -= 0.2 * low
