@@ -3,14 +3,14 @@ extends "res://scripts/missions/mission_fx.gd"
 ## Mondlicht. Sie schlägt die Decke zurück, legt sich hin, zieht die Decke bis ans Kinn und schläft.
 ##
 ## Die Decke ist ein Gitter mit eigenem Shader (shaders/duvet.gdshader), es ersetzt für diesen Auftrag die Decke des Bettmodells.
-## Fürs Mondlicht werden die beiden Fülllichter des Zimmers blau, neue Lichter gibt es nicht.
+## Dunkel macht es house.gd (_night); fürs Mondlicht im Zimmer werden die beiden Fülllichter des Zimmers blau, neue Lichter gibt es nicht.
 
 const Outfit := preload("res://scripts/missions/bedroom_outfit.gd")
 
-const MOON := Color(0.42, 0.6, 1.0)
+const MOON := Color(0.62, 0.75, 1.0)
 const DAY := Color(1.0, 0.95, 0.86)
 ## Helligkeit der Fülllichter in der Nacht (am Fenster, am Bett)
-const MOON_LIGHT := [0.8, 0.62]
+const MOON_LIGHT := [1.35, 1.15]
 ## Decke: zurückschlagen und hochziehen (s), oberer Saum zugedeckt und zurückgeschlagen (wie im Shader)
 const FOLD_TIME := 0.6
 const PULL_TIME := 1.15
@@ -29,7 +29,6 @@ var _folding := false
 var _pull_t := -1.0       # Zeit seit dem Griff nach der Decke
 var _night := 0.0
 var _lamp_t := -1.0
-var _cold := false        # der Schirm glimmt nicht mehr
 var _patch: MeshInstance3D
 var _patch_mat: StandardMaterial3D
 var _dust: CPUParticles3D
@@ -244,14 +243,6 @@ func _light(delta: float) -> void:
 	_dust.emitting = dark
 	_dust.visible = w > 0.01
 	_duvet_mat.set_shader_parameter("moon", w)
-	if dark and _night < 0.5:
-		# der Schirm glimmt nach
-		for mat in room._parts["shade2"]:
-			(mat as BaseMaterial3D).emission_energy_multiplier = 1.2 * pow(1.0 - _night / 0.5, 2.0)
-	elif dark and not _cold:
-		for mat in room._parts["shade2"]:
-			(mat as BaseMaterial3D).emission_energy_multiplier = 0.0
-	_cold = dark and _night >= 0.5
 
 
 ## Mondlicht vom Fenster auf dem Boden: vier Scheiben mit weichem Rand, schräg gezogen
