@@ -48,7 +48,6 @@ var _give := INF           # Beginn der Übergabe
 var _act := INF            # Beginn des Putzens
 var _fin := INF
 var _from := Transform3D()
-var _flew_from := Vector3.INF
 var _home_from := Transform3D()
 var _homing := false
 var _yaw_v := 0.0
@@ -243,6 +242,10 @@ func step_done(i: int, who: int, _item: String) -> void:
 
 
 func act(what: String, _seconds: float) -> bool:
+	if what == "give_" + BRUSH:
+		if _give == INF and house._current_step(key) == 2 and room.visible:
+			_take_over()
+		return true
 	if what != "brush":
 		return false
 	_act = t
@@ -324,12 +327,6 @@ func tick(delta: float) -> void:
 	if not it.is_empty() and not (it["node"] as Node).child_entered_tree.is_connected(_new_look):
 		(it["node"] as Node).child_entered_tree.connect(_new_look)
 	_tick_tube(it)
-	if _give == INF and _pasted and _fin == INF and _comes_to_me(it):
-		_take_over()
-	if _give != INF and _act == INF and t - _give > 1.3:
-		# doch nicht für ihn (geworfen)
-		_give = INF
-		drop_prop()
 	_tick_body(delta)
 
 
@@ -370,20 +367,6 @@ func _tick_tube(it: Dictionary) -> void:
 		return
 	_tube.visible = true
 	_show_source(PASTE, false)
-
-
-## Fliegt die Bürste gerade zu ihm? (Geworfen fliegt sie auch von allein, aber woandershin.)
-func _comes_to_me(it: Dictionary) -> bool:
-	if it.is_empty() or not it["busy"] or int(it["holder"]) != 0:
-		_flew_from = Vector3.INF
-		return false
-	var at: Vector3 = (it["node"] as Node3D).global_position
-	if _flew_from == Vector3.INF:
-		_flew_from = at
-		return false
-	var way := (at - _flew_from) * Vector3(1, 0, 1)
-	var to := ((npc["node"] as Node3D).global_position - _flew_from) * Vector3(1, 0, 1)
-	return way.length() > 0.004 and way.normalized().dot(to.normalized()) > 0.985
 
 
 ## Er nimmt die Bürste: das fliegende Original verschwindet, die eigene übernimmt genau an seiner Stelle.
