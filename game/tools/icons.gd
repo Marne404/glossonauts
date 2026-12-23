@@ -93,6 +93,8 @@ func shot(id: String) -> Image:
 	if id == "vivlio":
 		steep = false
 		node.rotation.y = -0.7 if Items.pick("school/book", "") != "" else 0.5 + PI
+	if id == "salami":
+		node.rotation.y = -0.7   # den Anschnitt zeigen
 	var dir := Vector3(0.25, 1.0, 0.45) if steep else Vector3(0.12, 0.5, 0.85)
 	w.add_child(cam)
 	cam.position = c + dir.normalized() * 3.0
