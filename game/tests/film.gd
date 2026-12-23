@@ -122,7 +122,13 @@ func player_view() -> void:
 
 
 func use(key: String, thing: String, seconds := 0.1) -> void:
+	# zu weit weg zum Anfassen: nur für diesen Klick hingehen (das Bild bleibt, wo es ist)
+	var was: Vector3 = k.player.global_position
+	var at: Vector3 = h._place_of(key, thing)
+	if was.distance_to(at) > 4.5:
+		k.player.global_position = Rooms.clamp_to_room(Vector3(at.x, 0, at.z).move_toward(Rooms.center(key), 1.0), key, 0.4)
 	req("use", key + "/" + thing)
+	k.player.global_position = was
 	await wait(seconds)
 
 
@@ -187,6 +193,8 @@ func play(key: String, i: int) -> void:
 					for id in s["items"]:
 						await hold(id)
 						await use(key, th, 1.4)
+				elif Ing.ITEMS.has(th):
+					req("take", th)
 				else:
 					var want := Rooms.step_items(s)
 					await hold(want[0] if not want.is_empty() else "")

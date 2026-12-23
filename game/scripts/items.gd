@@ -10,7 +10,7 @@ const K := "res://assets/kenney/"
 const H := "res://assets/house/"
 const F := "res://assets/furniture/"
 ## BloxBits-Modelle: dürfen ins Spiel, aber nicht als Dateien weitergegeben werden, deshalb fehlen sie im öffentlichen
-## Repo (siehe .gitignore, tools/fetch_bloxbits.md). Immer über pick() laden, damit das Spiel auch ohne sie läuft.
+## Repo (siehe .gitignore, docs/animationen.md). Immer über pick() laden, damit das Spiel auch ohne sie läuft.
 const BB := "res://assets/bloxbits/"
 const KK := "res://assets/kaykit/"
 
