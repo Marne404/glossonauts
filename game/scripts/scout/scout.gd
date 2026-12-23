@@ -364,7 +364,7 @@ func set_wear(w: Dictionary) -> void:
 func apply_look() -> void:
 	var skin: Color = SKIN_COLORS[look["skin"] % SKIN_COLORS.size()]
 	var outfit: Color = wear.get("outfit_rgb", OUTFIT_COLORS[look["outfit"] % OUTFIT_COLORS.size()])
-	var pants: Color = PANTS_COLORS[look["pants"] % PANTS_COLORS.size()]
+	var pants: Color = wear.get("pants_rgb", PANTS_COLORS[look["pants"] % PANTS_COLORS.size()])
 	var hat: Color = wear.get("hat_rgb", ACCENT_COLORS[look["hat_color"] % ACCENT_COLORS.size()])
 	var pack: Color = ACCENT_COLORS[look["pack"] % ACCENT_COLORS.size()]
 	_set_color("skin", skin)
@@ -373,8 +373,8 @@ func apply_look() -> void:
 	_set_color("outfit", outfit)
 	_set_color("collar", outfit.darkened(0.12) if outfit.get_luminance() > 0.5 else outfit.lightened(0.18))
 	_set_color("pants", pants)
-	_set_color("sash", ACCENT_COLORS[look["sash"] % ACCENT_COLORS.size()])
-	_set_color("scarf", wear.get("scarf_rgb", ACCENT_COLORS[look["scarf"] % ACCENT_COLORS.size()]))
+	_set_color("sash", wear.get("sash_rgb", ACCENT_COLORS[look["sash"] % ACCENT_COLORS.size()]))
+	_set_color("scarf", wear.get("scarf_rgb", wear.get("pocket_rgb", ACCENT_COLORS[look["scarf"] % ACCENT_COLORS.size()])))
 	_set_color("hat", hat)
 	_set_color("hatband", hat.darkened(0.45) if hat.get_luminance() > 0.25 else hat.lightened(0.5))
 	_set_color("pack", pack)
@@ -1273,6 +1273,11 @@ func animate(delta: float) -> void:
 			var cs: Node3D = chest.get_node("ChestSpace")
 			var local: Vector3 = cs.global_transform.affine_inverse() * (hg["pos"] as Vector3)
 			arm[i] = _blend_arm(arm[i], reach(i, local, Vector2(-0.6 if hg.get("open", true) else 0.2, 0.0)), clampf(w, 0.0, 1.0))
+			# out of reach (sink, middle of the table): lean over, the face stays up
+			var far := clampf((Vector2(local.x - (0.205 if i == 1 else -0.205), local.z).length() - 0.36) / 0.35, 0.0, 1.0) * w
+			chest_rot.x -= 0.42 * far
+			hip_rot.x -= 0.3 * far
+			head_rot.x += 0.45 * far
 			# low things: bend down to them
 			var low := clampf((0.75 - local.y) / 0.6, 0.0, 1.0) * w
 			chest_rot.x -= 0.55 * low

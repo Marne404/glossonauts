@@ -14,6 +14,8 @@
 - Cucumber (extra/cucumber.glb) – Quaternius, CC0 (https://poly.pizza/m/nyGEAKs590)
 - Garlic (extra/garlic.glb) – Poly by Google, CC BY 3.0 (https://poly.pizza/m/0obkpR0BuEa)
 - Toast (extra/toast.glb) – Jarlan Perez, CC BY 3.0 (https://poly.pizza/m/aFOkRViyHxw)
+- kitchen/*.res: Modelle aus den hier genannten Paketen (KayKit, Kenney, Quaternius, Poly by Google), umgefärbt und weicher schattiert
+  (Herkunft je Datei: tools/kitchen_packs.gd)
 - Jar (extra/jar_glass.glb) – Poly by Google, CC BY 3.0 (https://poly.pizza/m/0mqjLo6Zuu1)
 
 # Das Haus (house/), einzelne Modelle von poly.pizza
