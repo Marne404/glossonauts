@@ -8,8 +8,9 @@ const WINDOW := Vector3(-2.0, 1.9, 4.2)
 ## So lange genießt er es, bevor er sich wieder zu den Spielenden dreht (s)
 const ENJOY := 14.0
 const LEAVES := 26
-## Der Luftzug vom Garten bis zu Nikos (Raumkoordinaten)
-const WAY := [Vector3(-2.1, 2.1, 5.4), Vector3(-2.0, 2.0, 4.3), Vector3(-1.75, 1.85, 3.1), Vector3(-1.15, 1.72, 1.9), Vector3(-0.45, 1.5, 0.75), Vector3(0.05, 1.3, -0.1)]
+## Der Luftzug vom Garten bis vor Nikos (Raumkoordinaten); das Ende geht ohne Knick in den Bogen um ihn über (_along)
+const WAY := [Vector3(-2.1, 2.1, 5.4), Vector3(-2.0, 2.0, 4.3), Vector3(-1.75, 1.85, 3.1), Vector3(-1.15, 1.72, 1.9), Vector3(-0.3, 1.5, 0.95),
+	Vector3(0.42, 1.36, 0.22), Vector3(0.88, 1.28, -0.26)]
 const BLADES := 9
 
 var _heat := 0.0                 # 1 = heiß, 0 = kühl
@@ -351,14 +352,14 @@ func _along(d: float) -> Vector3:
 func _make_leaves() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in 6:
+	for i in 10:
 		for j in 3:
-			var v := i / 5.0
+			var v := i / 9.0
 			var x := (j - 1) * 0.5 * sin(PI * pow(lerpf(0.04, 0.985, v), 0.8))
 			st.set_color(Color.WHITE if j != 1 else Color(0.86, 0.86, 0.86))
 			st.set_uv(Vector2(j * 0.5, v))
 			st.add_vertex(Vector3(x, absf(x) * 0.45 - 0.3 * (v - 0.5) * (v - 0.5), v * 1.25 - 0.62))
-	for i in 5:
+	for i in 9:
 		for j in 2:
 			var a := i * 3 + j
 			for n in [a, a + 3, a + 1, a + 1, a + 3, a + 4]:
