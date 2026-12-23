@@ -772,7 +772,7 @@ func _pose(delta: float) -> void:
 	# Rücken: setzen (Po runter, Brust bleibt oben), Kopf runter, ducken, Vorderkörper runter
 	var back := _g("Back")
 	var up_pitch := 0.72 * sit + low * 0.03 - bow * 0.46
-	back.origin += _low_back * low - _u * (1.22 * sit + 0.3 * duck - 0.1 * bow) + _f * (0.04 * sit - 0.25 * bow) + _x * rump * 0.07
+	back.origin += _low_back * low - _u * (1.22 * sit + 0.3 * duck - 0.1 * bow) + _f * (0.04 * sit - 0.52 * bow) + _x * rump * 0.07
 	back.basis = Basis(_x.normalized(), -up_pitch) * Basis(_u.normalized(), -rump * 0.1) * Basis(_f.normalized(), rump * 0.05 - lean * 0.07) * back.basis
 	_put("Back", back)
 	# Atmen: der Brustkorb hebt sich, beim Hecheln schnell und flach
@@ -837,7 +837,7 @@ func _legs(paws: Array, heels: Array, sit: float, bow: float, paw: float, paw_z:
 	for i in 2:
 		var foot: Transform3D = paws[i]
 		var bones: Array = FRONT[i]
-		foot.origin += _f * 0.42 * bow - _f * 0.1 * sit + _u * hopping * 0.25
+		foot.origin += _f * 0.08 * bow - _f * 0.1 * sit + _u * hopping * 0.25
 		if i == 0 and paw > 0.001:
 			# Pfote hoch und nach vorn auf den Rand des Napfs
 			foot.origin += (_u * (0.42 + 0.12 * paw_z) + _f * (0.12 + 0.55 * paw_z) - _x * 0.12) * paw

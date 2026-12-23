@@ -8,6 +8,9 @@ const Dog := preload("res://scripts/dog.gd")
 const CAN := "trofi"
 ## Höhe der Dose (Unterseite) über dem Boden, solange sie kippt; so lange fliegt sie aus der Hand dorthin (s)
 const HOVER := 0.4
+## so weit steht sie neben der Mitte des Napfs, so weit kippt sie (rad)
+const ASIDE := 0.25
+const TIP := 1.95
 const FLY := 0.42
 ## Gießen: Brocken, von wann bis wann sie fallen, wie lange einer fällt, wann die Dose wieder geht (s)
 const FALLING := 34
@@ -19,10 +22,15 @@ const HOME_FOR := 0.75
 ## So viele hüpfen über den Rand ins Gras
 const STRAY := 4
 const EAT := 5.6
+## Wer so nah steht (Schulter bis Dose), kippt die Dose mit der Hand; sonst fliegt sie allein
+const REACH := 2.4
+const REACH_SCOUT := 0.95
 
 var dog: Dog
 var _phase := "hungry"      # hungry, seen, fly, pour, after
 var _pt := 0.0
+var _who := 0                # wer die Dose hat oder hatte
+var _probe := Vector3.INF
 var _from := Transform3D()
 var _out := Vector3.ZERO      # vom Napf zur Dose
 var _rain: MultiMeshInstance3D
@@ -103,9 +111,10 @@ func end() -> void:
 		dog.eat(3.0)
 
 
-func step_done(i: int, _who: int, _item: String) -> void:
+func step_done(i: int, who: int, _item: String) -> void:
 	if i != 1:
 		return
+	_who = who
 	if _phase != "fly":
 		# den Flug nicht gesehen (gerade erst dazugekommen): gleich über dem Napf
 		_grab(Transform3D(Basis(), _hover() + Vector3(0, 0.25, 0)))
@@ -125,6 +134,8 @@ func tick(delta: float) -> void:
 			if can.is_empty():
 				_phase = "hungry"
 				dog.mood = "hungry"
+			elif can["busy"] and int(can["holder"]) == 0 and not _to_bowl((can["node"] as Node3D).global_position):
+				pass
 			elif can["busy"] and int(can["holder"]) == 0:
 				_grab((can["node"] as Node3D).global_transform)
 				_phase = "fly"
@@ -133,6 +144,8 @@ func tick(delta: float) -> void:
 				dog.sit(true)
 			else:
 				_phase = "seen"
+				_probe = Vector3.INF
+				_who = int(can["holder"])
 				dog.mood = "beg"
 				dog.watch((can["node"] as Node3D).global_position + Vector3(0, 0.08, 0))
 		"fly":
@@ -149,6 +162,21 @@ func tick(delta: float) -> void:
 	_sofia(delta)
 
 
+## Fliegt die losgelassene Dose zum Napf (oder zum Hund)? Sie könnte auch gerade ins Gras gestellt oder geworfen werden.
+func _to_bowl(at: Vector3) -> bool:
+	if house._current_step(key) != 1:
+		return false
+	if _probe == Vector3.INF:
+		_probe = at
+	var gone := (at - _probe) * Vector3(1, 0, 1)
+	if gone.length() < 0.05:
+		return false
+	for to in [dog.bowl.global_position, dog.global_position]:
+		if gone.normalized().dot(((to as Vector3) - _probe).slide(Vector3.UP).normalized()) > 0.995:
+			return true
+	return false
+
+
 ## Die Dose als Ding des Spiels, falls gerade jemand sie hat
 func _find() -> Dictionary:
 	for uid in k.items:
@@ -160,15 +188,34 @@ func _find() -> Dictionary:
 # ---------------------------------------------------------------- Dose und Brocken
 
 func _hover() -> Vector3:
-	return dog.bowl.global_position + _out * 0.15 + Vector3(0, HOVER, 0)
+	return dog.bowl.global_position + _out * ASIDE + Vector3(0, HOVER, 0)
+
+
+## Wer gießt, hält die Dose rechts vom Napf: So verdeckt der Arm ihn nicht. Käme sie dabei dem Hund zu nah, bleibt es bei der freien Seite.
+func _side() -> void:
+	if _who != k.my_id and not k.peers.has(_who):
+		return
+	var to: Vector3 = (dog.bowl.global_position - k._player_pos(_who)) * Vector3(1, 0, 1)
+	var right := to.normalized().cross(Vector3.UP)
+	if right.dot(dog.global_basis.z.normalized()) > -0.25:
+		_out = (right - to.normalized() * 0.2).normalized()
 
 
 func _grab(from: Transform3D) -> void:
+	_side()
 	take_prop(CAN)
 	_from = from
 	prop.global_transform = from
 	# solange die Dose hier ist, steht sie nicht auch auf dem Tisch
 	_looks.scale = Vector3.ONE * 0.001
+
+
+## Die Hand bleibt an der Dose, solange der Arm reicht
+func _held() -> void:
+	if _who == 0 or _who != k.my_id and not k.peers.has(_who):
+		return
+	if k.holding._shoulder(_who).distance_to(prop.global_position) < (REACH if _who == k.my_id else REACH_SCOUT):
+		k.holding.guide(_who, prop, 0.1, {"grip": CAN, "pose": "grip"})
 
 
 func _put_away() -> void:
@@ -189,6 +236,7 @@ func _fly(x: float) -> void:
 	var at := _from.origin.lerp(goal.origin, w) + Vector3(0, sin(w * PI) * 0.16, 0)
 	prop.global_transform = Transform3D(Basis(_from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), w)), at)
 	dog.watch(at)
+	_held()
 
 
 func _pour(_delta: float, can: Dictionary) -> void:
@@ -202,11 +250,12 @@ func _pour(_delta: float, can: Dictionary) -> void:
 			_put_away()
 		elif p < LEAVE:
 			# kippen, am Ende zweimal klopfen, wieder aufrichten
-			var angle := lerpf(0.5, 2.25, smoothstep(0.0, 0.26, p)) - 1.9 * smoothstep(LEAVE - 0.22, LEAVE, p)
+			var angle := lerpf(0.5, TIP, smoothstep(0.0, 0.26, p)) - 1.6 * smoothstep(LEAVE - 0.22, LEAVE, p)
 			var tap := smoothstep(0.62, 0.68, p) * (1.0 - smoothstep(0.98, 1.02, p)) * absf(sin((p - 0.62) * 16.0))
 			var shake := sin(p * 46.0) * 0.035 * bell(p, 0.9, 0.2)
 			prop.global_transform = _tipped(_hover() + Vector3(0, tap * 0.05, 0), angle + shake + tap * 0.12)
 			dog.watch(_mouth_of_can())
+			_held()
 		else:
 			var x := (p - LEAVE) / HOME_FOR
 			if x >= 1.0:
@@ -242,7 +291,7 @@ func _rain_down(p: float) -> void:
 	if not _rain.visible:
 		return
 	var mm := _rain.multimesh
-	var top := _rain.to_local(dog.bowl.global_position + Vector3(0, HOVER - 0.09, 0) + _out * 0.03)
+	var top := _rain.to_local(_tipped(_hover(), TIP) * Vector3(0, 0.15, 0))
 	var landed := 0
 	for i in FALLING:
 		var s := p - POUR_FROM - POUR_FOR * i / FALLING
@@ -250,7 +299,7 @@ func _rain_down(p: float) -> void:
 		var stray := to.length() > 0.2
 		var xf := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)
 		var spin := Basis.from_euler(Vector3(s * 9.0 + i, i * 1.3, s * 7.0))
-		var from := top + Vector3(sin(i * 2.7), 0, cos(i * 4.1)) * 0.03
+		var from := top + Vector3(sin(i * 2.7), 0, cos(i * 4.1)) * 0.02
 		if stray:
 			# auf den Rand, dann im Bogen ins Gras
 			var rim := to.normalized() * 0.2 + Vector3(0, 0.14, 0)
@@ -297,9 +346,9 @@ func _sofia(_delta: float) -> void:
 	match _phase:
 		"hungry":
 			var c := fmod(_here, 9.0)
-			face_for({"brow_a": -0.8, "brow_r": 0.4, "mouth": "wavy"}, 0.2)
+			face_for({"eyes": "dot", "brow_a": -0.8, "brow_r": 0.4, "mouth": "wavy"}, 0.2)
 			if c < 2.6:
-				look_to(dog.bowl.global_position if c < 1.5 else head)
+				look_to(dog.bowl.global_position if c < 1.5 else head, 0.3, 0.55)
 		"seen":
 			face_for({"mouth": "grin", "brow_r": 0.6}, 0.2)
 			if not _cheered and scout.emote_playing() == "":
@@ -329,9 +378,8 @@ func hands(_delta: float) -> bool:
 		var c := fmod(_here, 9.0)
 		var w := bell(c, 2.6, 0.35)
 		if w > 0.01:
-			var at := dog.bowl.global_position + Vector3(0, 0.1, 0)
-			var from := at_scout(Vector3(0.2, 0.95, 0))
-			hand(1, from + (at - from).normalized() * 0.5, w, true)
+			# nicht tiefer: sonst bückt sie sich, und der Hut verdeckt das Gesicht
+			hand(1, at_scout(Vector3(0.08, 0.79 + 0.035 * sin(c * 9.0), -0.42)), w, true)
 		return true
 	if _phase == "after" and _petting():
 		# über den Kopf streichen, immer wieder von vorn nach hinten
