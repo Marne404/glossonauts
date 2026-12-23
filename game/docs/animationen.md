@@ -14,7 +14,6 @@
 - **Gehaltenes führen:** `house.fx_pose["potistiri"] = Callable(lage, ding) -> lage` bewegt ein Ding, während es jemand in der Hand hält (kippen, hinhalten);
   die Hand folgt ihm. Beispiel: `missions/garden_can.gd` (Kanne füllen und gießen, für alle Garten-Aufträge; Aufruf steht oben in der Datei).
 - **Blumenbeet:** `scripts/flower_bed.gd` (jede Blume welkt und richtet sich für sich auf: `perk(i)`, `nod(i, …)`, `head(i)`), Shader `flower.gdshader`.
-  selbst gebaute Formen im BloxBits-Stil (geschnittene Stücke, Flaschen, Dosen) `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
 - **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
