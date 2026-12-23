@@ -3,7 +3,7 @@ extends "res://scripts/missions/mission_fx.gd"
 ## Giannis dreht sich dem Spieler zu, nimmt die Bürste, putzt vorn, links, rechts, auf und ab (die Borsten liegen an den
 ## Zähnen, der Griff in der Hand), spuckt ins Becken und zeigt dann seine sauberen Zähne.
 ##
-## Alles, was an einer Hand oder am Kopf hängt, wird erst in _process gesetzt (nach Figur und Spieler, siehe process_priority):
+## Alles, was an einer Hand oder am Kopf hängt, wird erst in _process gesetzt (nach Figur und kitchen.gd, siehe process_priority):
 ## dann stimmt der Kontakt in jedem Bild.
 
 const FaceFx := preload("res://scripts/scout/scout_face_fx.gd")
@@ -36,14 +36,13 @@ var _sq := INF             # Beginn der Tube (Zeit t)
 var _sq_from := Transform3D()
 var _tube: Node3D
 var _lid: Node3D
+var _grab: Node3D            # hier fasst die linke Hand die Tube
 var _nozzle: Node3D
 var _aborted := false
 var _pasted := false       # Zahnpasta liegt schon ganz auf der Bürste
 var _worm_mesh: ArrayMesh
 var _worm_mat: StandardMaterial3D
-var _hand_w := 0.0         # linke Hand im Bild
-var _raise := 0.0          # rechte Hand hebt die Bürste vor die Augen
-var _raised := Vector3.INF
+var _home_tube := Transform3D()
 
 var _give := INF           # Beginn der Übergabe
 var _act := INF            # Beginn des Putzens
@@ -55,7 +54,6 @@ var _homing := false
 var _yaw_v := 0.0
 var _turned := false
 var _side := 0.0
-var _faces := 0.0
 var _contact := Vector3.ZERO
 var _into := Vector3.FORWARD
 var _foam: MultiMeshInstance3D
@@ -126,6 +124,8 @@ func _make_tube() -> void:
 	_tube.add_child(_lid)
 	Items.mesh(_lid, Mesh3.blob(Vector3(0.018, 0.0035, 0.018), 3.0, 6, 18), Vector3(0, -0.001, 0.017), Color(0.3, 0.75, 0.72))
 	_tube.visible = false
+	_grab = Node3D.new()
+	add_child(_grab)
 
 
 func _make_face() -> void:
@@ -258,6 +258,7 @@ func finish() -> void:
 
 func end() -> void:
 	_show_source(PASTE, true)
+	k.holding.release(_who, 0)
 	for n in [_foam, _bubbles] + _cheek + _stars:
 		if is_instance_valid(n):
 			(n as Node).queue_free()
@@ -266,11 +267,6 @@ func end() -> void:
 	for f in ["teeth", "grin"]:
 		(scout._face[f] as Node3D).scale = Vector3.ONE
 	(scout._face["grin"].get_child(1) as Node3D).scale = Vector3.ONE
-	if k.peers.has(_who):
-		(k.peers[_who]["scout"] as Scout).hand_goal[0] = {}
-	var it := _brush_item()
-	if not it.is_empty():
-		(it["visual"] as Node3D).transform = Transform3D()
 	_turn_back()
 
 
@@ -371,19 +367,9 @@ func _tick_tube(it: Dictionary) -> void:
 		_tube.visible = false
 		_show_source(PASTE, true)
 		k.sfx.play("put", at, 0.1, -8.0)
-		if k.peers.has(_who):
-			(k.peers[_who]["scout"] as Scout).hand_goal[0] = {}
-		if not it.is_empty():
-			(it["visual"] as Node3D).transform = Transform3D()
 		return
 	_tube.visible = true
 	_show_source(PASTE, false)
-	# die Bürste dreht sich in der Hand: Borsten zum Betrachter, quer ins Bild
-	if not it.is_empty() and int(it["holder"]) == _who:
-		var w := smoothstep(0.05, T_THERE, s) * (1.0 - smoothstep(T_BACK, T_HOME, s))
-		var pivot := Vector3(0, 0.017, 0.03)
-		(it["visual"] as Node3D).transform = Transform3D(Basis(), pivot) \
-			* Transform3D(Basis.from_euler(Vector3(0.3, 0.75, 0.12) * w), Vector3.ZERO) * Transform3D(Basis(), -pivot)
 
 
 ## Fliegt die Bürste gerade zu ihm? (Geworfen fliegt sie auch von allein, aber woandershin.)
@@ -406,11 +392,14 @@ func _take_over() -> void:
 	var it := _brush_item()
 	if it.is_empty():
 		return
-	_from = (it["node"] as Node3D).global_transform * (it["visual"] as Node3D).transform
+	_from = (it["node"] as Node3D).global_transform
 	prop_auto = false
 	take_prop(BRUSH)
 	prop.global_transform = _from
 	_style_paste(prop, 1.0)
+	# die Hand des Spielers begleitet diese Bürste ein Stück, nicht das unsichtbare Original
+	it["hand"] = 0
+	k.holding.guide(_who, prop, 0.24, {"grip": BRUSH, "pose": "grip"})
 
 
 # ---------------------------------------------------------------- Giannis
@@ -433,6 +422,9 @@ func _tick_body(delta: float) -> void:
 		return
 	_turned = true
 	quiet()
+	# keine beiläufigen Gesten (strecken, summen), solange er dem Spieler etwas zeigt
+	scout._fidget = ""
+	scout._idle_t = 0.0
 	# ---- drehen
 	var goal := _yaw_to_player()
 	if b > T_TURN and b < T_UP and f < 0.0:
@@ -659,13 +651,13 @@ func hands(_delta: float) -> bool:
 
 # ---------------------------------------------------------------- nach Figur und Spieler: was in Händen liegt
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
 	if not room.visible:
 		if prop != null and _fin != INF and t - _fin > 0.7:
 			drop_prop()
 		return
 	_place_brush()
-	_place_tube(delta)
+	_place_tube()
 	_tick_puddle()
 	_tick_stars()
 
@@ -719,79 +711,49 @@ static func _fly(a: Transform3D, b: Transform3D, w: float, high: float) -> Trans
 	return xf
 
 
+## Der Spieler hält die Bürste vor sich: quer ins Bild, Borsten nach oben zu ihm. Die Hand folgt dem Ding (holding.gd).
+func _show_brush(it: Dictionary, w: float) -> void:
+	if w <= 0.0 or _who != k.my_id or it.is_empty() or int(it["holder"]) != _who or it["busy"]:
+		return
+	var node := it["node"] as Node3D
+	var g: Dictionary = k.holding._grip(it)
+	var bas: Basis = k.player.hold_frame() * Basis.from_euler(Vector3(0.3, 0.75, 0.12))
+	var at: Vector3 = k.player.hold_point(g, Vector3(-0.07, 0.05, 0.03))
+	node.global_transform = _mix(node.global_transform.orthonormalized(), Transform3D(bas, at - bas * (g["at"] as Vector3)), w)
+
+
 ## Tube über den Borsten, von der linken Hand gehalten und gedrückt
-func _place_tube(delta: float) -> void:
-	var mine: bool = _who == k.my_id
-	var s := t - _sq if _sq != INF else INF
+func _place_tube() -> void:
+	if _sq == INF:
+		return
+	var s := t - _sq
 	var it := _brush_item()
-	var up := 0.0
-	if s < T_HOME and not _aborted:
-		up = smoothstep(0.0, T_THERE, s) * (1.0 - smoothstep(T_BACK, T_HOME, s))
-	_raise = up
-	# die Hand wartet schon dort, wo die Tube hinfliegt
-	var middle := Vector3.INF
-	if s < T_HOME:
-		var look := Basis(Vector3.UP, k._yaw_of(_who))
-		if mine:
+	if s < T_BACK and not _aborted and not it.is_empty():
+		_show_brush(it, smoothstep(0.0, T_THERE, s))
+		var look: Basis = k.holding._frame(_who)
+		if _who == k.my_id:
 			look = (k.player.camera as Camera3D).global_basis
-		if not it.is_empty() and s < T_BACK and not _aborted:
-			var bx: Transform3D = (it["node"] as Node3D).global_transform * (it["visual"] as Node3D).transform
-			var g := smoothstep(T_PRESS, T_OFF - 0.06, s)
-			var tip := bx * (WORM_AT + Vector3(0, 0.012 + 0.03 * (1.0 - smoothstep(T_THERE - 0.05, T_PRESS, s)) + 0.05 * smoothstep(T_OFF - 0.05, T_BACK, s), WORM_LEN * g))
-			var y := (look * Vector3(-0.84, 0.52, 0.12)).normalized()
-			var z := look * Vector3(0.1, 0.1, 1.0)
-			z = (z - y * z.dot(y)).normalized()
-			var bas := Basis(y.cross(z), y, z)
-			var goal := Transform3D(bas, tip + y * 0.014)
-			_tube.global_transform = _fly(_sq_from, goal, smoothstep(0.0, T_THERE, s), 0.08)
-			middle = goal * Vector3(0, 0.125, 0)
-			_home_tube = _tube.global_transform
-			# drücken: flacher und breiter, zweimal nachfassen
-			var press := smoothstep(T_PRESS - 0.05, T_PRESS + 0.1, s) * (1.0 - smoothstep(T_OFF, T_BACK, s))
-			press *= 0.8 + 0.2 * sin((s - T_PRESS) * 22.0)
-			_tube.global_basis = _tube.global_basis * Basis.from_scale(Vector3(1.0 + 0.12 * press, 1.0, 1.0 - 0.35 * press))
-		else:
-			if _aborted:
-				_home_tube = _sq_from
-			_tube.global_transform = _fly(_home_tube, _source(PASTE), smoothstep(T_BACK, T_HOME, s), 0.12)
-		var open := smoothstep(T_THERE - 0.12, T_THERE + 0.06, s) * (1.0 - smoothstep(T_BACK, T_BACK + 0.15, s))
-		_lid.rotation.x = 2.1 * open
-		_nozzle.scale = Vector3.ONE * maxf(open, 0.01)
-	var hold := s < T_BACK and not _aborted
-	_hand_w = move_toward(_hand_w, 1.0 if hold and s > 0.06 else 0.0, delta * (4.5 if hold else 3.5))
-	if mine:
-		_own_hands(delta, middle)
-	elif k.peers.has(_who) and hold:
-		(k.peers[_who]["scout"] as Scout).hand_goal[0] = {"pos": middle, "w": 1.0}
-	elif k.peers.has(_who) and s < T_HOME:
-		(k.peers[_who]["scout"] as Scout).hand_goal[0] = {}
-
-
-var _home_tube := Transform3D()
-var _left_at := Vector3.ZERO
-
-## Eigene Hände: player.gd hat sie gerade gesetzt; hier kommt die linke dazu, und die rechte hebt die Bürste etwas an.
-func _own_hands(delta: float, middle: Vector3) -> void:
-	var p: Node = k.player
-	var cam := p.camera as Camera3D
-	if _hand_w > 0.0:
-		var hand0 := p.hands[0] as Node3D
-		var part: Dictionary = p._hand_parts[0]
-		var pivot := part["pivot"] as Node3D
-		pivot.quaternion = Quaternion.from_euler(p.pose_hold)
-		p._apply_curl(part, 0.75)
-		if middle != Vector3.INF:
-			var off: Vector3 = cam.to_local((part["grip"] as Node3D).global_position) - cam.to_local(hand0.global_position)
-			_left_at = cam.to_local(middle) - off
-		var w := smoothstep(0.0, 1.0, _hand_w)
-		hand0.position = _left_at + Vector3(-0.12, -0.36, 0.08) * (1.0 - w)
-		hand0.visible = true
-	# rechte Hand: player.gd zieht sie weich zu ihrem Platz; daraus den Platz zurückrechnen und den Hub daraufsetzen
-	if _raise > 0.0 and p.holding and p.hand_time <= 0.0 and _raised != Vector3.INF:
-		var h := p.hands[1] as Node3D
-		var a := 1.0 - exp(-14.0 * delta)
-		var rest: Vector3 = _raised + (h.position - _raised) / maxf(a, 0.02)
-		h.position = rest + Vector3(-0.08, 0.06, 0.06) * _raise
-		_raised = h.position
+		var bx: Transform3D = (it["node"] as Node3D).global_transform
+		var g := smoothstep(T_PRESS, T_OFF - 0.06, s)
+		var tip := bx * (WORM_AT + Vector3(0, 0.012 + 0.03 * (1.0 - smoothstep(T_THERE - 0.05, T_PRESS, s)) + 0.05 * smoothstep(T_OFF - 0.05, T_BACK, s), WORM_LEN * g))
+		var y := (look * Vector3(-0.9, 0.4, 0.15)).normalized()
+		var z := look * Vector3(0.1, 0.1, 1.0)
+		z = (z - y * z.dot(y)).normalized()
+		var bas := Basis(y.cross(z), y, z)
+		_tube.global_transform = _fly(_sq_from, Transform3D(bas, tip + y * 0.014), smoothstep(0.0, T_THERE, s), 0.08)
+		_home_tube = _tube.global_transform
+		# drücken: flacher und breiter, zweimal nachfassen
+		var press := smoothstep(T_PRESS - 0.05, T_PRESS + 0.1, s) * (1.0 - smoothstep(T_OFF, T_BACK, s))
+		press *= 0.8 + 0.2 * sin((s - T_PRESS) * 22.0)
+		_tube.global_basis = _tube.global_basis * Basis.from_scale(Vector3(1.0 + 0.12 * press, 1.0, 1.0 - 0.35 * press))
+		# die linke Hand wartet schon dort, wo die Tube hinfliegt, und fasst sie weit hinten: vorn sieht man die Zahnpasta
+		_grab.global_transform = Transform3D(bas, tip + y * (0.014 + 0.06))
+		k.holding.guide(_who, _grab, 0.08, {"hand": 0, "grip": PASTE, "pose": "grip"})
 	else:
-		_raised = (p.hands[1] as Node3D).position
+		_show_brush(it, 1.0 - smoothstep(T_BACK, T_HOME, s))
+		if _aborted:
+			_home_tube = _sq_from
+		_tube.global_transform = _fly(_home_tube, _source(PASTE), smoothstep(T_BACK, T_HOME, s), 0.12)
+	var open := smoothstep(T_THERE - 0.12, T_THERE + 0.06, s) * (1.0 - smoothstep(T_BACK, T_BACK + 0.15, s))
+	_lid.rotation.x = 2.1 * open
+	_nozzle.scale = Vector3.ONE * maxf(open, 0.01)
