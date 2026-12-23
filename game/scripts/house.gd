@@ -10,6 +10,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Room := preload("res://scripts/room.gd")
 const MissionFx := preload("res://scripts/missions/mission_fx.gd")
 const NpcMotion := preload("res://scripts/npc_motion.gd")
+const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -28,6 +29,8 @@ const POSES := {
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
+## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
+const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
 ## kitchen.gd
 var k: Node3D
@@ -61,7 +64,7 @@ var _bear_body: StaticBody3D
 var _env: Environment
 var _sun: DirectionalLight3D
 var _day := {}
-var _dim := 1.0
+var _dim := 1.0              # 1 = Tag, 0 = Licht aus
 var _acts: Array = []        # laufende Handgriffe der Figuren: {"room", "act", "t", "for"}
 var _hide_ms := 0
 var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
@@ -96,7 +99,8 @@ func _ready() -> void:
 			_env = (n as WorldEnvironment).environment
 		elif n is DirectionalLight3D:
 			_sun = n
-	_day = {"ambient": _env.ambient_light_energy, "sun": _sun.light_energy}
+	_day = {"ambient": _env.ambient_light_energy, "ambient_color": _env.ambient_light_color, "sun": _sun.light_energy,
+		"sun_color": _sun.light_color, "sky": _env.background_energy_multiplier}
 	_make_bear()
 	_shuffle()
 	for key in state:
@@ -271,6 +275,8 @@ func _make_npc(key: String) -> void:
 	var holder := Node3D.new()
 	rooms[key].add_child(holder)
 	holder.add_child(scout)
+	if who.has("hair"):
+		ScoutHair.put_on(scout, who["hair"])
 	var tag := label(holder, who["name"], Vector3(0, 1.86, 0), 0.0021)
 	tag.modulate = UI.SUN_LIGHT
 	# Sprechblase: der Wunsch steht über dem Kopf, bis er erfüllt ist
@@ -350,11 +356,10 @@ func _show_window() -> void:
 func tick(delta: float) -> void:
 	_look_around()
 	var dark := (here == "living" and int(state["living"]["light"]) == 0) or (here == "bedroom" and int(state["bedroom"]["lamp"]) == 0)
-	var goal := 0.3 if dark else 1.0
+	var goal := 0.0 if dark else 1.0
 	if _dim != goal:
-		_dim = move_toward(_dim, goal, delta * 1.6)
-		_env.ambient_light_energy = float(_day["ambient"]) * _dim
-		_sun.light_energy = float(_day["sun"]) * lerpf(0.35, 1.0, (_dim - 0.3) / 0.7)
+		_dim = move_toward(_dim, goal, delta * 1.9)
+		_night()
 	for i in range(_acts.size() - 1, -1, -1):
 		_acts[i]["t"] += delta
 		if _acts[i]["t"] > _acts[i]["for"]:
@@ -371,6 +376,18 @@ func tick(delta: float) -> void:
 			if hide_game["t"] > HINT_AFTER:
 				hide_game["hint"] = true
 				_changed_hide()
+
+
+## Licht zwischen Tag (_dim = 1) und Nacht (0). Die Sonne geht erst aus, dann kommt (draußen) der Mond.
+func _night() -> void:
+	var day := smoothstep(0.0, 1.0, _dim)
+	_env.ambient_light_energy = lerpf(NIGHT["ambient"], _day["ambient"], day)
+	_env.ambient_light_color = (NIGHT["ambient_color"] as Color).lerp(_day["ambient_color"], day)
+	_env.background_energy_multiplier = lerpf(NIGHT["sky"], _day["sky"], day)
+	var sunny := _dim >= 0.5
+	_sun.light_color = _day["sun_color"] if sunny else NIGHT["moon_color"]
+	_sun.light_energy = float(_day["sun"]) * smoothstep(0.5, 1.0, _dim) if sunny else float(NIGHT["moon"]) * (1.0 - smoothstep(0.0, 0.5, _dim))
+	k.player.set_dark(1.0 - day)
 
 
 ## Animationen des laufenden Auftrags: vergleicht den Stand mit dem zuletzt gezeigten und ruft die passenden Stellen
@@ -635,6 +652,9 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	if key == "bathroom" and m.get("npc", "") != "shower":
 		_put(key, "shower", 0, 0)
 		_put(key, "curtain", 0, 0)
+	# im Dunkeln fände man für den nächsten Auftrag nichts
+	if key == "living" and not (m["setup"] as Dictionary).has("light"):
+		_put(key, "light", 1, 0)
 	# die Dinge dieses Raums liegen wieder an ihrem Platz (außer jemand hält sie)
 	for uid in k.items.keys():
 		var it: Dictionary = k.items[uid]
@@ -796,6 +816,11 @@ func _place_of(key: String, what: String) -> Vector3:
 	if what == "npc":
 		return (npcs[key]["node"] as Node3D).global_position + Vector3(0, 0.9, 0)
 	return (rooms[key].things[what] as Node3D).global_position
+
+
+## Liegt dieser Weltpunkt auf dem Bildschirm?
+func is_tv(point: Vector3) -> bool:
+	return point.distance_to(rooms["living"].to_global(rooms["living"].spots["tv"])) < 0.8
 
 
 ## Passt der Klick zum Auftrag? Dann Schritt erledigen; kommt er zu früh, sagen, was zuerst dran ist.
