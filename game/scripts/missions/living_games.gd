@@ -175,7 +175,11 @@ func _turn_to(p: Vector3, delta: float) -> void:
 	var motion = npc["motion"]
 	motion._stand_yaw = atan2(-to.x, -to.z)
 	motion._alone = 0.0
+	# quiet würde ihn auf seinen Platz zurückdrehen
+	var still: bool = motion.quiet
+	motion.quiet = false
 	motion._turn_to([INF, Vector3.INF], false, delta)
+	motion.quiet = still
 
 
 func _controller() -> Dictionary:

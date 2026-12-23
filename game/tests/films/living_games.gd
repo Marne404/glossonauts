@@ -1,6 +1,6 @@
 extends RefCounted
 ## „Videospiele“ mit den Blicken, die der Auftragsfilm nicht zeigt: Konsole und Fernseher aus der Nähe, dann eine ganze Runde.
-## PART=tv: nur der Bildschirm, sonst Figur (VIEW=player|close|side); PART=mess: was alles dazwischenkommen kann
+## PART=tv: nur der Bildschirm, sonst Figur (VIEW=player|close|side); PART=mess, wild: was alles dazwischenkommen kann
 
 var f
 
@@ -25,6 +25,9 @@ func run(film) -> void:
 	await f.wait(0.7)
 	f.player(c + Vector3(-0.9, 0, -2.3), c + Vector3(0.35, 0.95, -0.75))
 	await f.wait(2.0)
+	if part == "wild":
+		await _wild(c)
+		return
 	f.mark("Sofa")
 	await f.use("living", "sofa", 0.0)
 	await f.wait(1.0 if f.view != "close" else 1.9)
@@ -55,3 +58,35 @@ func run(film) -> void:
 	f.mark("wieder dieser")
 	f.h.pick_mission("living", i)
 	await f.wait(2.0)
+
+
+## Werfen, falsches Ding, doppelt klicken, mittendrin den Raum verlassen
+func _wild(c: Vector3) -> void:
+	f.mark("werfen")
+	f.req("throw", [0.3, 0.1, 1.0])
+	await f.wait(2.0)
+	f.mark("Kissen aufs Sofa")
+	await f.hold("maxilari")
+	await f.use("living", "sofa", 1.5)
+	f.mark("Controller, zweimal aufs Sofa")
+	for uid in f.k.items:
+		if f.k.items[uid]["id"] == "xeiristirio":
+			f.k.player.global_position = f.k.items[uid]["node"].global_position + Vector3(0, 0, -0.9)
+			f.req("pick", uid)
+			break
+	await f.wait(0.6)
+	f.req("use", "living/sofa")
+	f.req("use", "living/sofa")
+	await f.wait(0.25)
+	f.req("use", "living/sofa")
+	await f.wait(1.2)
+	f.player(c + Vector3(-0.35, 0, -1.4), c + Vector3(-1.3, 0.85, 0.35))
+	await f.wait(6.0)
+	f.mark("weg")
+	f.player(Vector3.ZERO, Vector3(0, 1, -2))
+	await f.wait(1.5)
+	f.mark("zurück")
+	f.player(c + Vector3(-0.35, 0, -1.4), c + Vector3(-1.3, 0.85, 0.35))
+	await f.wait(3.0)
+	if not f.h.fx_hides.is_empty():
+		print("FILM_ERROR bleibt unsichtbar: ", f.h.fx_hides)
