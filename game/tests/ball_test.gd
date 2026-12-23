@@ -225,13 +225,14 @@ func class_view() -> void:
 				k.request("throw", [a.x, a.y, a.z])
 			if not ball().is_empty() and ball().has("fly") and ball()["fly"] != sent:
 				sent = ball()["fly"]
-				k2._event("throw", sent.hand, sent.pack(k.items.find_key(ball())))
+				k2._event("throw", sent.hand, "1|" + sent.pack(k.items.find_key(ball())))
 			if i % 2 == 0:
 				k2._apply_snapshot(JSON.parse_string(JSON.stringify(k._snapshot())))
 				k2.house.apply_block(JSON.parse_string(JSON.stringify(h.block())))
 			await wait(0.05)
 			there = k2.items.values().filter(func(it): return it["id"] == "bala")
-			if there.size() == 1 and ball().has("fly") and there[0].has("fly"):
+			# beim Ausholen ist er in der eigenen Hand woanders als in der Hand der Figur, die die anderen sehen
+			if there.size() == 1 and ball().has("fly") and there[0].has("fly") and minf(ball()["fly"].t, there[0]["fly"].t) > 0.25:
 				far = maxf(far, (there[0]["node"] as Node3D).global_position.distance_to(ball()["node"].global_position))
 			played = played or k2.house.fx["garden"].prop != null
 		check("Klasse: derselbe Flug (höchstens %.2f m auseinander)" % far, sent != null and far < 0.35)

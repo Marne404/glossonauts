@@ -34,6 +34,8 @@ var grab := -1
 var pos := Vector3.ZERO
 var seg := 0
 var bump := 0.0
+## So lange holt die werfende Person noch aus (s, zählt kitchen.gd herunter)
+var wait := 0.0
 ## Drehung und Ort zu Beginn (aus der Hand), blenden kurz über
 var turn_from := Quaternion.IDENTITY
 var hand := Vector3.INF
@@ -486,8 +488,8 @@ func look(base := Quaternion.IDENTITY) -> Transform3D:
 	var i := seg
 	var spin := Quaternion(_axis[i], _spun(i, clampf(t - _from[i], 0.0, segs[i][2])) - _spun(i, segs[i][2])) * _turn[i] * base
 	var p := pos
-	if t < 0.18:
-		var k := smoothstep(0.0, 0.18, t)
+	if t < 0.25:
+		var k := smoothstep(0.0, 0.25, t)
 		spin = turn_from.slerp(spin, k)
 		if hand != Vector3.INF:
 			p += (hand - (segs[0][0] as Vector3)) * (1.0 - k)
