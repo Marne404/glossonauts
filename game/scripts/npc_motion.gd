@@ -969,6 +969,7 @@ func face_for(face: Dictionary, seconds: float) -> void:
 ## Alles vergessen, was ein Auftrag gewünscht hat.
 func release() -> void:
 	quiet = false
+	scout.bow = Vector3.ZERO
 	_look_for = 0.0
 	face_for({}, 0.0)
 	scout.attention_w = 0.0

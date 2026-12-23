@@ -21,7 +21,7 @@ const POSES := {
 		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
 	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], 
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
-	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
+	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -2.2), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
 	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}]},
 }
@@ -813,6 +813,10 @@ func _use_for_mission(who: int, key: String, what: String, uid: int, held: Strin
 		if i > now:
 			k._nope(who, "Όχι ακόμα!", "Πρώτα: %s." % m["steps"][now]["text"])
 			return true
+		if step.get("act", "") in ["rinse", "face"] and int(state[key].get("tap", 1)) == 0:
+			# der Hahn ist wieder zu: ohne Wasser geht es nicht
+			k._nope(who, "Όχι ακόμα!", "Πρώτα: %s." % m["steps"][0]["text"])
+			return true
 		if step.has("items") and steps[key].has("%d:%s" % [i, held]):
 			k._nope(who, "Αυτό το έχουμε ήδη!")
 			return true
@@ -833,7 +837,8 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 		text = "Βάζω %s στο κρεβάτι" % Ing.ITEMS[held]["acc"]
 	k._tell(who, text + ".")
 	var seconds := float(step.get("seconds", 0.0))
-	var to := _place_of(key, what)
+	# der Figur in die Hände, nicht in den Bauch
+	var to := _place_of(key, what) if what != "npc" else (npcs[key]["scout"] as Scout).body_point(Vector3(0, 0.9, -0.38))
 	var flies: bool = step.get("item_to", "") in ["home", "npc"]
 	if step.has("act") and not flies:
 		_act_all(key, step["act"], seconds)
