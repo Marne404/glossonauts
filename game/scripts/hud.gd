@@ -42,6 +42,20 @@ var celebrate_text: Label
 var celebrate_sub: Label
 var celebrate_icon: TextureRect
 var celebrate_tween: Tween
+var _celebrate_slot: PanelContainer
+var _celebrating := false
+var _glide: Tween
+var _glide_to := Vector2.ZERO
+## Häkchen vor der Meldung: Dieser Handgriff hat einen Schritt geschafft
+var _pill_tick: Panel
+var _pill_mark: Control
+var _said_ms := -10000
+var _praise_ms := -10000
+## meine Spieler-Nummer (nur eigene Schritte bekommen das Häkchen in der Meldung)
+var me := 1
+## Wann die Karte zuletzt gewechselt hat: was dann schon erledigt ist, steht einfach da
+var _card_ms := -10000
+var _progress_tween: Tween
 var start_panel: PanelContainer
 var menu: Control
 var menu_status: Label
@@ -335,7 +349,16 @@ func _build_hud() -> void:
 	fb_style.content_margin_right = 30
 	fb_style.content_margin_top = 8
 	fb_style.content_margin_bottom = 11
-	feedback_panel = UI.panel(fb, fb_style)
+	var fb_row := HBoxContainer.new()
+	fb_row.add_theme_constant_override("separation", 14)
+	_pill_tick = _circle(34.0, UI.LEAF, UI.CREAM, 2)
+	_pill_tick.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_pill_mark = _tick(34.0)
+	_pill_tick.add_child(_pill_mark)
+	_pill_tick.visible = false
+	fb_row.add_child(_pill_tick)
+	fb_row.add_child(fb)
+	feedback_panel = UI.panel(fb_row, fb_style)
 	feedback_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	feedback_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	feedback_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -349,6 +372,7 @@ func _build_hud() -> void:
 	cb.add_theme_constant_override("separation", 14)
 	var ci := PanelContainer.new()
 	ci.add_theme_stylebox_override("panel", UI.inked(UI.CREAM, 20, 0, 2, Vector4(4, 4, 4, 4)))
+	_celebrate_slot = ci
 	celebrate_icon = TextureRect.new()
 	celebrate_icon.custom_minimum_size = Vector2(84, 84)
 	celebrate_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -368,11 +392,10 @@ func _build_hud() -> void:
 	cb.add_child(ct)
 	var cs := UI.inked(UI.PAPER, 26, 8, 3, Vector4(16, 14, 28, 14))
 	celebrate_panel = UI.panel(cb, cs)
-	celebrate_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	celebrate_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	celebrate_panel.offset_top = 30
 	celebrate_panel.modulate.a = 0.0
-	celebrate_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# nie im Weg: man kann hindurchtippen
+	for c in [celebrate_panel, cb, ci, celebrate_icon, ct]:
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(celebrate_panel)
 
 	# Was ich gerade in der Hand habe: „Κρατάω: …“ mit Bild im Fach, unten rechts
@@ -608,6 +631,7 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 	recipe_icon.texture = UI.icon(icon)
 	for row in recipe_rows.get_children():
 		row.queue_free()
+	_card_ms = Time.get_ticks_msec()
 	checklist_rows.clear()
 	step_rows.clear()
 	_done_before.clear()
@@ -648,6 +672,7 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 		var list := VBoxContainer.new()
 		list.add_theme_constant_override("separation", 1)
 		list.visible = false
+		var fold := Control.new()
 		if step.has("items"):
 			for id in step["items"]:
 				var line := HBoxContainer.new()
@@ -671,7 +696,12 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 				line.add_child(check)
 				list.add_child(line)
 				checklist_rows["%d:%s" % [i, id]] = {"row": line, "mark": item_mark, "gr": gr, "check": check, "who": item_who}
-			box.add_child(list)
+			# klappt weich auf und zu (_fold)
+			fold.clip_contents = true
+			fold.visible = false
+			fold.add_child(list)
+			list.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+			box.add_child(fold)
 		else:
 			checklist_rows[str(i)] = {"row": head, "mark": mark, "gr": text, "check": badge, "who": who}
 		var row_style := UI.box(Color.TRANSPARENT, 14)
@@ -682,9 +712,19 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 		var row := UI.panel(box, row_style)
 		recipe_rows.add_child(row)
 		step_rows.append({"row": row, "style": row_style, "text": text, "badge": badge, "num": num, "mark": mark,
-			"count": count, "who": who, "items": list, "keys": keys})
+			"count": count, "who": who, "items": list, "fold": fold if step.has("items") else null, "keys": keys, "open": false})
+		if not step.has("items"):
+			fold.free()
 	progress.max_value = Ing.all_keys(r).size()
 	refresh({}, {}, competitive)
+	# neue Karte: das Bild federt, die Schritte erscheinen kurz nacheinander von oben nach unten
+	UI.pop(recipe_icon.get_parent(), 1.12, 0.4)
+	for i in step_rows.size():
+		var row := step_rows[i]["row"] as Control
+		row.modulate.a = 0.0
+		var tw := row.create_tween()
+		tw.tween_interval(0.03 * i)
+		tw.tween_property(row, "modulate:a", 1.0, 0.16)
 
 
 ## Gezeichneter Haken für einen Kreis mit Durchmesser d.
@@ -718,6 +758,8 @@ func refresh(done: Dictionary, people := {}, comp := false, scores := "") -> voi
 	if comp != competitive:
 		competitive = comp
 		_style_mode()
+	# frisch aufgeschlagen oder von vorn: alles steht gleich richtig da, sonst wird jedes neue Häkchen gefeiert
+	var fresh := done.is_empty() or Time.get_ticks_msec() - _card_ms < 150
 	# Der erste Schritt, der noch nicht fertig ist, ist dran: hervorgehoben und aufgeklappt
 	var current := -1
 	for i in step_rows.size():
@@ -739,12 +781,15 @@ func refresh(done: Dictionary, people := {}, comp := false, scores := "") -> voi
 		(sr["text"] as Label).add_theme_color_override("font_color", UI.LEAF_DARK if is_done else UI.INK)
 		(sr["text"] as Label).modulate.a = 1.0 if is_done or now else 0.62
 		(sr["style"] as StyleBoxFlat).bg_color = UI.PAPER_2 if now else Color.TRANSPARENT
-		(sr["items"] as Control).visible = now and (sr["items"] as Control).get_child_count() > 0
+		_fold(sr, now, fresh)
 		var count := sr["count"] as Label
 		count.visible = total > 1 and not is_done and not now
 		count.text = "%d/%d" % [sr["got"], total]
-		if is_done and not _done_before.has("step%d" % i):
-			UI.pop(sr["badge"], 1.45, 0.45)
+		if is_done and not _done_before.has("step%d" % i) and not fresh:
+			# nach dem Häkchen am letzten Ding, damit man eins nach dem anderen sieht
+			_tick_off(sr["badge"], sr["mark"], 0.22 if sr["fold"] != null else 0.0, true)
+			if sr["keys"].any(func(key): return not _done_before.has(key) and int(done.get(key, 0)) == me):
+				_praise()
 		if is_done:
 			_done_before["step%d" % i] = true
 	for key in checklist_rows:
@@ -762,8 +807,8 @@ func refresh(done: Dictionary, people := {}, comp := false, scores := "") -> voi
 		(r["gr"] as Label).add_theme_color_override("font_color", UI.LEAF_DARK if is_done else UI.INK)
 		var cs := (r["check"] as Panel).get_theme_stylebox("panel") as StyleBoxFlat
 		cs.bg_color = UI.LEAF if is_done else UI.CREAM
-		if is_done and not _done_before.has(key):
-			UI.pop(r["check"], 1.45, 0.45)
+		if is_done and not _done_before.has(key) and not fresh:
+			_tick_off(r["check"], r["mark"], 0.0, false)
 		if is_done:
 			_done_before[key] = true
 	for key in _done_before.keys():
@@ -774,11 +819,88 @@ func refresh(done: Dictionary, people := {}, comp := false, scores := "") -> voi
 	# Punktestand: wer am meisten gemacht hat, zuerst
 	score_label.visible = comp
 	score_label.text = scores if scores != "" else ("Ποιος κάνει τα περισσότερα βήματα;" if is_mission else "Ποιος βάζει τα περισσότερα υλικά;")
-	var tw := create_tween()
-	tw.tween_property(progress, "value", float(done.size()), 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	if _progress_tween and _progress_tween.is_valid():
+		_progress_tween.kill()
+	_progress_tween = create_tween()
+	_progress_tween.tween_property(progress, "value", float(done.size()), 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	progress_label.text = "%d / %d" % [done.size(), int(progress.max_value)]
 	next_button.set_meta("done", not recipe.is_empty() and done.size() >= int(progress.max_value) and progress.max_value > 0)
 	refresh_next()
+
+
+## Dinge eines Schritts auf- oder zuklappen. Ist er gerade fertig geworden, bleibt er noch einen Augenblick offen: Man sieht das letzte
+## Häkchen, dann klappt er zu, während der nächste aufgeht.
+func _fold(sr: Dictionary, open: bool, at_once: bool) -> void:
+	var fold := sr["fold"] as Control
+	if fold == null:
+		return
+	var list := sr["items"] as Control
+	var full := list.get_combined_minimum_size()
+	fold.custom_minimum_size.x = full.x
+	if sr["open"] == open and not at_once:
+		return
+	sr["open"] = open
+	var old: Tween = sr.get("tween")
+	if old and old.is_valid():
+		old.kill()
+	if at_once:
+		list.visible = open
+		fold.visible = open
+		fold.custom_minimum_size.y = full.y if open else 0.0
+		return
+	var tw := fold.create_tween()
+	sr["tween"] = tw
+	tw.tween_interval(0.5)
+	if open:
+		tw.tween_callback(func():
+			list.visible = true
+			fold.visible = true)
+	tw.tween_property(fold, "custom_minimum_size:y", full.y if open else 0.0, 0.26).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if not open:
+		tw.tween_callback(func():
+			list.visible = false
+			fold.visible = false)
+
+
+## Neues Häkchen: Der Kreis federt, der Haken springt hinein, beim ganzen Schritt läuft ein Ring nach außen.
+func _tick_off(circle: Panel, mark: Control, wait: float, ring: bool) -> void:
+	var d := circle.custom_minimum_size.x
+	mark.pivot_offset = Vector2(d, d) / 2.0
+	mark.scale = Vector2.ONE * 0.01
+	mark.rotation = -0.5
+	var tw := circle.create_tween()
+	tw.tween_interval(wait + 0.01)
+	tw.tween_callback(func():
+		UI.pop(circle, 1.35, 0.45)
+		if ring:
+			_ring(circle, d))
+	tw.tween_property(mark, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(mark, "rotation", 0.0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _ring(on: Control, d: float) -> void:
+	var r := _circle(d, Color.TRANSPARENT, UI.LEAF, 3)
+	r.size = Vector2(d, d)
+	r.pivot_offset = Vector2(d, d) / 2.0
+	on.add_child(r)
+	var tw := r.create_tween().set_parallel()
+	tw.tween_property(r, "scale", Vector2.ONE * 2.1, 0.5).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(r, "modulate:a", 0.0, 0.5)
+	tw.chain().tween_callback(r.queue_free)
+
+
+## Ich habe einen ganzen Schritt geschafft: Die Meldung dazu (gleich oder eben gesagt) bekommt ein grünes Häkchen.
+func _praise() -> void:
+	_praise_ms = Time.get_ticks_msec()
+	if _praise_ms - _said_ms < 700 and feedback_panel.modulate.a > 0.0:
+		_show_pill_tick()
+		feedback_panel.reset_size()
+		_place_feedback()
+
+
+func _show_pill_tick() -> void:
+	_pill_tick.visible = true
+	_tick_off(_pill_tick, _pill_mark, 0.08, false)
 
 
 func refresh_next() -> void:
@@ -826,6 +948,10 @@ func say(text: String, sub := "") -> void:
 	feedback.text = text
 	feedback_sub.text = sub
 	feedback_sub.visible = sub != ""
+	_said_ms = Time.get_ticks_msec()
+	_pill_tick.visible = false
+	if _said_ms - _praise_ms < 200:
+		_show_pill_tick()
 	feedback_panel.reset_size()
 	_place_feedback()
 	feedback_panel.pivot_offset = Vector2(feedback_panel.size.x / 2.0, feedback_panel.size.y)
@@ -858,8 +984,9 @@ func _place_feedback() -> void:
 	feedback_panel.offset_bottom = bottom
 
 
-## Gericht fertig: goldenes Band mit Bild, springt herein und wackelt kurz.
-func celebrate(text: String, sub: String, key: String) -> void:
+## Geschafft: Karte mit Bild und Lob, springt sanft herein und geht von selbst. face = wo auf dem Bildschirm gerade ein Gesicht ist
+## (leer: keins): dorthin kommt sie nicht.
+func celebrate(text: String, sub: String, key: String, face := Rect2()) -> void:
 	# dieselbe Meldung nicht noch einmal unten zeigen
 	if feedback_tween and feedback_tween.is_valid():
 		feedback_tween.kill()
@@ -867,32 +994,98 @@ func celebrate(text: String, sub: String, key: String) -> void:
 	celebrate_text.text = text
 	celebrate_sub.text = sub
 	celebrate_icon.texture = UI.icon(key)
-	# mittig über dem freien Bereich rechts neben der Rezeptkarte (und links vom Klassen-Code),
-	# unter den Knöpfen oben rechts
-	var width := get_viewport().get_visible_rect().size.x
-	var left := recipe_card.position.x + recipe_card.size.x + 18.0
-	var right := width - 18.0 - (room_panel.size.x + 14.0 if room_panel.visible else 0.0)
-	var shift := (left + right) / 2.0 - width / 2.0
-	celebrate_panel.offset_top = 76
-	# wenn wenig Platz ist (Klassen-Code daneben), bricht der Text früher um
-	celebrate_text.custom_minimum_size.x = clampf(right - left - 190.0, 280.0, 470.0)
-	celebrate_panel.reset_size()
-	celebrate_panel.offset_left = shift - celebrate_panel.size.x / 2.0
-	celebrate_panel.offset_right = shift + celebrate_panel.size.x / 2.0
+	_celebrating = true
+	# breit, wenn Platz ist (Klassen-Code daneben: der Text bricht früher um); sonst schmal neben dem Gesicht
+	var free := _free_span()
+	var wide := clampf(free.y - free.x - 190.0, 280.0, 470.0)
+	var at := Vector2.INF
+	for width in [wide, 280.0]:
+		celebrate_text.custom_minimum_size.x = width
+		celebrate_panel.reset_size()
+		at = _celebrate_spot(face, width != wide)
+		if at.is_finite():
+			break
+	if not at.is_finite():
+		celebrate_text.custom_minimum_size.x = wide
+		celebrate_panel.reset_size()
+		at = _celebrate_low()
+	if _glide and _glide.is_valid():
+		_glide.kill()
+	_glide_to = at
+	celebrate_panel.position = at
 	celebrate_panel.pivot_offset = celebrate_panel.size / 2.0
+	celebrate_panel.scale = Vector2(0.84, 0.84)
+	celebrate_panel.modulate.a = 0.0
 	if celebrate_tween and celebrate_tween.is_valid():
 		celebrate_tween.kill()
-	celebrate_panel.scale = Vector2(0.4, 0.4)
-	celebrate_panel.rotation = 0.0
 	celebrate_tween = create_tween()
 	celebrate_tween.set_parallel()
-	celebrate_tween.tween_property(celebrate_panel, "modulate:a", 1.0, 0.15)
-	celebrate_tween.tween_property(celebrate_panel, "scale", Vector2.ONE, 0.55).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-	celebrate_tween.chain().tween_property(celebrate_panel, "rotation", 0.035, 0.12)
-	celebrate_tween.chain().tween_property(celebrate_panel, "rotation", -0.035, 0.18)
-	celebrate_tween.chain().tween_property(celebrate_panel, "rotation", 0.0, 0.12)
-	celebrate_tween.chain().tween_interval(3.4)
-	celebrate_tween.chain().tween_property(celebrate_panel, "modulate:a", 0.0, 0.6)
+	celebrate_tween.tween_property(celebrate_panel, "modulate:a", 1.0, 0.16)
+	celebrate_tween.tween_property(celebrate_panel, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	celebrate_tween.tween_callback(UI.pop.bind(_celebrate_slot, 1.12, 0.45)).set_delay(0.28)
+	celebrate_tween.tween_callback(UI.pop.bind(celebrate_sub, 1.07, 0.45)).set_delay(0.5)
+	celebrate_tween.chain().tween_interval(3.5)
+	celebrate_tween.chain().tween_callback(func(): _celebrating = false)
+	celebrate_tween.tween_property(celebrate_panel, "modulate:a", 0.0, 0.4)
+	celebrate_tween.tween_property(celebrate_panel, "scale", Vector2(0.96, 0.96), 0.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+
+
+func celebrating() -> bool:
+	return _celebrating
+
+
+## Es geht schon weiter: Karte sofort weg.
+func end_celebrate() -> void:
+	if not _celebrating:
+		return
+	_celebrating = false
+	if celebrate_tween and celebrate_tween.is_valid():
+		celebrate_tween.kill()
+	celebrate_tween = create_tween()
+	celebrate_tween.tween_property(celebrate_panel, "modulate:a", 0.0, 0.15)
+
+
+## Das Gesicht ist (weil man sich umschaut oder die Figur geht) unter die Karte geraten: sie gleitet zur Seite.
+func keep_clear(face: Rect2) -> void:
+	if not face.has_area() or not Rect2(_glide_to, celebrate_panel.size).intersects(face):
+		return
+	var to := _celebrate_spot(face, true)
+	if not to.is_finite():
+		to = _celebrate_low()
+	if to.distance_to(_glide_to) < 4.0:
+		return
+	_glide_to = to
+	if _glide and _glide.is_valid():
+		_glide.kill()
+	_glide = create_tween()
+	_glide.tween_property(celebrate_panel, "position", to, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+## Freier Bereich rechts neben der Rezeptkarte und links vom Klassen-Code: x von, x bis
+func _free_span() -> Vector2:
+	var width := get_viewport().get_visible_rect().size.x
+	return Vector2(recipe_card.position.x + recipe_card.size.x + 18.0,
+		width - 18.0 - (room_panel.size.x + 14.0 if room_panel.visible else 0.0))
+
+
+## Platz oben, unter den Knöpfen: in der Mitte, sonst (sides) rechts oder links außen. INF = überall wäre das Gesicht verdeckt
+func _celebrate_spot(face: Rect2, sides: bool) -> Vector2:
+	var free := _free_span()
+	var s := celebrate_panel.size
+	var spots := [(free.x + free.y - s.x) / 2.0]
+	if sides:
+		spots.append_array([free.y - s.x, free.x])
+	for x in spots:
+		if not face.has_area() or not Rect2(x, 76.0, s.x, s.y).intersects(face.grow(6.0)):
+			return Vector2(x, 76.0)
+	return Vector2.INF
+
+
+## Platz unten, wo sonst die Meldungen stehen
+func _celebrate_low() -> Vector2:
+	var view := get_viewport().get_visible_rect().size
+	var free := _free_span()
+	return Vector2((free.x + free.y - celebrate_panel.size.x) / 2.0, view.y - (270.0 if touch_mode else 84.0) - celebrate_panel.size.y)
 
 
 # ---------------------------------------------------------------- Startmenü

@@ -812,6 +812,11 @@ func hands(_delta: float) -> bool:
 
 # ---------------------------------------------------------------- Aufräumen
 
+## Gefeiert wird, wenn das neue Kleid zu sehen ist
+func party_delay() -> float:
+	return TADA + 0.1 - _s if _s >= 0.0 else 1.0
+
+
 func end() -> void:
 	if _id != "":
 		house.fx_hides.erase(_id)

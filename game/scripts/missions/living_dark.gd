@@ -70,6 +70,11 @@ func tick(delta: float) -> void:
 	_look(delta)
 
 
+## Gefeiert wird nach Schreck und Aufatmen, wenn er winkt
+func party_delay() -> float:
+	return 2.45 - _lit_t if _lit else 1.0
+
+
 ## Schreck, Aufatmen, Winken: nur im Stehen, sonst bleibt es beim Gesicht.
 func _react() -> void:
 	if _cue > 3:

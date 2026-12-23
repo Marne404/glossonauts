@@ -429,6 +429,7 @@ func _fx_tick(key: String, delta: float) -> void:
 			f.act_name = a["act"]
 			f.act_t = a["t"]
 			f.act_for = a["for"]
+	f.calm_t = f.calm_t + delta if finished[key] and f.settled() and f.act_name == "" else 0.0
 	if f.act_name == "" and f.prop_id != "" and f.prop_auto:
 		f.drop_prop()
 	if (rooms[key] as Node3D).visible:
@@ -594,8 +595,12 @@ func _show_wish(key: String) -> void:
 	var n: Dictionary = npcs[key]
 	var m := current(key)
 	var text: String = m["done"] if finished[key] else m["name"]
+	# der Dank steht erst da, wenn gefeiert ist (kitchen_fx/feier.gd)
+	var party: int = k.feier.wish(key) if finished[key] else 0
+	if party > 0:
+		text = m["name"] if party == 1 else ""
 	(n["wish"] as Label3D).text = text
-	(n["wish"] as Label3D).modulate = UI.SUN_LIGHT if finished[key] else UI.CREAM
+	(n["wish"] as Label3D).modulate = UI.SUN_LIGHT if finished[key] and party == 0 else UI.CREAM
 
 
 func _show_bear() -> void:
@@ -733,8 +738,12 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	var open_now := _unlock()
 	var all: bool = completed[key].size() >= Rooms.missions(key).size()
 	var sub := "Η πόρτα για %s είναι ανοιχτή!" % Rooms.ROOMS[open_now]["acc"] if open_now != "" \
-		else ("Έκανες όλες τις αποστολές %s!" % Rooms.ROOMS[key]["in"] if all else "Μίλα με %s!" % Rooms.PEOPLE[key]["acc"])
+		else ("Έκανες όλες τις αποστολές %s!" % Rooms.ROOMS[key]["in"] if all else talk_to(key))
 	k.party_all(key, int(mission[key]), sub)
+
+
+func talk_to(key: String) -> String:
+	return "Μίλα με %s!" % Rooms.PEOPLE[key]["acc"]
 
 
 ## Geht jetzt eine neue Tür auf? Ergebnis: Kennwort des Raums oder "".

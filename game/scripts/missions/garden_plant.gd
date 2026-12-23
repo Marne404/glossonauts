@@ -135,6 +135,11 @@ func finish() -> void:
 	quiet()
 
 
+## Gefeiert wird, wenn alle Blumen offen sind
+func party_delay() -> float:
+	return 0.0 if _all_open() else 1.0
+
+
 func end() -> void:
 	if is_instance_valid(can):
 		can.release()

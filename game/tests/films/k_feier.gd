@@ -67,7 +67,7 @@ func run(film) -> void:
 			await f.wait(0.8)
 			f.start()
 			var rec: Dictionary = k.recipe()
-			for key in f.Ing.all_keys(rec).slice(0, 7):
+			for key in f.Ing.all_keys(rec).slice(0, 11):
 				f.mark(key)
 				var p: PackedStringArray = (key + ":").split(":")
 				k._mark(int(p[0]), 1, p[1])
@@ -94,12 +94,12 @@ func run(film) -> void:
 		"comp", "peer":
 			k._peer(7)
 			k.looks[7] = f.k.People.clean({}, 7)
-			k.peers[7]["pos"] = Vector3(1.0, 0, 1.35)
-			k.peers[7]["yaw"] = atan2(1.0, 0.85)
+			k.peers[7]["pos"] = Vector3(0.62, 0, -0.62)
+			k.peers[7]["yaw"] = atan2(0.62, -1.12)
 			if part == "comp":
 				k._set_mode(true)
 			else:
-				f.cam(Vector3(-1.5, 1.6, 2.3), Vector3(0.35, 0.95, 0.75), 55.0)
+				f.cam(Vector3(-1.7, 1.7, 1.7), Vector3(0.25, 0.95, 0.0), 55.0)
 			ready_to_finish(0)
 			for key in ["2:ntomata", "2:angouri", "3:feta"]:
 				k.steps[key] = 7
