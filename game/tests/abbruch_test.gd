@@ -48,7 +48,8 @@ func tear(key: String, i: int, id: String, times: int) -> void:
 		await hold("")
 		h.pick_mission(key, other)
 		await wait(1.0)
-		after = k.find_children("*", "", true, false).size()
+		# ohne die Sprechblasen der Figuren (Herz, Funkeln): die entstehen beim ersten Jubel und werden dann wiederverwendet
+		after = k.find_children("*", "", true, false).filter(func(x): return not str(x.get_path()).contains("/Bubbles/")).size()
 		if before < 0:
 			before = after
 	check("%s: nach %d Abbrüchen bleibt nichts liegen (Nodes %d → %d)" % [id, times, before, after], after - before < 12)
