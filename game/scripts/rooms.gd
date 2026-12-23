@@ -194,7 +194,7 @@ const MISSIONS := {
 			{"do": "take", "item": "bala", "text": "Παίρνω την μπάλα"},
 			{"do": "throw", "item": "bala", "text": "Πετάω την μπάλα", "mood": "joy"},
 		]},
-		{"key": "fruit", "icon": "kalathi", "name": "Θέλω να μαζέψω φρούτα.", "setup": {"apples": 0}, "done": "Μπράβο! Έχω τρία μήλα στο καλάθι!", "steps": [
+		{"key": "fruit", "icon": "kalathi", "name": "Θέλω να μαζέψω φρούτα.", "setup": {"apples": 0}, "npc": "tree", "done": "Μπράβο! Έχω τρία μήλα στο καλάθι!", "steps": [
 			{"do": "take", "item": "kalathi", "text": "Παίρνω το καλάθι"},
 			{"do": "set", "thing": "apples", "is": [3], "text": "Μαζεύω τρία μήλα από το δέντρο"},
 		]},

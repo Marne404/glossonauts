@@ -2305,8 +2305,7 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 		"tick":
 			sfx.play("tap", at)
 		"apple":
-			sfx.play("plop", at)
-			_bits(at, Color(0.45, 0.7, 0.3), 10, 1.0)
+			house.tree.shake(extra)
 		"squeeze":
 			sfx.play("plop", at)
 		"found":
