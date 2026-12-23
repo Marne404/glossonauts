@@ -351,6 +351,11 @@ func _inside() -> bool:
 	return Vector2(p.x - AT.x, p.z - AT.z).length() < 0.3
 
 
+## Läuft gerade ein Handgriff? (give_… zählt nicht: da ist das Ding erst unterwegs)
+func _at_work() -> bool:
+	return act_name != "" and not act_name.begins_with("give_")
+
+
 func act(what: String, _seconds: float) -> bool:
 	match what:
 		"foam":
@@ -437,7 +442,7 @@ func _catch_up() -> void:
 	for f in _foam.values():
 		f["goal"] = 0.0
 		f["now"] = 0.0
-	if stage in [SOAP, SHAMPOO, KNEAD, RINSE] and act_name == "":
+	if stage in [SOAP, SHAMPOO, KNEAD, RINSE] and not _at_work():
 		_go(HUM)
 	_tuft_on = false
 	_towel.visible = false
@@ -476,7 +481,7 @@ func _soap() -> void:
 		if _once("rub%d" % i, 0.15 + i * 0.55):
 			k.sfx.play("shake", at_scout(Vector3(0, 1.2, 0)), 0.15, -7.0)
 	face_for({"eyes": "happy" if s < 1.3 or s > 2.0 else "squeeze", "mouth": "grin", "blush": 0.4}, 0.2)
-	if act_name == "" and s > 0.3:
+	if not _at_work() and s > 0.3:
 		_send_home()
 		_go(HUM)
 
@@ -500,7 +505,7 @@ func _shampoo() -> void:
 		if _once("rub%d" % i, 0.9 + i * 0.42):
 			k.sfx.play("shake", at_scout(Vector3(0, 1.5, 0)), 0.15, -8.0)
 	face_for({"eyes": "sclera" if s < 0.75 else ("squeeze" if fmod(s, 0.9) < 0.45 else "happy"), "mouth": "o" if s < 0.75 else "grin", "blush": 0.4}, 0.2)
-	if act_name == "" and s > 0.3:
+	if not _at_work() and s > 0.3:
 		_send_home()
 		_go(KNEAD)
 
@@ -523,7 +528,7 @@ func _rinse() -> void:
 ## Seife und Shampoo fliegen im Bogen über den Vorhang, hinein in seine Hand und wieder zurück an ihren Platz.
 func _items(delta: float) -> void:
 	_reach = false
-	if prop == null and act_name == "":
+	if prop == null and not _at_work():
 		for uid in k.items:
 			var it: Dictionary = k.items[uid]
 			if it["id"] == "petseta" and it["holder"] == 0 and it["busy"] and stage in [OUT, SHAKE, COLD]:
@@ -568,7 +573,7 @@ func _items(delta: float) -> void:
 			if k.items[uid]["id"] == prop_id and k.items[uid]["busy"]:
 				gone = false
 		if not _fly["home"]:
-			if act_name != "":
+			if _at_work():
 				_fly = {}
 			elif _fly["t"] > 1.2:
 				drop_prop()
@@ -651,7 +656,7 @@ func _dry() -> void:
 	var up := smoothstep(0.0, 0.24, s) * (1.0 - smoothstep(1.2, 1.45, s))
 	var fold := 1.0 - smoothstep(0.08, 0.3, s) * (1.0 - smoothstep(1.2, 1.42, s))
 	var rub := sin((s - 0.2) * 17.0) * smoothstep(0.24, 0.36, s) * (1.0 - smoothstep(1.05, 1.2, s))
-	if s < 1.46 and act_name != "":
+	if s < 1.46 and _at_work():
 		if prop_id == "":
 			take_prop("petseta")
 			prop_auto = true
@@ -840,7 +845,7 @@ func hands(_delta: float) -> bool:
 	var S := scout
 	var put := func(i: int, p: Vector3, w := 1.0, part := "chest") -> void:
 		hand(i, body_point(p, part), w)
-	var free := act_name == "" and stage != DRY
+	var free := not _at_work() and stage != DRY
 	if free and npc["held"] == "":
 		S.hand_goal[0] = {}
 		S.hand_goal[1] = {}
@@ -878,7 +883,7 @@ func hands(_delta: float) -> bool:
 				for i in 2:
 					var m := -1.0 if i == 0 else 1.0
 					put.call(i, Vector3(m * 0.12, 0.92, -0.36).lerp(Vector3(m * 0.3, 1.29 + m * rub * 0.03, -0.15 - m * rub * 0.045), up))
-			elif s < 2.0 and act_name != "":
+			elif s < 2.0 and _at_work():
 				var pat := sin(s * 16.0) * 0.03
 				for i in 2:
 					put.call(i, Vector3((-0.1 if i == 0 else 0.1) + pat, 0.86, -0.34))
