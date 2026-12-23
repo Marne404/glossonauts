@@ -172,8 +172,6 @@ func tick(delta: float) -> void:
 		_wrap.rotation.y = -t * 8.5
 		var wide := lerpf(1.3, 1.0, up) * lerpf(1.0, 0.5, tight)
 		_wrap.scale = Vector3(wide, maxf(up, 0.02) * lerpf(1.0, 0.62, tight), wide)
-		# in der Hand ist der Stoff heller als an der Figur: im Wirbel geht das eine ins andere über
-		_wrap_mat.set_shader_parameter("color", _color.lerp(_color.srgb_to_linear(), smoothstep(0.6, WRAP[1], t) * 0.8))
 	# sie dreht sich einmal mit
 	scout.rotation.y = -TAU * smoothstep(0.42, 1.24, t) if t < 1.24 else 0.0
 	if t > SWAP and not _swapped:
@@ -266,6 +264,7 @@ func _start(id: String, v: int) -> void:
 	add_child(_shirt)
 	_shirt.global_position = _from
 	_color = Ing.ITEMS[id]["color"]
+	_wrap_mat.set_shader_parameter("color", _color)
 	_ribbon_mat.set_shader_parameter("color", _color.lightened(0.35))
 	_fx.k.sfx.play("throw", _from)
 
@@ -293,7 +292,8 @@ func _throw_old() -> void:
 		_old = Items.visual("roucha_kokkina", false)
 		add_child(_old)
 	var was: Color = (_fx.scout as Scout)._mat("outfit").get_shader_parameter("color")
-	Items.tint(_old, was, true)
+	# die Figur zeichnet Farben dunkler, als sie angegeben sind (siehe house.gd _dress)
+	Items.tint(_old, was.srgb_to_linear(), true)
 	# hinter ihr hoch und über alle Köpfe hinweg, damit sie niemandem vors Gesicht fliegen
 	_old_from = (_fx.npc["node"] as Node3D).to_global(Vector3(0, 0.95, 0.3))
 	_old_t = 0.0
