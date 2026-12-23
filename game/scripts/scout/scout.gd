@@ -162,6 +162,8 @@ var _att_w := 0.0
 var world_state := {}
 ## the hands (Hands): per hand {"pos": world point, "w": 0..1, "open": bool}; empty = the animation decides
 var hand_goal: Array = [{}, {}]
+## Oberkörper zusätzlich neigen (Bogenmaß, x < 0 = nach vorn, z. B. übers Waschbecken); setzt ein Auftrag
+var bow := Vector3.ZERO
 ## Haltung von außen (npc_motion.gd) bei SIT und LIE: pelvis (Hüfte, Ort in Figurkoordinaten), yaw / recline / roll (Drehung,
 ## Zurücklehnen und Rollen des ganzen Körpers um die Hüfte), hip, chest, head (Winkel), leg [[Oberschenkel, Knie] ×2] (Oberschenkel gegen
 ## die Senkrechte: PI/2 = waagerecht nach vorn), arm [[…] ×2], feet = Füße stehen am Boden. Leer = Haltung wie bisher.
@@ -1335,6 +1337,8 @@ func animate(delta: float) -> void:
 			face["mouth"] = "teeth"
 			face["brow_a"] = 0.7
 	var wm := _world_moods(delta, face)
+	chest_rot += bow * 0.6
+	hip_rot += bow * 0.4
 	chest_rot.x += wm.x
 	head_rot.x += wm.y
 
