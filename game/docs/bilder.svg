@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+<defs><clipPath id="a"><rect width="512" height="284"/></clipPath><clipPath id="b"><rect x="0" y="288" width="160" height="224"/></clipPath><clipPath id="c"><rect x="164" y="288" width="160" height="224"/></clipPath><clipPath id="d"><rect x="328" y="288" width="184" height="184"/></clipPath></defs>
+<!-- A: Inseldorf am Meer -->
+<g clip-path="url(#a)"><rect width="512" height="284" fill="#8fd3f2"/><circle cx="96" cy="66" r="30" fill="#ffd75e"/>
+<g fill="#fff"><ellipse cx="236" cy="52" rx="42" ry="12"/><ellipse cx="256" cy="42" rx="26" ry="14"/><ellipse cx="402" cy="34" rx="34" ry="10"/></g>
+<rect y="168" width="512" height="120" fill="#2f9fd0"/><g stroke="#8fd9f2" stroke-width="5" stroke-linecap="round"><path d="M30 196h44M120 226h56M36 256h64M190 262h40M160 190h30"/></g>
+<path d="M230 212Q300 120 400 128T560 150V300H262Q216 250 230 212Z" fill="#d9b382"/>
+<g fill="#fdfcf6"><rect x="296" y="150" width="62" height="62" rx="4"/><rect x="352" y="112" width="74" height="100" rx="4"/><rect x="420" y="146" width="96" height="70" rx="4"/><rect x="322" y="196" width="90" height="60" rx="4"/><rect x="430" y="200" width="90" height="66" rx="4"/></g>
+<path d="M356 112a33 33 0 0 1 66 0Z" fill="#2d6fc4"/><path d="M389 78V58M381 65h16" stroke="#fdfcf6" stroke-width="5" stroke-linecap="round"/>
+<g fill="#2d6fc4"><rect x="314" y="170" width="14" height="20" rx="7"/><rect x="380" y="132" width="16" height="24" rx="8"/><rect x="444" y="166" width="16" height="20" rx="3"/><rect x="484" y="166" width="16" height="20" rx="3"/><rect x="358" y="220" width="20" height="36" rx="10"/><rect x="462" y="226" width="20" height="40" rx="10"/></g>
+<g fill="#e8568f"><circle cx="418" cy="210" r="11"/><circle cx="430" cy="200" r="10"/><circle cx="414" cy="196" r="8"/><circle cx="306" cy="214" r="9"/><circle cx="318" cy="220" r="8"/></g>
+<path d="M88 214h84l-16 24h-52Z" fill="#e2553f"/><path d="M128 206V140l40 62Z" fill="#fff"/><path d="M122 206v-52l-28 48Z" fill="#ffe08a"/></g>
+<!-- B: Sonnenblume in der Vase -->
+<g clip-path="url(#b)"><rect y="288" width="160" height="224" fill="#ffe9bd"/><rect y="462" width="160" height="50" fill="#e39a5a"/>
+<path d="M80 440V370" stroke="#4d9a45" stroke-width="9"/><path d="M80 420q34-6 38-34-32 0-38 34M80 432q-34-6-38-34 32 0 38 34" fill="#5fb04f"/>
+<g fill="#ffc22e"><g id="p"><ellipse cx="80" cy="312" rx="11" ry="20"/><ellipse cx="80" cy="384" rx="11" ry="20"/></g><use href="#p" transform="rotate(30 80 348)"/><use href="#p" transform="rotate(60 80 348)"/><use href="#p" transform="rotate(90 80 348)"/><use href="#p" transform="rotate(120 80 348)"/><use href="#p" transform="rotate(150 80 348)"/></g><circle cx="80" cy="348" r="23" fill="#7a4524"/>
+<path d="M54 430h52q-4 10 4 26 8 30-12 38H62q-20-8-12-38 8-16 4-26Z" fill="#3d86cf"/><path d="M50 462h60" stroke="#fff" stroke-width="6"/></g>
+<!-- C: Ölzweig -->
+<g clip-path="url(#c)"><rect x="164" y="288" width="160" height="224" fill="#dff0ea"/><path d="M212 490Q230 400 276 316" stroke="#8a6238" stroke-width="7" fill="none" stroke-linecap="round"/>
+<g fill="#6fa352"><ellipse cx="206" cy="438" rx="28" ry="10" transform="rotate(35 206 438)"/><ellipse cx="256" cy="446" rx="28" ry="10" transform="rotate(-28 256 446)"/><ellipse cx="216" cy="392" rx="28" ry="10" transform="rotate(35 216 392)"/><ellipse cx="272" cy="398" rx="28" ry="10" transform="rotate(-24 272 398)"/><ellipse cx="236" cy="346" rx="27" ry="10" transform="rotate(40 236 346)"/><ellipse cx="288" cy="350" rx="24" ry="9" transform="rotate(-20 288 350)"/></g>
+<g fill="#4b3a63"><ellipse cx="248" cy="418" rx="12" ry="16"/><ellipse cx="222" cy="462" rx="12" ry="16"/><ellipse cx="262" cy="370" rx="11" ry="15"/></g></g>
+<!-- D: Katze -->
+<g clip-path="url(#d)"><rect x="328" y="288" width="184" height="184" fill="#f7b7a3"/><path d="M362 350l6-44 34 24M478 350l-6-44-34 24" fill="#f3f0ea" stroke="#f3f0ea" stroke-width="8" stroke-linejoin="round"/><ellipse cx="420" cy="384" rx="66" ry="58" fill="#f3f0ea"/><path d="M400 330q20 22 40 0l-6 24h-28Z" fill="#e89a4d"/><circle cx="396" cy="376" r="8" fill="#33303f"/><circle cx="444" cy="376" r="8" fill="#33303f"/><path d="M413 394h14l-7 8Z" fill="#e2718a"/><path d="M420 402q-8 12-18 6M420 402q8 12 18 6" stroke="#33303f" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M334 388l34 4M334 408l34-4M506 388l-34 4M506 408l-34-4" stroke="#fff" stroke-width="4" stroke-linecap="round"/></g>
+</svg>

@@ -220,8 +220,41 @@ static func bath_texture() -> ImageTexture:
 	return ImageTexture.create_from_image(img)
 
 
-func _picture(path: String, pos: Vector3, yaw: float, size: float) -> void:
-	_deco(path, pos, yaw, size)
+## BloxBits-Modell (siehe Items.pick) hinstellen; null, wenn die Dateien fehlen (dann das bisherige Modell nehmen).
+## surf: mit genauen Flächen zum Ablegen
+func _bb(model: String, pos: Vector3, yaw: float, size: float, surf := true) -> Node3D:
+	var path := Items.pick(model, "")
+	if path == "":
+		return null
+	return _prop(path, pos, yaw, size) if surf else _deco(path, pos, yaw, size)
+
+
+## Bild im Rahmen: motif = Ausschnitt aus bilder.png (eigene Zeichnungen: Insel, Sonnenblume, Ölzweig, Katze); "" = Spiegelglas
+const MOTIFS := {"insel": Rect2(0, 0, 512, 284), "blume": Rect2(0, 288, 160, 224), "elia": Rect2(164, 288, 160, 224), "gata": Rect2(328, 288, 184, 184)}
+
+func _picture(path: String, pos: Vector3, yaw: float, size: float, motif: String) -> void:
+	var holder := _deco(path, pos, yaw, size)
+	var box := Items.bounds(holder.get_child(0), Transform3D())
+	# Innenmaß der drei Rahmen (halbe Breite und Höhe, Anteil am Rahmen)
+	var inner := Vector2(0.883, 0.803) if path.contains("large") else (Vector2(0.666, 0.738) if path.contains("medium") else Vector2(0.532, 0.528))
+	var q := QuadMesh.new()
+	q.size = Vector2(box.size.x * inner.x, box.size.y * inner.y)
+	var m := StandardMaterial3D.new()
+	m.roughness = 0.8
+	if motif == "":
+		m.albedo_texture = preload("res://assets/house/spiegel.png")
+		m.roughness = 0.1
+	else:
+		m.albedo_texture = preload("res://assets/house/bilder.png")
+		var r: Rect2 = MOTIFS[motif]
+		m.uv1_offset = Vector3(r.position.x, r.position.y, 0) / 512.0
+		m.uv1_scale = Vector3(r.size.x / 512.0, r.size.y / 512.0, 1.0)
+	q.material = m
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.position = Vector3(0, box.size.y / 2.0, box.size.z * 0.25 + 0.006)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	holder.add_child(mi)
 
 
 ## Sanfte Bewegung einer Eigenschaft (ersetzt eine noch laufende).
@@ -321,6 +354,7 @@ func _living() -> void:
 	source("xeiristirio", side_at + Vector3(0.14, 0.7, 0.22), 0.3)
 	# Bücherregale an der linken Wand, darin das Grammatikbuch und ein Buch zum Lesen
 	var kb := 2.0
+	var globe := Items.pick("school/globe", "") != ""
 	for n in 2:
 		var at := Vector3(-3.7, 0, -2.0 + n * 0.94)
 		_prop(KF + "bookcaseOpen.glb", at, PI / 2.0, kb)
@@ -328,8 +362,17 @@ func _living() -> void:
 		for i in 3:
 			if n == 0 and i == 2:
 				continue
+			var y := 0.148 * kb + 0.273 * kb * i
+			if globe and n == 1 and i == 2:
+				_bb("school/globe", at + Vector3(0.02, y, -0.2), 0.6, 0.42)
+				_deco(KF + "books.glb", at + Vector3(0.02, y, 0.2), PI / 2.0, 0.3)
+				continue
+			if globe and n == i:
+				_bb("school/book_stack", at + Vector3(0.03, y, 0.2 - 0.4 * n), 0.4 + n, 0.34)
+				_deco(KF + "books.glb", at + Vector3(0.02, y, -0.2 + 0.4 * n), PI / 2.0, 0.3)
+				continue
 			for j in 2:
-				_deco(KF + "books.glb", at + Vector3(0.02, 0.148 * kb + 0.273 * kb * i, (j - 0.5) * 0.36), PI / 2.0 + 0.06 * (i - j), 0.3)
+				_deco(KF + "books.glb", at + Vector3(0.02, y, (j - 0.5) * 0.36), PI / 2.0 + 0.06 * (i - j), 0.3)
 	var shelf_y := (0.148 + 0.273 * 2) * kb
 	thing("bookcase", Vector3(0.2, 2.0, 1.86), Vector3(-3.88, 1.0, -1.53))
 	source("vivlio", Vector3(-3.62, shelf_y, -2.18), PI / 2.0)
@@ -337,15 +380,22 @@ func _living() -> void:
 	gram.position = Vector3(-3.6, shelf_y, -1.78)
 	gram.rotation.y = PI / 2.0
 	add_child(gram)
-	Items.tint(Items.fit(gram, F + "book_single.gltf", 0.38), Color(0.45, 0.65, 1.0))
+	# das große Lederbuch, damit man es nicht mit dem blauen Buch zum Lesen verwechselt
+	var tome := Items.pick("rpg/book", F + "book_single.gltf")
+	if tome.begins_with(F):
+		Items.tint(Items.fit(gram, tome, 0.38), Color(0.45, 0.65, 1.0))
+	else:
+		Items.fit(gram, tome, 0.38, Vector3(0, 0, PI / 2.0))
 	thing("grammar", Vector3(0.36, 0.42, 0.2), gram.position + Vector3(0.05, 0.2, 0))
 	# Sessel (mit dem Kissen), Bank unter dem Fenster (mit der Decke)
-	_prop(F + "armchair.gltf", Vector3(-3.15, 0, 0.25), PI / 2.0 + 0.5, 1.35)
+	if _bb("christmas/armchair_red", Vector3(-3.15, 0, 0.25), 0.5, 1.02) == null:
+		_prop(F + "armchair.gltf", Vector3(-3.15, 0, 0.25), PI / 2.0 + 0.5, 1.35)
 	_block(Vector3(1.15, 0.9, 1.15), Vector3(-3.15, 0.45, 0.25))
-	source("maxilari", Vector3(-3.05, 0.4, 0.2), 0.5)
+	source("maxilari", Vector3(-3.05, 0.563 if Items.pick("christmas/armchair_red", "") != "" else 0.4, 0.2), 0.5)
 	_prop(F + "table_low.gltf", Vector3(-1.95, 0, 3.55), 0.0, 1.5)
 	_block(Vector3(1.5, 0.35, 0.9), Vector3(-1.95, 0.17, 3.55))
 	source("kouverta", Vector3(-1.6, 0.32, 3.5), 0.1)
+	_bb("school/book_stack", Vector3(-2.35, 0.32, 3.6), 0.5, 0.36)
 	# Radio auf dem Schränkchen rechts
 	var rad := Vector3(3.6, 0, 1.35)
 	_prop(F + "cabinet_small.gltf", rad, -PI / 2.0, 0.8)
@@ -366,12 +416,27 @@ func _living() -> void:
 	# Deko
 	_deco(F + "lamp_standing.gltf", Vector3(0.35, 0, 1.0), 0.0, 1.75)
 	_block(Vector3(0.35, 1.7, 0.35), Vector3(0.35, 0.85, 1.0))
-	_prop(KF + "pottedPlant.glb", Vector3(3.55, 0, 3.55), 0.6, 1.1)
+	if _bb("office/plant_tall", Vector3(3.55, 0, 3.55), 0.6, 1.15) == null:
+		_prop(KF + "pottedPlant.glb", Vector3(3.55, 0, 3.55), 0.6, 1.1)
 	_block(Vector3(0.42, 1.0, 0.42), Vector3(3.55, 0.5, 3.55))
 	_prop(F + "cactus_medium_A.gltf", Vector3(-3.6, 0, 3.6), 0.4, 0.7)
 	_block(Vector3(0.4, 0.8, 0.4), Vector3(-3.6, 0.4, 3.6))
-	_picture(F + "pictureframe_large_B.gltf", Vector3(3.96, 1.45, 0.2), -PI / 2.0, 1.1)
-	_picture(F + "pictureframe_medium.gltf", Vector3(-3.96, 1.7, 0.2), PI / 2.0, 0.6)
+	# Kamin an der rechten Wand, darüber das große Bild
+	var fire := Vector3(3.68, 0, -0.12)
+	if _bb("christmas/fireplace", fire, PI, 1.5):
+		_block(Vector3(0.62, 1.1, 1.5), fire + Vector3(0, 0.55, 0))
+		_bb("school/plant_pot_small", fire + Vector3(0.02, 1.055, 0.5), 0.0, 0.3)
+		_bb("christmas/candle", fire + Vector3(-0.02, 1.055, -0.52), 0.0, 0.2)
+		_bb("christmas/candle", fire + Vector3(0.1, 1.055, -0.4), 1.0, 0.15)
+		_picture(F + "pictureframe_large_B.gltf", Vector3(3.95, 1.5, -0.12), -PI / 2.0, 1.25, "insel")
+	else:
+		_picture(F + "pictureframe_large_B.gltf", Vector3(3.95, 1.45, 0.2), -PI / 2.0, 1.1, "insel")
+	_picture(F + "pictureframe_medium.gltf", Vector3(-3.95, 1.6, 0.25), PI / 2.0, 0.7, "elia")
+	# Gitarre an der Wand, Uhr, Tasse
+	var guitar := _deco(KK + "guitar_A.gltf", Vector3(-0.45, 0.0, 3.78), PI, 1.05)
+	guitar.rotation.x = 0.17
+	_bb("school/staff_wall_clock", Vector3(0.0, 1.95, 3.97), PI / 2.0, 0.42, false)
+	_bb("office/mug", Vector3(-1.92, 0.47, -1.55), 0.7, 0.12)
 
 
 ## Lichtschalter an der Wand (Wippe kippt).
@@ -481,12 +546,34 @@ func _bedroom() -> void:
 	var rug := _deco(F + "rug_rectangle_A.gltf", Vector3(-0.4, 0.002, -0.7), 0.0, 3.0)
 	rug.scale.y *= 0.25
 	_surfaces(rug)
-	_deco(F + "lamp_standing.gltf", Vector3(-3.5, 0, 0.0), 0.0, 1.7)
-	_block(Vector3(0.35, 1.7, 0.35), Vector3(-3.5, 0.85, 0.0))
-	_picture(F + "pictureframe_medium.gltf", Vector3(-0.9, 1.65, 3.96), PI, 0.8)
-	_picture(F + "pictureframe_small_C.gltf", Vector3(3.96, 1.6, -0.4), -PI / 2.0, 0.45)
-	_picture(F + "pictureframe_large_B.gltf", Vector3(1.0, 1.5, -3.96), 0.0, 1.0)
-	_prop(KF + "pottedPlant.glb", Vector3(3.5, 0, 0.3), 0.2, 1.0)
+	# Schreibtisch an der Wand
+	var desk := Vector3(-3.55, 0, 0.35)
+	if _bb("office/desk", desk, 0.0, 1.45):
+		_block(Vector3(0.75, 0.75, 1.45), desk + Vector3(0, 0.37, 0))
+		_bb("office/office_chair_blue", Vector3(-2.85, 0, 0.3), PI - 0.35, 1.0)
+		_block(Vector3(0.5, 0.9, 0.5), Vector3(-2.85, 0.45, 0.3))
+		_bb("school/globe", desk + Vector3(-0.12, 0.71, -0.48), 0.5, 0.4)
+		_bb("school/notebook", desk + Vector3(0.08, 0.71, 0.05), PI / 2.0 + 0.15, 0.3)
+		_bb("school/book_stack", desk + Vector3(-0.1, 0.71, 0.5), 0.3, 0.32)
+		_bb("school/randoseru", Vector3(-3.5, 0, 1.4), 0.4, 0.42)
+		_bb("school/staff_wall_clock", Vector3(-3.97, 1.75, 0.35), 0.0, 0.42, false)
+	else:
+		_deco(F + "lamp_standing.gltf", Vector3(-3.5, 0, 0.0), 0.0, 1.7)
+		_block(Vector3(0.35, 1.7, 0.35), Vector3(-3.5, 0.85, 0.0))
+	# Spielecke: Kiste mit Stofftier, davor die Eisenbahn
+	var toys := Vector3(2.75, 0, 3.5)
+	var crate := _bb("farm/crate", toys, PI / 2.0, 0.85)
+	if crate:
+		_block(Vector3(0.85, 0.4, 0.65), toys + Vector3(0, 0.2, 0))
+		_bb("beach/beach_ball", toys + Vector3(0.2, 0.06, 0.0), 0.8, 0.36)
+	_deco(KK + "chicken_plushie_A.gltf", toys + Vector3(-0.2, 0.07 if crate else 0.0, 0.0), PI + 0.2, 0.42)
+	_deco(KK + "puzzlecube_incomplete.gltf", toys + Vector3(-0.75, 0, -0.15), 0.4, 0.15)
+	_bb("christmas/toy_train", toys + Vector3(0.1, 0, -0.75), PI - 0.35, 0.42)
+	_picture(F + "pictureframe_medium.gltf", Vector3(-0.9, 1.65, 3.95), PI, 0.8, "blume")
+	_picture(F + "pictureframe_small_C.gltf", Vector3(3.93, 1.6, -0.4), -PI / 2.0, 0.5, "gata")
+	_picture(F + "pictureframe_large_B.gltf", Vector3(1.0, 1.5, -3.95), 0.0, 1.0, "insel")
+	if _bb("office/plant_tall", Vector3(3.5, 0, 0.3), 0.2, 1.05) == null:
+		_prop(KF + "pottedPlant.glb", Vector3(3.5, 0, 0.3), 0.2, 1.0)
 	_block(Vector3(0.42, 1.0, 0.42), Vector3(3.5, 0.5, 0.3))
 
 
@@ -507,7 +594,8 @@ func _bathroom() -> void:
 	thing("basin", Vector3(0.72, 0.3, 0.36), BASIN_AT + Vector3(0, 0.78, 0.08))
 	thing("tap", Vector3(0.24, 0.24, 0.2), BASIN_AT + Vector3(0, 1.0, -0.16))
 	spots["tap"] = BASIN_AT + Vector3(0, 0.955, -0.02)
-	_prop(KF + "bathroomMirror.glb", Vector3(0, 1.28, -2.9), 0.0, 1.0)
+	# Spiegel: Holzrahmen mit Glas (das Modell aus dem Möbelpaket sah vor der hellen Wand aus wie ein Brett)
+	_picture(F + "pictureframe_medium.gltf", Vector3(0, 1.32, -2.93), 0.0, 1.05, "")
 	thing("mirror", Vector3(0.8, 1.0, 0.12), Vector3(0, 1.85, -2.9))
 	var stream := Items.disc(self, 0.012, 0.17, BASIN_AT + Vector3(0, 0.875, -0.02), Color(0.7, 0.9, 1.0, 0.75))
 	stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -525,7 +613,13 @@ func _bathroom() -> void:
 	source("xtena", Vector3(-1.05, 0.8, -2.42), 0.6)
 	source("sampouan", Vector3(-0.78, 0.8, -2.68))
 	# Handtuch
-	_deco(HO + "towelrack.glb", Vector3(2.9, 1.15, -1.95), -PI / 2.0, 0.8)
+	var rack := _deco(HO + "towelrack.glb", Vector3(2.9, 1.15, -1.95), -PI / 2.0, 0.8)
+	for m in rack.find_children("*", "MeshInstance3D", true, false):
+		for i in (m as MeshInstance3D).mesh.get_surface_count():
+			(m as MeshInstance3D).set_surface_override_material(i, Items.mat([Color(0.7, 0.72, 0.76), Color(0.98, 0.62, 0.5), Color(1.0, 0.93, 0.85)][i % 3]))
+	# neben dem Fenster besteht die Wand aus glatten Stücken: auch dort den blauen Sockel
+	for z in [-2.5, 2.5]:
+		Items.box(self, Vector3(0.03, 0.62, 1.0), Vector3(2.99, 0.31, z), Color(0.52, 0.71, 0.91)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var ts := Vector3(2.55, 0, -0.95)
 	_prop(F + "cabinet_small.gltf", ts, -PI / 2.0, 0.7)
 	_block(Vector3(0.7, 0.7, 0.7), ts + Vector3(0, 0.35, 0))
@@ -534,7 +628,16 @@ func _bathroom() -> void:
 	_block(Vector3(0.75, 0.85, 0.55), Vector3(2.5, 0.42, 0.45))
 	_prop(KF + "washer.glb", Vector3(-2.45, 0, 2.5), PI, 0.88)
 	_block(Vector3(0.75, 0.88, 0.75), Vector3(-2.45, 0.44, 2.5))
-	_prop(KF + "trashcan.glb", Vector3(-1.6, 0, 2.7), 0.0, 0.4)
+	if _bb("school/chunky_trash_bin", Vector3(-1.6, 0, 2.65), 0.0, 0.42) == null:
+		_prop(KF + "trashcan.glb", Vector3(-1.6, 0, 2.7), 0.0, 0.4)
+	# Wäschekorb und Badeschuhe
+	var hamper := _bb("farm/basket", Vector3(-2.5, 0, 1.6), 0.2, 0.62, false)
+	if hamper:
+		hamper.scale.y = 2.4
+		for c in [[Vector3(0.02, 0.24, -0.1), 0.5, "8fb7e8"], [Vector3(-0.03, 0.27, 0.12), 1.9, "f2f0ea"]]:
+			Items.tint(_deco(KK + "Textiles_A.gltf", Vector3(-2.5, 0, 1.6) + c[0], c[1], 0.32), Color(c[2]), true)
+		_block(Vector3(0.5, 0.3, 0.62), Vector3(-2.5, 0.15, 1.6))
+	_bb("beach/flip_flops", Vector3(0.55, 0, 2.55), 0.5, 0.3)
 	# Dusche mit Vorhang
 	var shower := _deco(KF + "shower.glb", SHOWER_AT, 0.0, 2.3)
 	for d in shower.find_children("door*", "", true, false):
@@ -564,9 +667,10 @@ func _bathroom() -> void:
 	_parts["rain"] = _rain(SHOWER_AT + Vector3(0, 2.0, 0))
 	var mat := _deco(HO + "bathmat.glb", Vector3(1.15, 0.004, 1.9), PI / 2.0, 0.95)
 	_surfaces(mat)
-	_prop(KF + "pottedPlant.glb", Vector3(-2.6, 0, 0.6), 0.6, 0.9)
+	if _bb("office/plant_tall", Vector3(-2.6, 0, 0.6), 0.6, 1.0) == null:
+		_prop(KF + "pottedPlant.glb", Vector3(-2.6, 0, 0.6), 0.6, 0.9)
 	_block(Vector3(0.4, 0.9, 0.4), Vector3(-2.6, 0.45, 0.6))
-	_picture(F + "pictureframe_small_C.gltf", Vector3(-1.2, 1.5, 2.96), PI, 0.45)
+	_picture(F + "pictureframe_small_C.gltf", Vector3(-1.2, 1.5, 2.93), PI, 0.5, "gata")
 
 
 ## Vorhang: gewellter Stoff, Breite w, Höhe h, Unterkante bei y = 0.
@@ -667,28 +771,38 @@ func _garden() -> void:
 	solid(self, Vector3(16.6, 0.2, 11.8), Vector3(0, -0.1, 0))
 	# Steinplatten von der Tür zum Baum
 	for i in 6:
-		var stone := Items.disc(self, 0.34, 0.03, Vector3(2.0 + sin(i * 1.3) * 0.25 + i * 0.22, 0.005, -4.7 + i * 0.85), Color(0.72, 0.69, 0.63) * (0.8 if web else 1.0))
-		stone.scale.z = 0.8
+		var stone := Items.mesh(self, Mesh3.blob(Vector3(0.37 - 0.03 * (i % 2), 0.05, 0.28 + 0.03 * (i % 3)), 2.8, 8, 20),
+			Vector3(2.0 + sin(i * 1.3) * 0.25 + i * 0.22, -0.005, -4.7 + i * 0.85), Color(0.72, 0.68, 0.62) * (0.8 if web else 1.0))
 		stone.rotation.y = i * 0.7
 		stone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	# Zaun
-	var fences := [[4, "x", 5.75], [3, "z", -8.15], [3, "z", 8.15]]
-	for f in fences:
-		var n: int = f[0]
-		var span := (16.3 if f[1] == "x" else 11.4) / n
-		for i in n:
-			var c := (i - (n - 1) / 2.0) * span
-			var h := _deco(HO + "fence.glb", Vector3(c, 0, f[2]) if f[1] == "x" else Vector3(f[2], 0, c), 0.0 if f[1] == "x" else PI / 2.0, span)
-			h.scale = Vector3(1.0, 0.62, 0.62)
+	# Zaun: je Feld ein Pfosten mit zwei Latten; am Ende jeder Reihe steht der Pfosten der nächsten
+	var rails: Array = []
+	var posts: Array = [[Vector3(8.15, 0, 5.75), 0.0, 1.16]]
+	for i in 12:
+		rails.append([Vector3(-8.15 + (i + 0.5) * 16.3 / 12.0, 0, 5.75), PI / 2.0, 1.42])
+	for side in [-1.0, 1.0]:
+		for i in 8:
+			rails.append([Vector3(side * 8.15, 0, -5.65 + (i + 0.5) * 11.4 / 8.0), 0.0, 1.49])
+		posts.append([Vector3(side * 8.15, 0, -5.65), 0.0, 1.16])
+	if _bb_many("farm/fence_straight", rails):
+		_bb_many("farm/fence_post", posts)
+	else:
+		for f in [[4, "x", 5.75], [3, "z", -8.15], [3, "z", 8.15]]:
+			var n: int = f[0]
+			var span := (16.3 if f[1] == "x" else 11.4) / n
+			for i in n:
+				var c := (i - (n - 1) / 2.0) * span
+				var h := _deco(HO + "fence.glb", Vector3(c, 0, f[2]) if f[1] == "x" else Vector3(f[2], 0, c), 0.0 if f[1] == "x" else PI / 2.0, span)
+				h.scale = Vector3(1.0, 0.62, 0.62)
 	solid(self, Vector3(16.6, 3, 0.3), Vector3(0, 1.5, 5.75))
 	for side in [-1.0, 1.0]:
 		solid(self, Vector3(0.3, 3, 11.8), Vector3(side * 8.15, 1.5, 0))
 	# rechts neben dem Haus: Hecke
 	solid(self, Vector3(4.2, 3, 0.4), Vector3(6.2, 1.5, -5.5))
+	var hedge: Array = []
 	for i in 5:
-		var b := _deco(N + ("Bush_Common_Flowers" if i % 2 else "Bush_Common") + ".gltf", Vector3(4.7 + i * 0.8, -0.05, -5.45), i * 1.3, 1.5)
-		if web:
-			_tint(b, PLANTS_WEB_TINT)
+		hedge.append([Vector3(4.75 + i * 0.78, -0.12, -5.4 + 0.08 * (i % 2)), i * 1.3, 1.35 + 0.15 * (i % 2)])
+	_many(_bush(), hedge, PLANTS_WEB_TINT if web else 1.0)
 	# Tisch unter dem Fenster mit Samen und Hundefutter
 	_surfaces(_model(R + "table_round_B.gltf", Vector3(-2.0, 0, -4.35), 0.0, Vector3(0.5, 0.75, 0.5)))
 	_block(Vector3(1.3, 0.75, 1.3), Vector3(-2.0, 0.37, -4.35))
@@ -696,13 +810,15 @@ func _garden() -> void:
 	source("trofi", Vector3(-1.75, 0.75, -4.1))
 	# Wasserhahn an der Hauswand
 	var hose := Vector3(-5.6, 0, -5.2)
-	Items.box(self, Vector3(0.22, 1.05, 0.2), hose + Vector3(0, 0.52, -0.1), Color(0.82, 0.8, 0.76))
+	Items.mesh(self, Mesh3.blob(Vector3(0.13, 0.54, 0.12), 6.0), hose + Vector3(0, 0.52, 0.06), Color(0.4, 0.37, 0.36))
 	var spout := MeshInstance3D.new()
 	spout.mesh = Items.part_at(Items.parts(R + "kitchencounter_sink_backsplash.gltf"), Vector3(0, 1.4, -0.38))["mesh"]
 	spout.scale = Vector3.ONE * 0.62
 	spout.position = hose + Vector3(0, 0.42, 0.33)
+	spout.material_override = Items.mat(Color(0.5, 0.55, 0.62))
+	Items.gloss(spout, 0.3)
 	add_child(spout)
-	Items.disc(self, 0.42, 0.04, hose + Vector3(0, 0.02, 0.25), Color(0.6, 0.62, 0.64))
+	Items.disc(self, 0.42, 0.04, hose + Vector3(0, 0.02, 0.25), Color(0.42, 0.44, 0.48))
 	_block(Vector3(0.6, 1.2, 0.5), hose + Vector3(0, 0.6, 0.0))
 	thing("hose", Vector3(0.5, 1.4, 0.6), hose + Vector3(0, 0.75, 0.1))
 	spots["hose"] = hose + Vector3(0, 1.15, 0.3)
@@ -710,42 +826,74 @@ func _garden() -> void:
 	# Beete
 	for b in [[FLOWERS_AT, "flowers"], [SOIL_AT, "soil"]]:
 		var at: Vector3 = b[0]
-		var frame := Color(0.6, 0.4, 0.24)
-		for s in [-1.0, 1.0]:
-			Items.box(self, Vector3(2.4, 0.2, 0.08), at + Vector3(0, 0.1, s * 0.6), frame)
-			Items.box(self, Vector3(0.08, 0.2, 1.28), at + Vector3(s * 1.2, 0.1, 0), frame)
-		var earth := MeshInstance3D.new()
-		earth.mesh = Mesh3.blob(Vector3(1.18, 0.16, 0.6), 6.0, 10, 24)
-		earth.material_override = Items.mat(SOIL)
-		earth.position = at + Vector3(0, 0.03, 0)
-		add_child(earth)
-		_parts[str(b[1]) + "_earth"] = earth.material_override
+		# runde Balken als Rand, darin die gepflügte Erde
+		var frame := Color(0.4, 0.23, 0.13)
+		for t in [-1.0, 1.0]:
+			Items.mesh(self, Mesh3.blob(Vector3(1.29, 0.12, 0.07), 6.0, 8, 16), at + Vector3(0, 0.1, t * 0.62), frame)
+			Items.mesh(self, Mesh3.blob(Vector3(0.07, 0.115, 0.62), 6.0, 8, 16), at + Vector3(t * 1.22, 0.1, 0), frame)
+		var tilled := Items.pick("farm/soil_tilled", "")
+		if tilled != "":
+			var mats := {}
+			for t in [-1.0, 1.0]:
+				var tile := _deco(tilled, at + Vector3(t * 0.59, 0.06, 0), PI / 2.0 + PI / 2.0 * t, 1.2)
+				_share_mats(tile, mats)
+				for m in tile.find_children("*", "MeshInstance3D", true, false):
+					(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_parts[str(b[1]) + "_earth"] = mats.values()[0]
+		else:
+			var earth := MeshInstance3D.new()
+			earth.mesh = Mesh3.blob(Vector3(1.18, 0.16, 0.6), 6.0, 10, 24)
+			earth.material_override = Items.mat(SOIL)
+			earth.position = at + Vector3(0, 0.03, 0)
+			add_child(earth)
+			_parts[str(b[1]) + "_earth"] = earth.material_override
 		_block(Vector3(2.4, 0.5, 1.25), at + Vector3(0, 0.25, 0))
 		thing(b[1], Vector3(2.4, 0.6 if b[1] == "flowers" else 0.3, 1.25), at + Vector3(0, 0.3 if b[1] == "flowers" else 0.15, 0))
 		spots[b[1]] = at + Vector3(0, 0.45, 0)
-	_parts["flowers"] = _plants(FLOWERS_AT, web, 3)
-	_parts["grown"] = _plants(SOIL_AT, web, 9)
+	_parts["flowers_mats"] = {}
+	_parts["flowers"] = _plants(FLOWERS_AT, web, 3, _parts["flowers_mats"])
+	_parts["grown"] = _plants(SOIL_AT, web, 9, {})
+	# Keimlinge: kommen nach dem Gießen als Erstes aus der Erde und bleiben als Blätter am Fuß der Blumen
+	var sprouts: Array = []
+	if Items.pick("farm/wheat_1_sprout", "") != "":
+		for f in _parts["grown"]:
+			sprouts.append(_bb("farm/wheat_1_sprout", (f as Node3D).position - Vector3(0, 0.09, 0), (f as Node3D).rotation.y, 0.27, false))
+	_parts["sprouts"] = sprouts
 	var seeds: Array = []
 	for i in 10:
 		var s := Items.mesh(self, Mesh3.blob(Vector3(0.05, 0.03, 0.05)), SOIL_AT + Vector3(-0.9 + (i % 5) * 0.45, 0.19, -0.22 + (i / 5) * 0.44), Color(0.9, 0.76, 0.5))
 		seeds.append(s)
 	_parts["seeds"] = seeds
-	# Der Apfelbaum
-	_deco(N + "CommonTree_1.gltf", TREE_AT + Vector3(0, -0.05, 0), 0.7, 4.6)
+	# Der Apfelbaum: jeder Apfel ist ein eigenes Teil. 3, 4 und 5 werden gepflückt (die vorderen, zum Haus hin)
+	var apples: Array = []
+	var tree_model := Items.pick("farm/tree_apple_parts", "")
+	if tree_model != "":
+		var tree := _deco(tree_model, TREE_AT + Vector3(0, -0.03, 0), 0.0, 3.7)
+		for m in tree.find_children("Apple*", "MeshInstance3D", true, false):
+			(m as Node3D).scale *= 0.85
+			(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			apples.append(m)
+		var front := Vector3(-1.0, 0, -0.8).normalized()
+		apples.sort_custom(func(a, b): return _to_world(a).origin.dot(front) > _to_world(b).origin.dot(front))
+		# die drei vordersten an die Plätze 3, 4, 5
+		for i in 3:
+			apples.insert(3 + i, apples.pop_front() if i == 0 else apples.pop_at(0))
+	else:
+		_deco(N + "CommonTree_1.gltf", TREE_AT + Vector3(0, -0.05, 0), 0.7, 4.6)
+		for i in 9:
+			var a := TAU * i / 9.0 + 0.3
+			var h := Node3D.new()
+			h.position = TREE_AT + Vector3(cos(a) * (0.75 + 0.1 * (i % 3)), 2.3 + 0.22 * (i % 3), sin(a) * (0.75 + 0.1 * (i % 3)))
+			add_child(h)
+			Items.fit(h, K + "apple.glb", 0.17)
+			apples.append(h)
 	# auch der Stamm zählt als Baum (wer nah daran steht, ist schon unter den Ästen)
 	var trunk := solid(self, Vector3(0.5, 3, 0.5), TREE_AT + Vector3(0, 1.5, 0), "use")
 	trunk.set_meta("id", "tree")
 	trunk.set_meta("room", key)
 	trunk.set_meta("label", Rooms.THINGS["tree"]["gr"])
-	thing("tree", Vector3(1.9, 2.0, 1.9), TREE_AT + Vector3(0, 1.75, 0))
-	var apples: Array = []
-	for i in 9:
-		var a := TAU * i / 9.0 + 0.3
-		var h := Node3D.new()
-		h.position = TREE_AT + Vector3(cos(a) * (0.75 + 0.1 * (i % 3)), 2.3 + 0.22 * (i % 3), sin(a) * (0.75 + 0.1 * (i % 3)))
-		add_child(h)
-		Items.fit(h, K + "apple.glb", 0.17)
-		apples.append(h)
+	# die ganze Krone, über Augenhöhe: So trifft man auch die äußeren Äpfel
+	thing("tree", Vector3(2.9, 1.7, 2.9), TREE_AT + Vector3(0, 2.48, 0))
 	_parts["apples"] = apples
 	spots["tree"] = TREE_AT + Vector3(0, 1.8, 0)
 	source("kalathi", TREE_AT + Vector3(-1.5, 0, 0.9), 0.4)
@@ -762,39 +910,112 @@ func _garden() -> void:
 	_block(Vector3(0.9, 0.8, 0.45), dog_at + Vector3(0, 0.4, 0))
 	thing("dog", Vector3(1.0, 0.85, 0.5), dog_at + Vector3(0.05, 0.42, 0))
 	spots["dog"] = dog_at + Vector3(0, 0.95, 0)
-	var bowl_at := Vector3(4.65, 0, -3.1)
-	Items.tint(_deco(HO + "bowl_empty.glb", bowl_at, 0.0, 0.4), Color(0.95, 0.45, 0.4), true)
+	# genau vor der Schnauze, wenn er den Kopf senkt
+	var bowl_at := dog_at + Vector3(-0.969, 0, 0.247) * 0.65
+	Items.tint(_deco(Items.pick("food/bowl", R + "bowl.gltf"), bowl_at, 0.0, 0.42), Color(0.95, 0.45, 0.4), true)
+	var bone := _deco(KK + "bone_A.gltf", bowl_at + Vector3(0.1, 0, 0.5), 0.5, 0.26)
+	bone.position.y = 0.0
 	thing("dogbowl", Vector3(0.5, 0.22, 0.5), bowl_at + Vector3(0, 0.11, 0))
 	spots["dogbowl"] = bowl_at + Vector3(0, 0.2, 0)
 	var food := Node3D.new()
-	food.position = bowl_at + Vector3(0, 0.06, 0)
+	food.position = bowl_at + Vector3(0, 0.085, 0)
 	add_child(food)
-	Items.mesh(food, Mesh3.blob(Vector3(0.14, 0.05, 0.14)), Vector3.ZERO, Color(0.5, 0.3, 0.17))
-	Items.specks(food, 26, 0.12, 0.045, Color(0.62, 0.38, 0.2), Vector3(0.03, 0.02, 0.03), 5, 0.02)
+	Items.mesh(food, Mesh3.blob(Vector3(0.165, 0.055, 0.165)), Vector3.ZERO, Color(0.5, 0.3, 0.17))
+	Items.specks(food, 26, 0.13, 0.045, Color(0.66, 0.4, 0.2), Vector3(0.034, 0.022, 0.034), 5, 0.02)
 	_parts["food"] = food
-	# Rundherum ein paar Büsche und Blumen
+	_garden_deco(web)
+
+
+## Rundherum: Büsche am Zaun, Gras, Schuppen, Liege mit Schirm.
+func _garden_deco(web: bool) -> void:
+	var leaf := PLANTS_WEB_TINT if web else 1.0
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
+	var bushes: Array = []
+	var low: Array = []
 	for i in 12:
-		var x := -7.3 + i * 1.33
-		var p := _deco(N + ["Bush_Common", "Flower_3_Group", "Grass_Common_Tall", "Bush_Common_Flowers", "Fern_1", "Flower_4_Group"][i % 6] + ".gltf",
-			Vector3(x, 0, 5.05 + rng.randf_range(-0.15, 0.2)), rng.randf() * TAU, rng.randf_range(0.7, 1.1))
-		if web:
-			_tint(p, PLANTS_WEB_TINT)
+		var at := Vector3(-7.5 + i * 1.25, -0.06, 5.2 + rng.randf_range(-0.15, 0.1))
+		if i % 3 == 0:
+			bushes.append([at, rng.randf() * TAU, rng.randf_range(0.8, 1.15)])
+		else:
+			low.append([at + Vector3(0, 0.05, 0), rng.randf() * TAU, rng.randf_range(0.5, 0.75)])
+	for at in [Vector3(-7.6, -0.06, 1.2), Vector3(7.55, -0.06, -1.4), Vector3(7.6, -0.06, 1.5), Vector3(-7.5, -0.06, 4.0)]:
+		bushes.append([at, rng.randf() * TAU, rng.randf_range(0.9, 1.2)])
+	_many(_bush(), bushes, leaf)
+	if not _bb_many("nature/plant_leafy_a", low.filter(func(t): return low.find(t) % 2 == 0), leaf):
+		_many(N + "Fern_1.gltf", low, leaf)
+	else:
+		_bb_many("nature/fern_a", low.filter(func(t): return low.find(t) % 2 == 1), leaf)
+	# Grasbüschel und Gänseblümchen: am Zaun und an den Beeten, nicht auf dem Weg
+	var tufts: Array = []
+	var daisies: Array = []
+	while tufts.size() < 46:
+		var at := Vector3(rng.randf_range(-7.8, 7.8), 0, rng.randf_range(-5.0, 5.4))
+		var edge := absf(at.x) > 6.3 or at.z > 4.3
+		var bed := (absf(at.x - SOIL_AT.x) < 1.35 and (absf(at.z - SOIL_AT.z) < 0.75 or absf(at.z - FLOWERS_AT.z) < 0.75))
+		var path := absf(at.x - 2.6) < 1.1 and at.z < 0.6
+		if bed or path or (not edge and rng.randf() < 0.8):
+			continue
+		tufts.append([at, rng.randf() * TAU, rng.randf_range(0.2, 0.34)])
+		if tufts.size() % 4 == 0:
+			daisies.append([at + Vector3(0.2, 0, 0.12), rng.randf() * TAU, rng.randf_range(0.18, 0.24)])
+	if _bb_many("nature/grass_tuft_a", tufts, leaf, false):
+		_bb_many("nature/flower_daisy_a", daisies, 0.9 if web else 1.0, false)
+		_bb_many("nature/rock_boulder_a", [[Vector3(7.5, -0.04, 5.0), 0.4, 0.8], [Vector3(-7.4, -0.04, -4.6), 1.9, 0.7]])
+		_bb_many("nature/rock_medium_a", [[Vector3(6.95, -0.03, 5.25), 1.2, 0.42], [Vector3(-6.8, -0.03, -4.9), 0.2, 0.4], [Vector3(-3.0, -0.03, 4.6), 2.2, 0.4]])
+	else:
+		_many(N + "Grass_Common_Tall.gltf", tufts, leaf, false)
+	# Schuppen links, daran Schaufel und Eimer
+	var shed := Vector3(-6.75, 0, -2.2)
+	if _bb("farm/shed_l_1", shed, 0.0, 2.7, false):
+		_block(Vector3(2.4, 2.3, 2.3), shed + Vector3(0, 1.15, 0))
+	# Liege unter dem Sonnenschirm in der Ecke
+	var rest := Vector3(6.55, 0, 3.75)
+	if _bb("beach/sun_lounger", rest, 0.5, 1.75):
+		_block(Vector3(0.9, 0.5, 1.6), rest + Vector3(0, 0.25, 0))
+		_bb("beach/beach_umbrella", rest + Vector3(0.85, 0, 0.5), 0.0, 2.3, false)
+		_block(Vector3(0.15, 2.0, 0.15), rest + Vector3(0.85, 1.0, 0.5))
+	_deco(KK + "post_lantern.gltf", Vector3(0.75, 0, -4.9), PI / 2.0, 2.0)
+	_block(Vector3(0.2, 2.0, 0.2), Vector3(0.75, 1.0, -4.9))
 
 
-## Eine Reihe Blumen im Beet; welken und wachsen über scale und Neigung.
-func _plants(at: Vector3, web: bool, rseed: int) -> Array:
+## Busch: BloxBits, sonst KayKit
+func _bush() -> String:
+	return Items.pick("rpg/bush", KK + "Bush_1_E_Color1.gltf")
+
+
+## Eine Reihe Blumen im Beet (abwechselnd Tulpen und Margeriten); welken und wachsen über scale und Neigung.
+## mats sammelt die gemeinsamen Materialien (zum Umfärben beim Welken).
+func _plants(at: Vector3, web: bool, rseed: int, mats: Dictionary) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = rseed
 	var out: Array = []
-	for i in 6:
-		var h := _deco(N + ("Flower_3_Group" if i % 2 else "Flower_4_Group") + ".gltf",
-			at + Vector3(-0.9 + i * 0.36, 0.14, rng.randf_range(-0.2, 0.2)), rng.randf() * TAU, rng.randf_range(0.6, 0.75))
-		if web:
-			_tint(h, 0.9)
+	var new := Items.pick("nature/flower_tulip_red", "") != ""
+	for i in 8 if new else 6:
+		var h: Node3D
+		if new:
+			h = _bb("nature/flower_tulip_red" if i % 2 else "nature/flower_daisy_a",
+				at + Vector3(-0.92 + i * 0.263, 0.15, 0.24 if i % 2 else -0.2) + Vector3(rng.randf_range(-0.04, 0.04), 0, rng.randf_range(-0.05, 0.05)),
+				rng.randf_range(-0.5, 0.5), 0.52 if i % 2 else 0.44, false)
+		else:
+			h = _deco(N + ("Flower_3_Group" if i % 2 else "Flower_4_Group") + ".gltf",
+				at + Vector3(-0.9 + i * 0.36, 0.14, rng.randf_range(-0.2, 0.2)), rng.randf() * TAU, rng.randf_range(0.6, 0.75))
+		_share_mats(h, mats)
 		out.append(h)
+	for m in mats.values():
+		(m as BaseMaterial3D).albedo_color = Color(1, 1, 1) * (0.9 if web else 1.0)
 	return out
+
+
+## Eigene, aber gemeinsame Kopien der Materialien unter node (mats: Vorlage -> Kopie).
+func _share_mats(node: Node, mats: Dictionary) -> void:
+	for m in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(i)
+			if src != null and not mats.has(src):
+				mats[src] = src.duplicate()
+			mi.set_surface_override_material(i, mats.get(src))
 
 
 # ---------------------------------------------------------------- Zustände zeigen
@@ -854,29 +1075,39 @@ func show_state(what: String, v: int, instant := false) -> void:
 		"garden/flowers":
 			var n := 0
 			for f in _parts["flowers"]:
-				var up := Vector3.ONE if v == 1 else Vector3(0.85, 0.5, 0.85)
+				# welk: zusammengesunken und zur Seite geneigt, jede etwas anders
+				var up := Vector3.ONE if v == 1 else Vector3(0.85, 0.72, 0.85)
+				var lean := 0.0 if v == 1 else 0.95 + 0.2 * (n % 3)
 				if instant:
 					(f as Node3D).scale = up
-					(f as Node3D).rotation.x = 0.0 if v == 1 else 0.55
+					(f as Node3D).rotation.x = lean
 				else:
 					_ease("fl%d" % n, f, "scale", up, 1.2)
-					_ease("fr%d" % n, f, "rotation:x", 0.0 if v == 1 else 0.55, 1.2)
+					_ease("fr%d" % n, f, "rotation:x", lean, 1.2)
 				n += 1
-			(_parts["flowers_earth"] as StandardMaterial3D).albedo_color = SOIL.darkened(0.35) if v == 1 else SOIL.lightened(0.12)
+			var mats: Dictionary = _parts["flowers_mats"]
+			var fresh := Color(1, 1, 1) * (0.9 if is_web_look() else 1.0)
+			for m in mats.values():
+				var to := fresh if v == 1 else Color(0.5, 0.38, 0.27)
+				if instant:
+					(m as BaseMaterial3D).albedo_color = to
+				else:
+					_ease("fm%d" % (m as Object).get_instance_id(), m, "albedo_color", to, 1.2)
+			_soil_look("flowers_earth", v == 1, sec)
 		"garden/soil":
 			for s in _parts["seeds"]:
 				(s as Node3D).visible = v == 1
+			# nach dem Gießen: erst die Keimlinge, dann wachsen daraus die Blumen
+			var grow := v == 2 and before != 2 and not instant
 			var n := 0
 			for f in _parts["grown"]:
-				var size := Vector3.ONE if v == 2 else Vector3.ONE * 0.01
-				(f as Node3D).visible = v == 2
-				if instant or v != 2 or before == 2:
-					(f as Node3D).scale = size
-				else:
-					(f as Node3D).scale = Vector3.ONE * 0.01
-					_ease("gr%d" % n, f, "scale", size, 1.2 + n * 0.25)
+				_pop_up("gr%d" % n, f, v == 2, grow, 0.75 + n * 0.16, 1.1)
 				n += 1
-			(_parts["soil_earth"] as StandardMaterial3D).albedo_color = SOIL.darkened(0.35) if v == 2 else SOIL
+			n = 0
+			for f in _parts["sprouts"]:
+				_pop_up("sp%d" % n, f, v == 2, grow, 0.1 + n * 0.07, 0.5)
+				n += 1
+			_soil_look("soil_earth", v == 2, sec)
 		"garden/apples":
 			for i in (_parts["apples"] as Array).size():
 				# die vordersten drei werden gepflückt
@@ -885,6 +1116,28 @@ func show_state(what: String, v: int, instant := false) -> void:
 			(_parts["food"] as Node3D).visible = v == 1
 			if _dog != null:
 				_dog.play("Eating" if v == 1 else "Idle", 0.3)
+
+
+## Pflanze da oder nicht; grow: nach delay Sekunden aus der Erde wachsen (mit leichtem Überschwingen).
+func _pop_up(name: String, node: Node3D, on: bool, grow: bool, delay: float, seconds: float) -> void:
+	if _tw.has(name) and (_tw[name] as Tween).is_valid():
+		(_tw[name] as Tween).kill()
+	node.visible = on
+	node.scale = Vector3.ONE * (0.01 if grow or not on else 1.0)
+	if grow:
+		var tw := create_tween()
+		tw.tween_property(node, "scale", Vector3.ONE, seconds).set_delay(delay).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_tw[name] = tw
+
+
+## Erde im Beet: gegossen dunkel, sonst trocken und heller.
+func _soil_look(part: String, wet: bool, sec: float) -> void:
+	var m := _parts[part] as BaseMaterial3D
+	var c := (Color(0.5, 0.48, 0.5) if wet else Color(0.86, 0.88, 0.92)) if m.albedo_texture != null else (SOIL.darkened(0.35) if wet else SOIL)
+	if sec <= 0.0:
+		m.albedo_color = c
+	else:
+		_ease(part, m, "albedo_color", c, 0.9)
 
 
 ## Raumlicht an/aus (die Helligkeit draußen und das Umgebungslicht regelt house.gd).

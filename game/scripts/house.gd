@@ -242,10 +242,12 @@ func _door(into: String, from: String, at: Vector3, yaw: float, swing: float) ->
 func _build_outside() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 21
+	var trees: Array = []
 	for i in 18:
 		var a := PI * (i / 17.0) * 1.3 - 0.15 * PI
 		var at := Vector3(cos(a) * rng.randf_range(14.5, 18.0), -0.07, 13.0 + sin(a) * rng.randf_range(15.0, 18.0))
-		_deco(N + ["CommonTree_1", "CommonTree_3", "CommonTree_4"][i % 3] + ".gltf", at, rng.randf() * TAU, rng.randf_range(5.5, 8.5))
+		trees.append([at, rng.randf() * TAU, rng.randf_range(4.4, 6.8)])
+	_trees(trees)
 
 
 func _make_npc(key: String) -> void:
@@ -557,7 +559,8 @@ func decorate(id: String, visual: Node3D) -> void:
 		return
 	match id:
 		"potistiri":
-			if int(state["garden"]["can"]) == 1:
+			var full := int(state["garden"]["can"]) == 1
+			if not Items.water_look(visual, full) and full:
 				Items.disc(visual, 0.075, 0.01, Vector3(-0.005, 0.24, 0), Color(0.5, 0.8, 1.0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		"odontovourtsa":
 			if int(state["bathroom"]["paste"]) == 1:
@@ -566,9 +569,10 @@ func decorate(id: String, visual: Node3D) -> void:
 		"kalathi":
 			for i in int(state["garden"]["apples"]):
 				var h := Node3D.new()
-				h.position = Vector3(cos(i * 2.1) * 0.07, 0.1, sin(i * 2.1) * 0.07)
+				h.position = Vector3(cos(i * 2.1) * 0.065, 0.1 if visual.find_child("Basket", true, false) == null else 0.055, sin(i * 2.1) * 0.075)
+				h.rotation = Vector3(0.3 * (i - 1), i * 1.7, 0.2)
 				visual.add_child(h)
-				Items.fit(h, K + "apple.glb", 0.11)
+				Items.fit(h, Items.pick("food/apple", K + "apple.glb"), 0.125)
 
 
 func _show_wish(key: String) -> void:

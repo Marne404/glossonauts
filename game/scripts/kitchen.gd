@@ -2206,6 +2206,8 @@ func _create_item(uid: int, id: String, cut: bool) -> void:
 	var visual := Items.visual(id, cut)
 	body.add_child(visual)
 	var size := Items.bounds(visual, Transform3D()).size.max(Vector3.ONE * 0.07)
+	if house != null:
+		house.decorate(id, visual)
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size

@@ -12,6 +12,7 @@ const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const F := "res://assets/furniture/"
 const KF := "res://assets/kfurn/"
+const KK := "res://assets/kaykit/"
 
 const FRIDGE_POS := Vector3(-2.58, 0.0, -3.35)
 const FRIDGE_SCALE := 0.9
@@ -471,30 +472,32 @@ func _build_garden() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	# Bäume im Kreis um das Haus
+	var trees: Array = []
 	for i in 22:
 		var ang := TAU * i / 22.0 + rng.randf_range(-0.12, 0.12)
 		var dist := rng.randf_range(10.0, 17.0)
-		var tree: String = ["CommonTree_1", "CommonTree_3", "CommonTree_4"][i % 3]
 		var spot := Vector3(cos(ang) * dist, -0.07, sin(ang) * dist)
 		var yaw := rng.randf() * TAU
 		var size := rng.randf_range(5.5, 8.5)
 		if not _in_house(spot, 2.2):
-			_deco(N + tree + ".gltf", spot, yaw, size)
-	var first := get_child_count()
+			trees.append([spot, yaw, size * 0.8])
+	_trees(trees)
+	var leaf := PLANTS_WEB_TINT if web else 1.0
+	var beds := {}   # Modell -> Orte
 	# vor den Fenstern: Blumen, Büsche (der rote sieht aus wie Bougainvillea), Gras
 	for w in [[Vector3(-1, 0, 0), -2.0], [Vector3(1, 0, 0), 2.0]]:
 		var out: Vector3 = w[0]
 		var wz: float = w[1]
-		var plants := [["Bush_Common", 1.6], ["Bush_Common_Flowers", 1.5], ["Flower_4_Group", 1.1], ["Flower_3_Group", 0.9],
-				["Grass_Common_Tall", 0.8], ["Plant_1_Big", 1.1], ["Flower_4_Group", 0.9], ["Bush_Common", 1.3],
-				["Grass_Wispy_Tall", 0.8], ["Flower_3_Group", 1.0], ["Fern_1", 1.2], ["Bush_Common_Flowers", 1.8]]
+		var plants := [["bush", 1.5], ["bush", 1.3], ["tulip", 0.55], ["daisy", 0.5],
+				["grass", 0.6], ["leafy", 0.9], ["tulip", 0.6], ["bush", 1.2],
+				["grass", 0.5], ["daisy", 0.55], ["fern", 1.0], ["tulip", 0.5], ["daisy", 0.45], ["bush", 1.7], ["tulip", 0.55], ["daisy", 0.5]]
 		for j in plants.size():
-			var d := rng.randf_range(4.9, 7.5)
-			var z := wz + rng.randf_range(-3.5, 3.5)
+			var d := rng.randf_range(6.2, 9.5)
+			var z := wz + rng.randf_range(-3.8, 3.8)
 			var yaw := rng.randf() * TAU
 			var size: float = plants[j][1] * rng.randf_range(0.85, 1.15)
 			if not _in_house(out * d + Vector3(0, 0, z), 0.8):
-				_deco(N + plants[j][0] + ".gltf", out * d + Vector3(0, -0.07, z), yaw, size)
+				beds.get_or_add(plants[j][0], []).append([out * d + Vector3(0, -0.07, z), yaw, size])
 	# auch hinter den anderen Wänden etwas Grün (sieht man durch die offene Fensterseite schräg)
 	for i in 16:
 		# auf einem Quadrat statt einem Kreis: sonst wachsen die Pflanzen auf den Diagonalen durch die Hausecken
@@ -504,11 +507,69 @@ func _build_garden() -> void:
 		var yaw := rng.randf() * TAU
 		var size := rng.randf_range(0.7, 1.4)
 		if not _in_house(Vector3(dir.x * d, 0, dir.y * d), 0.8):
-			_deco(N + ["Grass_Common_Tall", "Flower_3_Group", "Bush_Common_Flowers", "Clover_1"][i % 4] + ".gltf",
-				Vector3(dir.x * d, -0.07, dir.y * d), yaw, size)
-	if web:
-		for i in range(first, get_child_count()):
-			_tint(get_child(i), PLANTS_WEB_TINT)
+			beds.get_or_add(["grass", "bush", "daisy", "bush"][i % 4], []).append([Vector3(dir.x * d, -0.07, dir.y * d), yaw, size * (1.0 if i % 2 else 0.45)])
+	# [BloxBits, Ersatz]
+	var models := {"bush": ["rpg/bush", KK + "Bush_1_E_Color1.gltf"], "tulip": ["nature/flower_tulip_red", N + "Flower_3_Group.gltf"],
+		"daisy": ["nature/flower_daisy_a", N + "Flower_4_Group.gltf"], "grass": ["nature/grass_tuft_a", KK + "Grass_1_C_Color1.gltf"],
+		"leafy": ["nature/plant_leafy_a", N + "Plant_1_Big.gltf"], "fern": ["nature/fern_a", N + "Fern_1.gltf"]}
+	for kind in beds:
+		_many(Items.pick(models[kind][0], models[kind][1]), beds[kind], leaf)
+
+
+## Viele gleiche Modelle in einem Rutsch (MultiMesh: ein Zeichenaufruf je Teil statt einem je Stück).
+## spots: [[Ort der Unterseite, Drehung, Größe der längsten Seite], …]
+func _many(path: String, spots: Array, tint := 1.0, shadow := true) -> void:
+	var scene: Node = (load(path) as PackedScene).instantiate()
+	var b := Items.bounds(scene, Transform3D())
+	var foot := Transform3D(Basis(), -Vector3(b.get_center().x, b.position.y, b.get_center().z))
+	var list: Array = scene.find_children("*", "MeshInstance3D", true, false)
+	if scene is MeshInstance3D:
+		list.append(scene)
+	for m in list:
+		var mi := m as MeshInstance3D
+		var own := mi.transform
+		var up := mi.get_parent()
+		while up is Node3D:
+			own = (up as Node3D).transform * own
+			up = up.get_parent()
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mi.mesh
+		mm.instance_count = spots.size()
+		for i in spots.size():
+			var s: Array = spots[i]
+			var basis := Basis(Vector3.UP, s[1]).scaled(Vector3.ONE * (float(s[2]) / b.get_longest_axis_size()))
+			mm.set_instance_transform(i, Transform3D(basis, s[0]) * foot * own)
+		var node := MultiMeshInstance3D.new()
+		if tint != 1.0:
+			var dark := mi.mesh.duplicate() as Mesh
+			for i in dark.get_surface_count():
+				var src := mi.get_active_material(i) as BaseMaterial3D
+				if src != null:
+					var dup := src.duplicate() as BaseMaterial3D
+					dup.albedo_color = Color(dup.albedo_color * tint, dup.albedo_color.a)
+					dark.surface_set_material(i, dup)
+			mm.mesh = dark
+		node.multimesh = mm
+		if not shadow:
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(node)
+	scene.free()
+
+
+## Wie _many mit einem BloxBits-Modell; false, wenn die Dateien fehlen.
+func _bb_many(model: String, spots: Array, tint := 1.0, shadow := true) -> bool:
+	var path := Items.pick(model, "")
+	if path != "":
+		_many(path, spots, tint, shadow)
+	return path != ""
+
+
+## Bäume ums Haus: jeder dritte ein anderer
+func _trees(spots: Array) -> void:
+	var kinds := [Items.pick("rpg/tree_oak", KK + "Tree_1_A_Color1.gltf"), KK + "Tree_1_B_Color1.gltf"]
+	for n in 2:
+		_many(kinds[n], spots.filter(func(t): return (spots.find(t) % 3 == 2) == (n == 1)))
 
 
 ## Steht dort ein anderer Raum (oder der Garten)? Dann wächst dort nichts.
