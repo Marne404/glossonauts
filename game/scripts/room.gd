@@ -24,6 +24,7 @@ var _lamp: OmniLight3D
 var _fills: Array[OmniLight3D] = []
 var _notes: Array[Label3D] = []
 var _screen: ShaderMaterial
+var telly: Node3D          # tv.gd (nur im Wohnzimmer)
 var _dog: AnimationPlayer
 var _tw := {}
 
@@ -303,6 +304,9 @@ func _living() -> void:
 		l.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 		names.append(l)
 	_parts["movie_names"] = names
+	telly = preload("res://scripts/tv.gd").new()
+	add_child(telly)
+	telly.setup(self, _screen, names, screen.position)
 	# Sofa, Teppich, Tisch
 	_prop(F + "couch.gltf", SOFA_AT, PI, 2.7)
 	_block(Vector3(2.7, 1.1, 1.3), SOFA_AT + Vector3(0, 0.55, 0.05))
@@ -1028,11 +1032,8 @@ func show_state(what: String, v: int, instant := false) -> void:
 	var sec := 0.0 if instant else 0.45
 	match key + "/" + what:
 		"living/tv", "living/console":
+			# das Bild selbst stellt tv.gd
 			var tv := int(shown.get("tv", 0))
-			var mode := tv
-			if tv == 0 and int(shown.get("console", 0)) == 1:
-				mode = 5
-			_screen.set_shader_parameter("mode", mode)
 			for i in 3:
 				(_parts["movie_names"][i] as Label3D).visible = tv == 1
 				(things["movie%d" % (i + 1)] as StaticBody3D).collision_layer = L_DOOR if tv == 1 else 0

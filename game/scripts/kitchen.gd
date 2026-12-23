@@ -2190,7 +2190,12 @@ func _reach_fx(who: int, point: Vector3) -> void:
 
 func _show_reach(who: int, point: Vector3) -> void:
 	if who == my_id:
-		player.reach(point, 0.35)
+		# mit der Fernbedienung zeigt man auf den Fernseher, statt nach ihm zu greifen
+		var mine := held_by(my_id)
+		if mine and items[mine]["id"] == "tilekontrol" and house.is_tv(point):
+			player.press()
+		else:
+			player.reach(point, 0.35)
 	elif peers.has(who):
 		peers[who]["reach"] = point
 		peers[who]["reach_time"] = 0.5
@@ -2922,6 +2927,8 @@ func _physics_process(delta: float) -> void:
 ## Wo das Wort steht: bei kleinen Dingen ruhig über ihrer Mitte, bei großen (Türen) am angeschauten Punkt.
 func _label_point(hit: Dictionary) -> Vector3:
 	var body := hit.collider as Node3D
+	if body != null and body.has_meta("label_at"):
+		return body.to_global(body.get_meta("label_at"))
 	if body != null:
 		for c in body.get_children():
 			var cs := c as CollisionShape3D

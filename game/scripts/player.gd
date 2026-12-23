@@ -18,6 +18,7 @@ const EYE := 1.6
 signal stepped
 const MOUSE_SENS := 0.002
 const GRAVITY := 9.8
+const PRESS := 0.42
 ## Ruhelage der Hände relativ zur Kamera (links, rechts)
 const REST := [Vector3(-0.25, -0.25, -0.44), Vector3(0.24, -0.24, -0.45)]
 
@@ -38,6 +39,7 @@ const PAD_DEADZONE := 0.2
 var hands: Array[Node3D] = []
 var hand_goal := Vector3.INF   # Weltpunkt, nach dem die rechte Hand greift
 var hand_time := 0.0
+var press_time := 0.0          # drückt gerade einen Knopf auf dem, was sie hält (press)
 ## Hält die rechte Hand gerade etwas? (setzt kitchen.gd)
 var holding := false
 ## Haut- und Ärmelfarbe wie bei der eigenen Spielfigur (Scout, siehe kitchen.gd)
@@ -157,6 +159,11 @@ func reach(point: Vector3, seconds := 0.45) -> void:
 	hand_time = seconds
 
 
+## Die rechte Hand hält etwas nach vorn und drückt darauf einen Knopf (Fernbedienung).
+func press() -> void:
+	press_time = PRESS
+
+
 func _process(delta: float) -> void:
 	var look := Vector2.ZERO
 	if touch != null and touch.active():
@@ -170,6 +177,7 @@ func _process(delta: float) -> void:
 		pitch = clampf(pitch - look.y, -1.2, 1.2)
 		camera.rotation.x = pitch
 	hand_time -= delta
+	press_time = maxf(press_time - delta, 0.0)
 	# leichtes Atmen und Mitschwingen beim Gehen
 	_t += delta
 	var walk := clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
@@ -195,11 +203,15 @@ func _process(delta: float) -> void:
 			var local := camera.to_local(hand_goal)
 			# Armlänge begrenzen, damit die Hand am Arm bleibt
 			target = REST[i] + (local - REST[i]).limit_length(0.75)
+		if i == 1 and press_time > 0.0 and hand_time <= 0.0:
+			target += Vector3(-0.045, 0.045, -0.055) * smoothstep(0.0, 0.16, press_time)
 		hands[i].position = hands[i].position.lerp(target, 1.0 - exp(-14.0 * delta))
 		var part: Dictionary = _hand_parts[i]
 		var reaching := i == 1 and hand_time > 0.0
 		var hold := i == 1 and holding and not reaching
 		var curl_goal := 0.05 if reaching else (0.62 if hold else 0.28)
+		if hold and press_time > 0.12 and press_time < 0.3:
+			curl_goal = 1.0
 		part["curl"] = lerpf(part["curl"], curl_goal, 1.0 - exp(-12.0 * delta))
 		_apply_curl(part, part["curl"])
 		var pivot: Node3D = part["pivot"]
