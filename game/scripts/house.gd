@@ -29,7 +29,7 @@ const POSES := {
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
-const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07, "hands": 0.03}
+const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
 ## kitchen.gd
 var k: Node3D
@@ -384,11 +384,7 @@ func _night() -> void:
 	var sunny := _dim >= 0.5
 	_sun.light_color = _day["sun_color"] if sunny else NIGHT["moon_color"]
 	_sun.light_energy = float(_day["sun"]) * smoothstep(0.5, 1.0, _dim) if sunny else float(NIGHT["moon"]) * (1.0 - smoothstep(0.0, 0.5, _dim))
-	# die eigenen Hände leuchten sonst im Dunkeln
-	for m: ShaderMaterial in [k.player._skin_mat, k.player._sleeve_mat]:
-		if not _day.has("hands"):
-			_day["hands"] = m.get_shader_parameter("emission")
-		m.set_shader_parameter("emission", lerpf(NIGHT["hands"], _day["hands"], day))
+	k.player.set_dark(1.0 - day)
 
 
 ## Animationen des laufenden Auftrags: vergleicht den Stand mit dem zuletzt gezeigten und ruft die passenden Stellen
