@@ -32,7 +32,7 @@ const EMOTES := ScoutEmotes.EMOTES
 const DEFAULT_WHEEL := ScoutEmotes.DEFAULT_WHEEL
 
 enum Pose { STAND, CROUCH, SIT, LIE, SWIM, CLIMB }
-enum Mood { NORMAL, TIRED, KNOCKED_OUT, ASLEEP, JOY, EFFORT, SCARED, COLD, HOT, DANCE }
+enum Mood { NORMAL, TIRED, KNOCKED_OUT, ASLEEP, JOY, EFFORT, SCARED, COLD, HOT, DANCE, FRESH }
 
 # Proportions (meters, feet at y = 0, facing -Z)
 const HIP_Y := 0.58
@@ -2011,6 +2011,10 @@ func _face_base() -> Dictionary:
 			f["brow_a"] = -0.6
 			f["blush"] = 1.0
 			f["sweat"] = 1.0
+		Mood.FRESH:
+			f["eyes"] = "happy"
+			f["brow_r"] = 0.5
+			f["blush"] = 0.3
 		Mood.DANCE:
 			f["eyes"] = "happy"
 			f["mouth"] = "grin"
