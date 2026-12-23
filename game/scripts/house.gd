@@ -327,7 +327,7 @@ func _look_around(force := false) -> void:
 	elif here == "living":
 		vis["garden"] = true
 	for l in _links:
-		if k.world.doors[l[2]]["is_open"]:
+		if k.world.doors[l[2]]["is_open"] or (k.doors_fx != null and k.doors_fx.ajar(l[2])):
 			_seen[l[2]] = now + 500
 		if int(_seen.get(l[2], 0)) > now:
 			if l[0] == here:

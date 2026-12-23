@@ -52,6 +52,8 @@ var doors: Array[Dictionary] = []
 var common: Array[Node] = []
 ## Eine Tür, Schublade, Klappe oder der Wasserhahn bewegt sich (nicht beim sofortigen Setzen)
 signal door_moved(index: int, open: bool)
+## Bewegt Kühlschrank, Schubladen, Schränke und Zimmertüren (kitchen_fx/tueren.gd)
+var mover: Node = null
 const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
 ## Das Abtropfgestell mit den Tellern
 const RACK_POS := Vector3(0.5, COUNTER_Y, -3.74)
@@ -183,6 +185,9 @@ func set_door(index: int, open: bool, instant := false) -> void:
 	d["is_open"] = open
 	for node in d.get("show", []):
 		node.visible = open
+	if mover != null and mover.moves(index):
+		mover.start(index, open, instant)
+		return
 	for entry in d["nodes"]:
 		var node: Node3D = entry["node"]
 		var prop: String = {"hinge": "rotation:y", "drawer": "position:z", "flap": "rotation:x", "knob": "rotation:z"}[d["type"]]
