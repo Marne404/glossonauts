@@ -11,8 +11,31 @@
   Der Zustand (`npcs[..]["at"]`) gilt sofort, der Körper kommt nach: bis zu ~3 s vom Stehen bis zum Liegen. In Aufträgen deshalb `settled()`/`posture()`
   fragen, Orte am Körper über `body_point()` holen (gehen im Sitzen und Liegen mit; `at_scout()` stimmt nur im Stehen und ungefähr im Sitzen),
   Blick `look_to()`, Gesicht `face_for()`, eigene Begrüßung oder eigener Jubel: `quiet()`.
-- **Eigene Hände** (Ego-Sicht): `player.gd`. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`;
-  selbst gebaute Formen im BloxBits-Stil (geschnittene Stücke, Flaschen, Dosen) `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
+- **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
+  `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
+- **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
+
+## Hände führen (Küche und überall sonst)
+**Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem
+selbst in der Ego-Sicht, bei anderen am Scout, auf jedem Gerät und ohne Aufruf
+- solange `it["holder"]` jemand ist (auch während `it["busy"]`, also beim Waschen, Schneiden, Umrühren, Anrichten),
+- nach dem Loslassen (`holder = 0`, `busy = true`) noch 0,4 s: die Hand bringt das Ding auf den Weg und lässt dann los.
+
+Nur für alles andere gibt es einen Aufruf:
+```gdscript
+guide_all(who, uid, 2.0)                       # kitchen.gd, Host: Hand bleibt am schon losgelassenen Ding – bei allen (Beispiel: _pour)
+holding.guide(who, world.knife, 0.4, {"grip": "maxairi"})   # beliebiger Node, nur auf diesem Gerät: in _event()/_chop_fx aufrufen
+holding.guide(who, node, 0.5, {"hand": 0, "at": Vector3(0, 0.1, 0)})   # linke Hand (0) an einen Punkt des Nodes, z. B. den Schüsselrand
+holding.release(who)                           # früher loslassen
+```
+- `grip`: Name aus `grip.gd` (so wird das Ding gehalten). `pose`: `"grip"` wie beim Halten, `"over"` von oben gefasst; ohne Angabe passend.
+- Führt die rechte Hand etwas anderes (Messer), hält die linke von selbst das Ding fest, das gerade in Arbeit ist.
+- Wer in der Zeit etwas Neues nimmt, hat Vorrang: die Hand gleitet hinüber, das alte Ding macht allein weiter. Nichts muss aufgeräumt werden.
+- Nicht springen lassen: Ein Handgriff beginnt bei der Lage, die der Node gerade hat (`node.global_transform`), auch die Drehung.
+  `_hand_anchor(who)` liefert dazu die Mitte des Gehaltenen. Danach `busy = false`: das Ding kehrt weich in die Haltung zurück.
+- Das Ding steht aufrecht mit dem Ursprung in der Mitte seiner Unterseite; Flaschen dürfen kippen, die Faust kippt mit.
+- Neues Ding: meist genügt nichts (liegt auf der Hand); sonst eine Zeile in `grip.gd`. Ansehen: `ONLY=bala,piato FPS=1 tools/film.sh hold_items`,
+  Abläufe `PART=take_put|throw|shards|doors|big|walk tools/film.sh hold_moves`, Handgriffe `tools/film.sh hold_actions` (`PEER=1`: eine andere Figur).
 
 ## Regeln
 - Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
@@ -29,7 +52,7 @@
 
 ## Prüfen (immer unsichtbar, nie ein Fenster öffnen)
 - `tools/film.sh living/nap [ordner]` filmt einen Auftrag, `tools/film.sh cut` ein Drehbuch aus `tests/films/cut.gd`. Danach die PNG-Bögen ansehen
-  (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
+  (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`, `SIZE=1024x768` Tablet, `SIZE=1600x740` Handy). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
 - `SHOW="items dishes room" SHOTS=/ordner tools/film.sh kitchen_models`: alle Küchendinge ganz und geschnitten, jedes Gericht Schritt für Schritt,
   die Küche aus jedem Blickwinkel, dazu Zeichenaufrufe. Kartenbilder neu machen: `tools/icons.gd` (Aufruf steht oben in der Datei).
 - `PART=sofa tools/film.sh figur` filmt nur den Körper (sofa, bed, shower, moods, sitmoods, greet, round; `CAM=…` für eine eigene Kamera).

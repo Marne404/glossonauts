@@ -1271,6 +1271,11 @@ func animate(delta: float) -> void:
 			var cs: Node3D = chest.get_node("ChestSpace")
 			var local: Vector3 = cs.global_transform.affine_inverse() * (hg["pos"] as Vector3)
 			arm[i] = _blend_arm(arm[i], reach(i, local, Vector2(-0.6 if hg.get("open", true) else 0.2, 0.0)), clampf(w, 0.0, 1.0))
+			# out of reach (sink, middle of the table): lean over, the face stays up
+			var far := clampf((Vector2(local.x - (0.205 if i == 1 else -0.205), local.z).length() - 0.36) / 0.35, 0.0, 1.0) * w
+			chest_rot.x -= 0.42 * far
+			hip_rot.x -= 0.3 * far
+			head_rot.x += 0.45 * far
 			# low things: bend down to them
 			var low := clampf((0.75 - local.y) / 0.6, 0.0, 1.0) * w
 			chest_rot.x -= 0.55 * low
