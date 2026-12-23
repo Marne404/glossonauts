@@ -22,7 +22,8 @@ var _thumbs: Array[MeshInstance3D] = []
 var _fly_t := -1.0                # Flug vom Spieler in seine Hände (<0: keiner)
 var _fly_from := Transform3D()
 var _fly_at := Vector3.ZERO
-var _busy_t := 0.0
+var _loose := false               # er ist unterwegs, niemand hält ihn
+var _not_mine := false            # … aber geworfen oder abgelegt
 var _weight := 0.0                # Nachfedern beim Fangen
 var _weight_v := 0.0
 var _on_t := INF                  # Zeit seit dem Einschalten, seit der Controller genommen ist, seit er ihn hat
@@ -189,8 +190,8 @@ func _controller() -> Dictionary:
 	return {}
 
 
-## Der Controller fliegt nicht aufs Sofa, sondern in seine Hände. Ein Wurf sieht im Stand genauso aus (busy, niemand hält ihn),
-## ist aber gleich viel schneller; darum zwei, drei Bilder abwarten.
+## Der Controller fliegt nicht aufs Sofa, sondern in seine Hände. Werfen und Ablegen sehen im Stand genauso aus (busy, niemand
+## hält ihn); übergeben wird er nur, wenn keiner ausholt und er sich geradewegs zum Sofa bewegt.
 func _catch(delta: float) -> void:
 	_weight_v += (-_weight * 260.0 - _weight_v * 16.0) * delta
 	_weight += _weight_v * delta
@@ -200,27 +201,36 @@ func _catch(delta: float) -> void:
 			_fly_t = -1.0
 			_weight_v = -1.1
 			k.sfx.play("pick", _rig.global_position)
-		elif _fly_t > 1.2:
-			# doch nicht übergeben (Auftrag gewechselt, Wurf)
+		elif _fly_t > 1.2 or not _has() and int(_controller().get("holder", 0)) == 0 and not _controller().get("busy", true):
+			# doch nicht übergeben
 			_fly_t = -1.0
 			house.fx_hides.erase(ID)
 		return
 	if _has() or not house.steps[key].has("1"):
 		house.fx_hides.erase(ID)
-		_busy_t = 0.0
+		_loose = false
 		return
 	var it := _controller()
 	if it.is_empty() or int(it["holder"]) != 0 or not it["busy"]:
-		_busy_t = 0.0
+		_loose = false
 		return
 	var node := it["node"] as Node3D
-	if _busy_t == 0.0:
+	if not _loose:
+		_loose = true
 		_fly_from = node.global_transform
-	_busy_t += delta
-	if _busy_t > 0.05 and _busy_t < 0.2 and node.global_position.distance_to(_fly_from.origin) < 3.0 * _busy_t:
-		_fly_from = node.global_transform
-		_fly_t = 0.0
-		house.fx_hides[ID] = true
+		_not_mine = not (k.holding.swings as Dictionary).is_empty()
+	var to: Vector3 = house._place_of(key, "sofa") - _fly_from.origin
+	var way := node.global_position - _fly_from.origin
+	to.y = 0.0
+	way.y = 0.0
+	if _not_mine or way.length() < 0.07:
+		return
+	if to.length() > 0.4 and way.angle_to(to) > 0.15:
+		_not_mine = true
+		return
+	_fly_from = node.global_transform
+	_fly_t = 0.0
+	house.fx_hides[ID] = true
 
 
 func _sit_and_play(delta: float) -> void:

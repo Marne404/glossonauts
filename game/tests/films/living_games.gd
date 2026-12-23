@@ -65,15 +65,18 @@ func _wild(c: Vector3) -> void:
 	f.mark("werfen")
 	f.req("throw", [0.3, 0.1, 1.0])
 	await f.wait(2.0)
+	f.mark("aufheben, auf den Tisch legen")
+	await _pick()
+	f.player(c + Vector3(-0.9, 0, -2.3), c + Vector3(0.35, 0.95, -0.75))
+	await f.wait(1.0)
+	f.req("place", [c.x - 1.0, 0.47, c.z - 1.4])
+	await f.wait(1.5)
 	f.mark("Kissen aufs Sofa")
 	await f.hold("maxilari")
 	await f.use("living", "sofa", 1.5)
 	f.mark("Controller, zweimal aufs Sofa")
-	for uid in f.k.items:
-		if f.k.items[uid]["id"] == "xeiristirio":
-			f.k.player.global_position = f.k.items[uid]["node"].global_position + Vector3(0, 0, -0.9)
-			f.req("pick", uid)
-			break
+	await _pick()
+	f.player(c + Vector3(-0.9, 0, -2.3), c + Vector3(0.35, 0.95, -0.75))
 	await f.wait(0.6)
 	f.req("use", "living/sofa")
 	f.req("use", "living/sofa")
@@ -90,3 +93,15 @@ func _wild(c: Vector3) -> void:
 	await f.wait(3.0)
 	if not f.h.fx_hides.is_empty():
 		print("FILM_ERROR bleibt unsichtbar: ", f.h.fx_hides)
+
+
+## Den herumliegenden Controller aufheben
+func _pick() -> void:
+	for uid in f.k.items:
+		if f.k.items[uid]["id"] == "xeiristirio":
+			f.k.player.global_position = f.k.items[uid]["node"].global_position * Vector3(1, 0, 1) + Vector3(0, 0, -0.9)
+			f.req("pick", uid)
+			break
+	await f.wait(0.5)
+	if f.held() != "xeiristirio":
+		print("FILM_ERROR nicht aufgehoben: ", f.k.hud.feedback.text)
