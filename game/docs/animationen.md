@@ -10,7 +10,8 @@
   Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.
   Der Zustand (`npcs[..]["at"]`) gilt sofort, der Körper kommt nach: bis zu ~3 s vom Stehen bis zum Liegen. In Aufträgen deshalb `settled()`/`posture()`
   fragen, Orte am Körper über `body_point()` holen (gehen im Sitzen und Liegen mit; `at_scout()` stimmt nur im Stehen und ungefähr im Sitzen),
-  Blick `look_to()`, Gesicht `face_for()`, eigene Begrüßung oder eigener Jubel: `quiet()`.
+  im Stehen hindrehen `turn_to()`, Blick `look_to()`, Gesicht `face_for()`, eigene Begrüßung oder eigener Jubel: `quiet()`.
+- **Gartenfenster:** `scripts/house_window.gd` (Flügel, Griff, wehende Vorhänge; folgt nur dem Zustand `living/window`).
 - **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
