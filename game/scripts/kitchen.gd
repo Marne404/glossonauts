@@ -32,6 +32,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const Giessen := preload("res://scripts/kitchen_fx/giessen.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -208,6 +209,7 @@ func _ready() -> void:
 	for layer in [hud, wardrobe, books]:
 		for b in layer.find_children("*", "BaseButton", true, false):
 			(b as BaseButton).pressed.connect(sfx.play.bind("ui"))
+	Giessen.warm(self)
 	house = House.new()
 	house.k = self
 	add_child(house)
@@ -1659,6 +1661,15 @@ func _put_into(who: int, uid: int, vuid: int) -> void:
 ## Flasche, Streuer oder Glas: über das Gefäß halten, kippen und gießen bzw. schütteln, dann zurückstellen.
 func _pour(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
 	var it: Dictionary = items[uid]
+	if Ing.style(id) == "pour":
+		# läuft auf jedem Gerät für sich (kitchen_fx/giessen.gd); hier entscheidet nur noch arrive
+		var giver: int = it["holder"]
+		var fx := Giessen.start(self, giver, uid, at)
+		if fx != null:
+			fx.arrive = arrive
+		if online_role == "host":
+			net.send({"ev": ["giessen", _r(at.x), _r(at.y), _r(at.z), "%d|%d" % [giver, uid]]})
+		return
 	var node: RigidBody3D = it["node"]
 	var style := Ing.style(id)
 	var h: float = it.get("h", 0.15)
@@ -2211,6 +2222,9 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("break", at)
 			var p := (extra + "|0|0").split("|")
 			_shards(at, float(p[0]), Vector3(float(p[1]), 0, float(p[2])))
+		"giessen":
+			var p := (extra + "|0").split("|")
+			Giessen.start(self, int(p[0]), int(p[1]), at)
 		"wash":
 			sfx.play("pour", at, 0.15)
 			_drops(at, 10, 0.7)
@@ -3108,7 +3122,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 				it["node"].rotation = Vector3(PI / 2.0, 0, 0)
 				rack_from = -1
 		it["node"].collision_layer = 2 if it["holder"] == 0 and not it["busy"] else 0
-		if it["holder"] == 0 or it["busy"]:
+		if (it["holder"] == 0 or it["busy"]) and not it.get("led", false):
 			var pos := _vec(e, 5)
 			var rot := _vec(e, 8)
 			var node: Node3D = it["node"]

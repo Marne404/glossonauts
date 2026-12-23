@@ -36,13 +36,14 @@ var swings := {}
 
 ## Die Hand von `who` hält `node` fest (auch wenn er sich bewegt oder kippt), bis `seconds` um sind.
 ## opts: hand (1 = rechts, 0 = links), grip (Name aus grip.gd, z. B. "maxairi"), at (Griffpunkt im Node),
-##       pose ("grip" = wie beim Halten, "over" = von oben gefasst; ohne Angabe passend zum Griff)
+##       pose ("grip" = wie beim Halten, "over" = von oben gefasst; ohne Angabe passend zum Griff),
+##       step (so weit darf eine andere Figur dafür herantreten, Meter)
 func guide(who: int, node: Node3D, seconds: float, opts := {}) -> void:
 	var grip: Dictionary = Grip.HANDLE
 	if opts.has("grip"):
 		grip = Grip.of(opts["grip"]) if opts["grip"] is String else opts["grip"]
 	guides["%d:%d" % [who, int(opts.get("hand", 1))]] = {"node": node, "at": opts.get("at", Vector3.INF), "grip": grip, "left": seconds,
-		"pose": str(opts.get("pose", ""))}
+		"pose": str(opts.get("pose", "")), "step": float(opts.get("step", 0.33))}
 
 
 ## Wie guide(), für ein Ding aus k.items.
@@ -229,7 +230,7 @@ func _pose(who: int, delta: float) -> void:
 		if not goals[h].is_empty() and goals[h].get("away", true) and h == (1 if not goals[1].is_empty() else 0):
 			var base: Vector3 = p["pos"] + Basis(Vector3.UP, p["yaw"]) * Vector3(0.2 if h == 1 else -0.2, 0, 0)
 			var to: Vector3 = (goals[h]["touch"] - base) * Vector3(1, 0, 1)
-			step = to.normalized() * clampf(to.length() - 0.4, 0.0, 0.33)
+			step = to.normalized() * clampf(to.length() - 0.4, 0.0, goals[h].get("step", 0.33))
 	p["step"] = (p.get("step", Vector3.ZERO) as Vector3).lerp(step, 1.0 - exp(-9.0 * delta))
 	for h in 2:
 		scout.hand_goal[h] = {"pos": goals[h]["touch"], "w": 1.0, "open": goals[h].get("open", false)} if not goals[h].is_empty() else {}
@@ -264,6 +265,7 @@ func _guided(who: int, h: int, gd: Dictionary) -> Dictionary:
 		var m := 1.0 if gd["pose"] == "grip" or (gd["pose"] == "" and (g["stand"] or g["kind"] == "fist")) else 0.0
 		out = _on_item(who, h, node.global_transform.orthonormalized(), g, 1.0, m)
 	out["key"] = node.get_instance_id()
+	out["step"] = gd["step"]
 	return out
 
 
