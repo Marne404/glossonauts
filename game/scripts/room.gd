@@ -936,8 +936,7 @@ func _garden() -> void:
 		var front := Vector3(-1.0, 0, -0.8).normalized()
 		apples.sort_custom(func(a, b): return _to_world(a).origin.dot(front) > _to_world(b).origin.dot(front))
 		# die drei vordersten an die Plätze 3, 4, 5
-		for i in 3:
-			apples.insert(3 + i, apples.pop_front() if i == 0 else apples.pop_at(0))
+		apples = apples.slice(3, 6) + apples.slice(0, 3) + apples.slice(6)
 	else:
 		_deco(N + "CommonTree_1.gltf", TREE_AT + Vector3(0, -0.05, 0), 0.7, 4.6)
 		for i in 9:
@@ -1181,9 +1180,7 @@ func show_state(what: String, v: int, instant := false) -> void:
 				n += 1
 			_soil_look("soil_earth", v == 2, sec)
 		"garden/apples":
-			for i in (_parts["apples"] as Array).size():
-				# die vordersten drei werden gepflückt
-				(_parts["apples"][i] as Node3D).visible = not i in [3, 4, 5].slice(0, v)
+			pass   # die Äpfel zeigt garden_tree.gd
 		"garden/dogbowl":
 			(_parts["food"] as Node3D).visible = v == 1
 			if _dog != null:

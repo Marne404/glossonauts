@@ -10,6 +10,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Room := preload("res://scripts/room.gd")
 const MissionFx := preload("res://scripts/missions/mission_fx.gd")
 const NpcMotion := preload("res://scripts/npc_motion.gd")
+const GardenTree := preload("res://scripts/missions/garden_tree.gd")
 const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const HouseWindow := preload("res://scripts/house_window.gd")
 const SAVE := "user://house.cfg"
@@ -25,7 +26,7 @@ const POSES := {
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -2.2), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
-	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}]},
+	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}]},
 }
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
@@ -74,6 +75,7 @@ var fx := {}                # Raum -> Animationen des laufenden Auftrags (missio
 var fx_hides := {}
 var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
 var _synced := false         # als Gast schon einen Stand bekommen
+var tree: Node3D             # der Apfelbaum im Garten (garden_tree.gd)
 var _turn := {}              # zählt mit, wie oft ein Auftrag begonnen hat (späte Handgriffe verfallen)
 
 
@@ -93,6 +95,9 @@ func _ready() -> void:
 		add_child(r)
 		rooms[key] = r
 		_make_npc(key)
+	tree = GardenTree.new()
+	rooms["garden"].add_child(tree)
+	tree.setup(self)
 	_build_walls()
 	_build_outside()
 	for n in k.get_children():
@@ -584,8 +589,11 @@ func decorate(id: String, visual: Node3D) -> void:
 		"kalathi":
 			for i in int(state["garden"]["apples"]):
 				var h := Node3D.new()
+				h.name = "Milo%d" % i
+				h.visible = tree.landed(i)
 				h.position = Vector3(cos(i * 2.1) * 0.065, 0.1 if visual.find_child("Basket", true, false) == null else 0.055, sin(i * 2.1) * 0.075)
 				h.rotation = Vector3(0.3 * (i - 1), i * 1.7, 0.2)
+				h.set_meta("rest", h.position)
 				visual.add_child(h)
 				Items.fit(h, Items.pick("food/apple", K + "apple.glb"), 0.125)
 
@@ -701,6 +709,8 @@ func _check(key: String) -> void:
 		"set":
 			var what := str(step["thing"])
 			var v := int(state[key][what])
+			if what == "apples" and tree.busy():
+				return   # erst wenn der Apfel im Korb liegt
 			if (step["is"] as Array).has(v):
 				_mark(key, i, int(_touched.get(key + "/" + what, 0)))
 
@@ -975,12 +985,13 @@ func _use_freely(who: int, key: String, what: String, uid: int, held: String) ->
 			var n := int(state[key]["apples"])
 			if held != "kalathi":
 				k._nope(who, "Πάρε πρώτα το καλάθι!")
+				k._event_all("apple", Vector3.ZERO, "basket")
 			elif n >= 3:
 				k._nope(who, "Το καλάθι είναι γεμάτο!")
+				k._event_all("apple", Vector3.ZERO, "full")
 			else:
 				_put(key, "apples", n + 1, who)
 				k._tell(who, Rooms.APPLES[n + 1])
-				k._event_all("apple", rooms[key].to_global(rooms[key].spots["tree"]))
 				_changed(key)
 		"hose":
 			if held == "potistiri":
