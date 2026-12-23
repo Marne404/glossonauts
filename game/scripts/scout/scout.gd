@@ -162,6 +162,8 @@ var _att_w := 0.0
 var world_state := {}
 ## the hands (Hands): per hand {"pos": world point, "w": 0..1, "open": bool}; empty = the animation decides
 var hand_goal: Array = [{}, {}]
+## Oberkörper zusätzlich neigen (Bogenmaß, x < 0 = nach vorn, z. B. übers Waschbecken); setzt ein Auftrag
+var bow := Vector3.ZERO
 ## Haltung von außen (npc_motion.gd) bei SIT und LIE: pelvis (Hüfte, Ort in Figurkoordinaten), yaw / recline / roll (Drehung,
 ## Zurücklehnen und Rollen des ganzen Körpers um die Hüfte), hip, chest, head (Winkel), leg [[Oberschenkel, Knie] ×2] (Oberschenkel gegen
 ## die Senkrechte: PI/2 = waagerecht nach vorn), arm [[…] ×2], feet = Füße stehen am Boden. Leer = Haltung wie bisher.
@@ -170,6 +172,9 @@ var body := {}
 var ground_fn := Callable()
 ## so viel höher heben die Füße beim Gehen (über eine Schwelle)
 var step_lift := 0.0
+## Kleiner Hüpfer (m, jedes Bild gesetzt; die Füße kommen mit) und auf die Zehenspitzen (0..1)
+var hop := 0.0
+var toes := 0.0
 ## true: nach dem Drehen stellt die Figur die Füße wieder ordentlich unter sich
 var tidy_feet := false
 ## Eigene Bewegung eines Auftrags im Stehen, statt der Stimmung (z. B. Tanzen): func(arm, face, fx, moving) -> Dictionary wie
@@ -1332,8 +1337,15 @@ func animate(delta: float) -> void:
 			face["mouth"] = "teeth"
 			face["brow_a"] = 0.7
 	var wm := _world_moods(delta, face)
+	chest_rot += bow * 0.6
+	hip_rot += bow * 0.4
 	chest_rot.x += wm.x
 	head_rot.x += wm.y
+
+	if standing and on_floor and (hop > 0.0 or toes > 0.0):
+		rig_pos.y += hop + 0.045 * toes
+		for i in 2:
+			feet_fx[i] += Vector2(hop, -0.45 * toes - 1.6 * minf(hop, 0.25))
 
 	# emotes override arms, legs, head and face (blended in and out)
 	if _emote != "":

@@ -7,6 +7,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
 const Dog := preload("res://scripts/dog.gd")
 const AlarmClock := preload("res://scripts/alarm_clock.gd")
+const TapWater := preload("res://scripts/tap_water.gd")
 const HO := "res://assets/house/"
 const SOIL := Color(0.42, 0.27, 0.17)
 
@@ -19,6 +20,8 @@ var things := {}
 var shown := {}
 ## Wohin eine Wirkung gehört (Hände am Waschbecken, Blumen …): Kennwort -> Ort im Raum
 var spots := {}
+## Bad: das Wasser am Waschbecken (tap_water.gd). Aufträge melden mit water.hit(höhe), was unter dem Strahl ist.
+var water: TapWater
 
 var _t := 0.0
 var _parts := {}         # Kennwort -> Knoten (oder Liste)
@@ -51,8 +54,6 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_t += delta
-	if key == "bathroom":
-		_steam_tick()
 
 
 # ---------------------------------------------------------------- Hilfen
@@ -659,10 +660,12 @@ func _bathroom() -> void:
 	# Spiegel: Holzrahmen mit Glas (das Modell aus dem Möbelpaket sah vor der hellen Wand aus wie ein Brett)
 	_picture(F + "pictureframe_medium.gltf", Vector3(0, 1.32, -2.93), 0.0, 1.05, "")
 	thing("mirror", Vector3(0.8, 1.0, 0.12), Vector3(0, 1.85, -2.9))
-	var stream := Items.disc(self, 0.012, 0.17, BASIN_AT + Vector3(0, 0.875, -0.02), Color(0.7, 0.9, 1.0, 0.75))
-	stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	stream.visible = false
-	_parts["stream"] = stream
+	water = TapWater.new()
+	water.position = BASIN_AT + Vector3(0, 0.947, -0.012)
+	water.depth = 0.166
+	water.pool_at = Vector3(0, 0, 0.038)
+	water.sfx = k.sfx
+	add_child(water)
 	# Zwei Schränkchen mit allem fürs Waschen
 	for x in [-1.0, 1.0]:
 		var at := Vector3(x, 0, -2.62)
@@ -813,12 +816,6 @@ func _rain(at: Vector3) -> CPUParticles3D:
 	return p
 
 
-func _steam_tick() -> void:
-	var stream := _parts["stream"] as Node3D
-	if stream.visible:
-		stream.scale = Vector3(1.0 + sin(_t * 37.0) * 0.12, 1.0, 1.0 + cos(_t * 29.0) * 0.12)
-
-
 # ---------------------------------------------------------------- Ο κήπος
 
 const TREE_AT := Vector3(4.9, 0, 1.0)
@@ -856,11 +853,12 @@ func _garden() -> void:
 				var c := (i - (n - 1) / 2.0) * span
 				var h := _deco(HO + "fence.glb", Vector3(c, 0, f[2]) if f[1] == "x" else Vector3(f[2], 0, c), 0.0 if f[1] == "x" else PI / 2.0, span)
 				h.scale = Vector3(1.0, 0.62, 0.62)
-	solid(self, Vector3(16.6, 3, 0.3), Vector3(0, 1.5, 5.75))
+	# low: so hoch sieht der Zaun aus, darüber fliegt ein Ball hinweg (ball.gd)
+	solid(self, Vector3(16.6, 3, 0.3), Vector3(0, 1.5, 5.75)).set_meta("low", 1.1)
 	for side in [-1.0, 1.0]:
-		solid(self, Vector3(0.3, 3, 11.8), Vector3(side * 8.15, 1.5, 0))
+		solid(self, Vector3(0.3, 3, 11.8), Vector3(side * 8.15, 1.5, 0)).set_meta("low", 1.1)
 	# rechts neben dem Haus: Hecke
-	solid(self, Vector3(4.2, 3, 0.4), Vector3(6.2, 1.5, -5.5))
+	solid(self, Vector3(4.2, 3, 0.4), Vector3(6.2, 1.5, -5.5)).set_meta("low", 1.3)
 	var hedge: Array = []
 	for i in 5:
 		hedge.append([Vector3(4.75 + i * 0.78, -0.12, -5.4 + 0.08 * (i % 2)), i * 1.3, 1.35 + 0.15 * (i % 2)])
@@ -909,7 +907,9 @@ func _garden() -> void:
 			earth.position = at + Vector3(0, 0.03, 0)
 			add_child(earth)
 			_parts[str(b[1]) + "_earth"] = earth.material_override
-		_block(Vector3(2.4, 0.5, 1.25), at + Vector3(0, 0.25, 0))
+		# das leere Beet nur so hoch wie sein Rand: Der Ball rollt darüber
+		var up := 0.5 if b[1] == "flowers" else 0.22
+		_block(Vector3(2.4, up, 1.25), at + Vector3(0, up * 0.5, 0))
 		thing(b[1], Vector3(2.4, 0.6 if b[1] == "flowers" else 0.3, 1.25), at + Vector3(0, 0.3 if b[1] == "flowers" else 0.15, 0))
 		spots[b[1]] = at + Vector3(0, 0.45, 0)
 	_parts["flowers_mats"] = {}
@@ -938,8 +938,7 @@ func _garden() -> void:
 		var front := Vector3(-1.0, 0, -0.8).normalized()
 		apples.sort_custom(func(a, b): return _to_world(a).origin.dot(front) > _to_world(b).origin.dot(front))
 		# die drei vordersten an die Plätze 3, 4, 5
-		for i in 3:
-			apples.insert(3 + i, apples.pop_front() if i == 0 else apples.pop_at(0))
+		apples = apples.slice(3, 6) + apples.slice(0, 3) + apples.slice(6)
 	else:
 		_deco(N + "CommonTree_1.gltf", TREE_AT + Vector3(0, -0.05, 0), 0.7, 4.6)
 		for i in 9:
@@ -1144,7 +1143,9 @@ func show_state(what: String, v: int, instant := false) -> void:
 		"bedroom/alarm":
 			(_parts["clock"] as AlarmClock).show_hour(v, instant)
 		"bathroom/tap":
-			(_parts["stream"] as Node3D).visible = v == 1
+			if instant:
+				water.snap(v == 1)
+			water.on = v == 1
 		"bathroom/shower":
 			(_parts["steam"] as CPUParticles3D).emitting = v == 1
 			(_parts["rain"] as CPUParticles3D).emitting = v == 1
@@ -1187,9 +1188,7 @@ func show_state(what: String, v: int, instant := false) -> void:
 				n += 1
 			_soil_look("soil_earth", v == 2, sec)
 		"garden/apples":
-			for i in (_parts["apples"] as Array).size():
-				# die vordersten drei werden gepflückt
-				(_parts["apples"][i] as Node3D).visible = not i in [3, 4, 5].slice(0, v)
+			pass   # die Äpfel zeigt garden_tree.gd
 		"garden/dogbowl":
 			# voll: der Hund frisst ihn leer (wer später dazukommt, sieht den leeren Napf und den satten Hund)
 			if v == 1 and not instant and not dog.by_hand:
