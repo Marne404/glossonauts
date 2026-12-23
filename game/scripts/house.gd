@@ -68,8 +68,6 @@ var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
 var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
 var fx_hides := {}
-## Kleidung, die gerade jemand anhat: ihr Platz im Schrank ist leer (kitchen.gd)
-var fx_out := {}
 var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
 var _synced := false         # als Gast schon einen Stand bekommen
 var _turn := {}              # zählt mit, wie oft ein Auftrag begonnen hat (späte Handgriffe verfallen)
