@@ -1,6 +1,7 @@
 extends RefCounted
 ## Äpfel pflücken, wie es ein Kind sieht: Korb nehmen, vor dem Baum dreimal klicken, danach zu Sofia schauen.
-## CASE=play (Standard), fast (drei schnelle Klicks), empty (ohne Korb, dann voller Korb), peer (jemand anderes pflückt), state (nur der Stand kommt)
+## CASE=play (Standard), fast (drei schnelle Klicks), empty (ohne Korb, dann voller Korb), peer (jemand anderes pflückt), state (nur der Stand kommt),
+## walk (läuft beim Pflücken)
 ## CAM="x,y,z,zielx,ziely,zielz" (Raumkoordinaten) statt der eigenen Augen, CROWN=1: nur der Baum
 
 const APPLES := Vector3(4.3, 2.1, 0.5)
@@ -78,7 +79,14 @@ func run(film) -> void:
 	for i in (0 if case == "state" else 3):
 		f.mark("Klick %d" % (i + 1))
 		f.k.perform(who, "use", "garden/tree")
-		await f.wait(0.12 if case == "fast" else 1.3)
+		if case == "walk":
+			# läuft und dreht sich, während der Apfel fliegt
+			var to := STAND + Vector3(-0.5, 0, 0.7) * (i + 1)
+			for n in 30:
+				f.player(c + (STAND + Vector3(-0.5, 0, 0.7) * i).lerp(to, n / 30.0), c + APPLES + Vector3(0, -0.5, 0.8 * sin(n / 30.0 * TAU)))
+				await f.k.get_tree().process_frame
+		else:
+			await f.wait(0.12 if case == "fast" else 1.3)
 	if case == "fast":
 		await f.wait(1.5)
 	if case != "peer":
