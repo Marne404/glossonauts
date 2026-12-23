@@ -45,7 +45,7 @@ func _quatsch(f, c: Vector3) -> void:
 	f.mark("Buch nehmen, auf den Teppich legen")
 	await f.hold("vivlio")
 	await f.wait(0.6)
-	f.req("place", c + Vector3(0.1, 0.02, -1.5))
+	f.req("place", [c.x + 0.1, 0.02, c.z - 0.9])
 	await f.wait(1.2)
 	f.mark("wieder nehmen, doppelt geben")
 	for uid in f.k.items:

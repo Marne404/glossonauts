@@ -58,6 +58,8 @@ var _page_t := 0.0
 var _flip := -1.0
 var _show := -1.0
 var _yaw := 0.0            # beim Herzeigen zum Zuschauer gedreht
+var _held := Transform3D()   # zuletzt in der Hand des Spielers: Lage und Größe (eigene Hände zeigen Dinge kleiner)
+var _held_s := 1.0
 var _hidden := false       # das Original ist unsichtbar, solange das Buch hier fliegt
 var _said := {}            # was auf dieser Doppelseite schon war
 var _wanted := 0.0         # so lange freut er sich schon auf das Buch in der Hand des Spielers
@@ -92,7 +94,9 @@ func act(what: String, _seconds: float) -> bool:
 	_hidden = true
 	scout.stop_emote()
 	_go("fly")
-	book.global_transform = from.global_transform.orthonormalized() * Transform3D(Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0)), Vector3(0, H * 0.5, W * 0.5))
+	# von dort, wo es eben noch in der Hand lag
+	var held := from.global_transform.orthonormalized() if _held == Transform3D() else _held
+	book.global_transform = held * Transform3D(Basis(Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0)), Vector3(0, H * 0.5, W * 0.5))
 	_from = book.global_transform
 	k.sfx.play("throw", from.global_position, 0.06, -3.0)
 	return true
@@ -103,6 +107,13 @@ func _hand_item() -> Node3D:
 		if k.items[uid]["id"] == "vivlio":
 			return k.items[uid]["node"]
 	return null
+
+
+func _size_of(item: Node3D) -> float:
+	for uid in k.items:
+		if k.items[uid]["node"] == item:
+			return (k.items[uid]["visual"] as Node3D).scale.x
+	return 1.0
 
 
 func _go(state: String) -> void:
@@ -140,13 +151,16 @@ func hands(delta: float) -> bool:
 
 ## Der Spieler hat das Buch: Νίκος schaut hin und freut sich.
 func _wait_for_it(delta: float) -> void:
+	var it := _hand_item()
+	if it != null:
+		_held = it.global_transform.orthonormalized()
+		_held_s = _size_of(it)
 	if _wanted <= 0.0 or _wanted > 3.0:
 		return
 	if _wanted == 0.001:
 		scout.play_emote("clap")
 		_face("glad", 1.8)
 	_wanted += delta
-	var it := _hand_item()
 	if it != null:
 		look_to(it.global_position + Vector3(0, 0.15, 0), 0.3)
 
@@ -156,7 +170,7 @@ func _flying() -> void:
 	var goal := _hug_xf()
 	var xf := _from.interpolate_with(goal, w)
 	xf.origin += Vector3.UP * sin(w * PI) * 0.16
-	book.global_transform = xf
+	book.global_transform = xf.scaled_local(Vector3.ONE * lerpf(_held_s, 1.0, w))
 	# beide Hände entgegenstrecken, dann zugreifen
 	var close := smoothstep(0.6, 1.0, w)
 	for i in 2:
@@ -191,8 +205,9 @@ func _to_lap() -> void:
 	xf.origin += node_dir(Vector3(0, 0.6, -0.4)) * sin(w * PI) * 0.07
 	book.global_transform = xf
 	for i in 2:
-		# während es sich dreht, stützen die Hände von unten
-		hand(i, _hug_grip(i).lerp(_read_grip(i), smoothstep(0.35, 0.9, w)) - Vector3(0, 0.05 * sin(w * PI), 0))
+		# während es sich dreht, wechseln die Hände unter dem Deckel entlang die Seite
+		var over := smoothstep(0.35, 0.9, w)
+		hand(i, _hug_grip(i).lerp(_read_grip(i), over) - book.global_basis.y * 0.085 * sin(over * PI))
 	look_to(book.global_transform * Vector3(W * 0.5, 0, 0), 0.3)
 	if _st >= LAP + 0.12:
 		_go("open")
@@ -207,7 +222,7 @@ func _opening() -> void:
 	# rechts fasst er den Deckel und führt ihn hinüber, links nimmt er ihn an
 	var rim := book.global_transform * (_left.transform * Vector3(-W * 0.97, -T * 0.4, H * 0.12))
 	var give := smoothstep(0.55, 0.8, w)
-	hand(1, rim.lerp(_read_grip(1), give))
+	hand(1, rim.lerp(_read_grip(1), give) + _around(give))
 	hand(0, (book.global_transform * Vector3(-0.01, -T * 0.6, H * 0.2)).lerp(_read_grip(0), give))
 	look_to(book.global_transform * Vector3(0, 0, 0), 0.3)
 	_head(Vector3(-0.1, 0, 0))
@@ -343,7 +358,7 @@ func _turn_page(delta: float) -> void:
 	book.global_transform = _lap_xf(1.0, bell(_flip, 1.0, 0.35))
 	var tip := _pose_leaf(f)
 	var g := smoothstep(0.0, 0.14, _flip) * (1.0 - smoothstep(0.5, 0.78, _flip))
-	hand(1, _read_grip(1).lerp(book.global_transform * (tip + Vector3(0, 0.012, H * 0.2)), g))
+	hand(1, _read_grip(1).lerp(book.global_transform * (tip + Vector3(0, 0.012, H * 0.2)), g) + (_around(g) if _flip > 0.4 else Vector3.ZERO))
 	hand(0, _read_grip(0))
 	_look_in_book(Vector3(lerpf(0.6, -0.5, smoothstep(0.1, 0.9, _flip)) * W, 0, 0))
 	if _flip >= 1.0:
@@ -366,7 +381,7 @@ func _hug_xf() -> Transform3D:
 	var cs := (scout.chest.get_child(0) as Node3D).global_transform
 	var b := cs.basis.orthonormalized() * Basis(Vector3.RIGHT, 0.1)
 	var y := 0.81
-	var front := Scout.torso_r(y) * Scout.TORSO_DZ + T * 0.5 + 0.006
+	var front := Scout.torso_r(y) * Scout.TORSO_DZ + T * 0.5 + 0.02
 	return Transform3D(b * Basis(Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(0, -1, 0)), cs * Vector3(W * 0.5, y, -front))
 
 
@@ -387,6 +402,11 @@ func _read_grip(i: int) -> Vector3:
 	if _open < 0.5 and i == 0:
 		return book.global_transform * Vector3(-0.01, -T * 0.4, H * 0.2)
 	return book.global_transform * Vector3(-W * 0.98 if i == 0 else W * 0.98, -T * 0.55, H * 0.2)
+
+
+## Umweg der rechten Hand zurück an den Rand: außen herum, nicht durch das Buch
+func _around(w: float) -> Vector3:
+	return book.global_basis * Vector3(0.09, 0.03, 0) * sin(clampf(w, 0.0, 1.0) * PI)
 
 
 ## Vor der Brust, die Seiten zu dem, der zuschaut
