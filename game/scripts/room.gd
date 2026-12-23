@@ -415,6 +415,7 @@ func _living() -> void:
 		_notes.append(n)
 	# Lichtschalter neben der Küchentür
 	_switch("light", Vector3(0.75, 1.25, -3.97), 0.0)
+	_moonlight(Vector3(-2.0, 2.0, 3.97), Vector3(1.35, 0.0, 0.75))
 	# Fenster zum Garten
 	thing("window", Vector3(1.7, 1.7, 0.3), Vector3(-2.0, 2.0, 4.1))
 	spots["window"] = Vector3(-2.0, 1.9, 4.0)
@@ -454,6 +455,50 @@ func _switch(id: String, at: Vector3, yaw: float) -> void:
 	var rocker := Items.box(h, Vector3(0.07, 0.12, 0.024), Vector3(0, 0, 0.014), UI.SUN)
 	_parts["rocker"] = rocker
 	thing(id, Vector3(0.3, 0.36, 0.14), at)
+
+
+## Mondschein, wenn das Licht aus ist (_lights): Schimmer auf der Scheibe, ein Fenster aus Licht auf dem Boden und ein Lichtkegel
+## ohne Schatten, der von dort die Umrisse zeigt. window = Mitte der Scheibe (Wand in +z), floor_at = Fleck am Boden.
+func _moonlight(window: Vector3, floor_at: Vector3) -> void:
+	var spot := SpotLight3D.new()
+	spot.position = window + Vector3(0, 0.5, -0.1)
+	spot.light_color = Color(0.55, 0.72, 1.0)
+	spot.spot_range = 8.5
+	spot.spot_angle = 45.0
+	spot.spot_angle_attenuation = 1.6
+	spot.spot_attenuation = 0.6
+	# bleibt immer an (nur ohne Kraft): sonst übersetzt der Browser beim ersten Dunkelwerden alle Shader des Raums neu
+	spot.light_energy = 0.0
+	add_child(spot)
+	spot.basis = Basis.looking_at(floor_at + Vector3(-0.5, 0.6, -0.6) - spot.position)
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	for y in 64:
+		for x in 64:
+			# vier Scheiben mit weichem Rand
+			var p := Vector2(absf(x - 31.5), absf(y - 31.5))
+			var a := smoothstep(1.0, 4.0, p.x) * smoothstep(1.0, 4.0, p.y) * (1.0 - smoothstep(24.0, 31.0, p.x)) * (1.0 - smoothstep(24.0, 31.0, p.y))
+			img.set_pixel(x, y, Color(1, 1, 1, a))
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.albedo_color = Color(0.5, 0.68, 1.0, 0.0)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# am Boden in Richtung des Mondlichts gestreckt
+	var away := Vector3(floor_at.x - window.x, 0, floor_at.z - window.z).normalized()
+	var panes: Array = []
+	for xf: Transform3D in [Transform3D(Basis(Vector3(1.5, 0, 0), Vector3(0, 1.5, 0), Vector3(0, 0, 1)), window + Vector3(0, 0, -0.02)),
+			Transform3D(Basis(Vector3(1.2, 0, 0), away * 1.9, Vector3.UP), Vector3(floor_at.x, 0.008, floor_at.z))]:
+		var q := MeshInstance3D.new()
+		q.mesh = QuadMesh.new()
+		q.transform = xf
+		q.material_override = mat
+		q.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		q.visible = false
+		add_child(q)
+		panes.append(q)
+	_parts["moon"] = [spot, mat, panes]
 
 
 # ---------------------------------------------------------------- Το υπνοδωμάτιο
@@ -1045,7 +1090,17 @@ func show_state(what: String, v: int, instant := false) -> void:
 		"living/light", "bedroom/lamp":
 			_lights(v == 1, sec)
 			if _parts.has("rocker"):
-				(_parts["rocker"] as Node3D).rotation.x = -0.18 if v == 1 else 0.18
+				# die Wippe kippt; im Dunkeln glimmt sie, damit man sie findet
+				var rocker := _parts["rocker"] as MeshInstance3D
+				var glim := rocker.material_override as StandardMaterial3D
+				glim.emission_enabled = true
+				glim.emission = Color(1.0, 0.72, 0.25)
+				glim.emission_energy_multiplier = 0.0 if v == 1 else 0.75
+				var tip := -0.24 if v == 1 else 0.24
+				if instant:
+					rocker.rotation.x = tip
+				else:
+					_ease("rocker", rocker, "rotation:x", tip, 0.09)
 		"living/cushion":
 			(_parts["cushion"] as Node3D).visible = v == 1
 		"bedroom/wardrobe":
@@ -1142,22 +1197,44 @@ func _soil_look(part: String, wet: bool, sec: float) -> void:
 		_ease(part, m, "albedo_color", c, 0.9)
 
 
-## Raumlicht an/aus (die Helligkeit draußen und das Umgebungslicht regelt house.gd).
+## Raumlicht an/aus (die Helligkeit draußen und das Umgebungslicht regelt house.gd). Beim Einschalten wird zuerst der Schirm
+## warm, dann breitet sich das Licht von der Lampe her aus.
 func _lights(on: bool, sec: float) -> void:
 	var list: Array = [_lamp]
 	list.append_array(_fills)
 	for i in list.size():
 		var l := list[i] as OmniLight3D
-		var e: float = l.get_meta("energy") if on else 0.0
-		if sec <= 0.0:
-			l.light_energy = e
-		else:
-			_ease("l%d" % i, l, "light_energy", e, sec)
+		_glide("l%d" % i, l, "light_energy", float(l.get_meta("energy")) if on else 0.0, sec * (1.0 if on else 0.6))
+	if on and sec > 0.0:
+		_lamp.omni_range = 3.0
+	_glide("lr", _lamp, "omni_range", 7.5, sec * 1.4)
 	for part in ["shade", "shade2"]:
-		for m in _parts.get(part, []):
-			(m as BaseMaterial3D).emission_energy_multiplier = float(m.get_meta("energy")) if on else 0.0
+		for i in (_parts.get(part, []) as Array).size():
+			var m := _parts[part][i] as BaseMaterial3D
+			_glide(part + str(i), m, "emission_energy_multiplier", float(m.get_meta("energy")) if on else 0.0, sec * (0.4 if on else 0.6))
 	if _parts.has("ceiling"):
-		(_parts["ceiling"] as StandardMaterial3D).emission_energy_multiplier = 0.42 if on else 0.02
+		_glide("ceiling", _parts["ceiling"], "emission_energy_multiplier", 0.42 if on else 0.0, sec * (1.2 if on else 0.6))
+
+	if _parts.has("moon"):
+		var moon: Array = _parts["moon"]
+		for pane in moon[2]:
+			(pane as Node3D).visible = not on or sec > 0.0
+		_glide("moon", moon[0], "light_energy", 0.0 if on else 1.1, sec * (0.6 if on else 1.5))
+		_glide("moon2", moon[1], "albedo_color:a", 0.0 if on else 0.3, sec * (0.6 if on else 1.5))
+		if on and sec > 0.0:
+			(_tw["moon2"] as Tween).tween_callback(func():
+				for pane in moon[2]:
+					(pane as Node3D).visible = false)
+
+
+## Wie _ease, aber mit sec = 0 sofort.
+func _glide(name: String, node: Object, prop: String, value: float, sec: float) -> void:
+	if sec > 0.0:
+		_ease(name, node, prop, value, sec)
+	else:
+		if _tw.has(name) and (_tw[name] as Tween).is_valid():
+			(_tw[name] as Tween).kill()
+		node.set_indexed(prop, value)
 
 
 ## Bild auf dem Puzzle-Tisch.
