@@ -218,8 +218,17 @@ func tick(delta: float) -> void:
 
 func hands(_delta: float) -> bool:
 	for i in 2:
-		scout.hand_goal[i] = {} if _goal[i] == Vector3.INF else {"pos": _goal[i], "w": 1.0, "open": _open}
+		scout.hand_goal[i] = {} if _goal[i] == Vector3.INF else {"pos": _near(i, _goal[i]), "w": 1.0, "open": _open}
 	return true
+
+
+## Handziel höchstens knapp außer Reichweite: sonst wirft scout.gd den Oberkörper hinterher, solange er sich noch zum Becken dreht
+## (gebeugt wird hier selbst, siehe _process)
+func _near(i: int, world: Vector3) -> Vector3:
+	var space := (scout.chest.get_child(0) as Node3D).global_transform
+	var p := space.affine_inverse() * world
+	var flat := Vector2(p.x - Scout.SHOULDER.x * (i * 2 - 1), p.z).limit_length(0.43)
+	return space * Vector3(flat.x + Scout.SHOULDER.x * (i * 2 - 1), p.y, flat.y)
 
 
 ## Der Wunsch: am Fleck reiben, auf die Hand schauen, auf das Gesicht zeigen, mit der Zunge probieren.
@@ -275,10 +284,13 @@ func _wash() -> void:
 		# Hände unter den Strahl
 		var jet := room.to_global(JET)
 		var across := scout.global_basis.x.normalized() * 0.05
-		_goal[0] = jet - across
-		_goal[1] = jet + across
+		# solange er sich noch hindreht, bleiben die Hände vor dem Bauch (sonst schlägt ein Arm nach hinten aus)
+		var local := scout.to_local(jet)
+		var turned := 1.0 - smoothstep(0.3, 0.85, absf(atan2(local.x, -local.z)))
+		_goal[0] = body_point(Vector3(-0.07, 0.86, -0.34)).lerp(jet - across, turned)
+		_goal[1] = body_point(Vector3(0.07, 0.86, -0.34)).lerp(jet + across, turned)
 		_open = true
-		_bend_goal = 1.0
+		_bend_goal = 0.9
 		look_to(jet, 0.3, 0.5)
 		if n == 0:
 			_mien("schoepfen", {"eyes": "sclera", "lid": 0.2, "mouth": "o", "brow_r": 0.3})
