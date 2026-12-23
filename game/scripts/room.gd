@@ -22,7 +22,7 @@ var _t := 0.0
 var _parts := {}         # Kennwort -> Knoten (oder Liste)
 var _lamp: OmniLight3D
 var _fills: Array[OmniLight3D] = []
-var _notes: Array[Label3D] = []
+var radio: Node3D          # radio.gd (nur im Wohnzimmer)
 var _screen: ShaderMaterial
 var _dog: AnimationPlayer
 var _tw := {}
@@ -45,14 +45,6 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_t += delta
-	for i in _notes.size():
-		# Noten steigen aus dem Radio auf
-		var n := _notes[i]
-		n.visible = int(shown.get("radio", 0)) == 1
-		if n.visible:
-			var p := fposmod(_t * 0.42 + i / float(_notes.size()), 1.0)
-			n.position = (spots["radio"] as Vector3) + Vector3(sin(p * 6.0 + i * 2.1) * 0.12 - 0.1, 0.28 + p * 0.75, 0.12 * cos(i * 1.7))
-			n.modulate.a = sin(p * PI)
 	if key == "bathroom":
 		_steam_tick()
 
@@ -401,14 +393,14 @@ func _living() -> void:
 	var rad := Vector3(3.6, 0, 1.35)
 	_prop(F + "cabinet_small.gltf", rad, -PI / 2.0, 0.8)
 	_block(Vector3(0.8, 0.8, 0.8), rad + Vector3(0, 0.4, 0))
-	_prop(KF + "radio.glb", rad + Vector3(-0.05, 0.8, 0), -PI / 2.0, 0.46)
+	radio = preload("res://scripts/radio.gd").new()
+	radio.position = rad + Vector3(-0.05, 0.8, 0)
+	radio.rotation.y = -PI / 2.0
+	radio.sfx = k.sfx
+	add_child(radio)
+	_surfaces(radio.body)
 	thing("radio", Vector3(0.34, 0.4, 0.52), rad + Vector3(-0.05, 0.98, 0))
 	spots["radio"] = rad + Vector3(-0.05, 0.8, 0)
-	for i in 4:
-		var n := label(self, ["♪", "♫", "♪", "♬"][i], spots["radio"], 0.004)
-		n.modulate = [UI.SUN, UI.CORAL, UI.SKY, UI.LEAF][i]
-		n.visible = false
-		_notes.append(n)
 	# Lichtschalter neben der Küchentür
 	_switch("light", Vector3(0.75, 1.25, -3.97), 0.0)
 	# Fenster zum Garten
@@ -1045,6 +1037,8 @@ func show_state(what: String, v: int, instant := false) -> void:
 			_lights(v == 1, sec)
 			if _parts.has("rocker"):
 				(_parts["rocker"] as Node3D).rotation.x = -0.18 if v == 1 else 0.18
+		"living/radio":
+			radio.switch(v == 1, instant)
 		"living/cushion":
 			(_parts["cushion"] as Node3D).visible = v == 1
 		"bedroom/wardrobe":
