@@ -22,8 +22,7 @@ var side := 0            # Hand mit dem Kamm (0 = links): die Seite, von der man
 var _w := [0.0, 0.0]     # wie weit führt _process die Arme
 var _want := [0.0, 0.0]
 var _goal := [Vector3.ZERO, Vector3.ZERO]   # Weltpunkte
-var _goal_now := [Vector3.ZERO, Vector3.ZERO]    # weich vom letzten Ort des vorigen Abschnitts her
-var _goal_from := [Vector3.ZERO, Vector3.ZERO]
+var _goal_from := [Vector3.ZERO, Vector3.ZERO]   # wo die Hände beim Wechsel des Abschnitts waren: von dort geht es weich weiter
 var _was := [false, false]
 var _carry := [false, false]    # der Arm war beim Wechsel des Abschnitts schon oben
 var _rest := []          # Ruhelage von Schulter, Ellenbogen, Hand
@@ -84,7 +83,7 @@ func finish() -> void:
 func _set_phase(p: String) -> void:
 	_phase = p
 	_pt = 0.0
-	_goal_from = _goal_now.duplicate()
+	_goal_from = [_mitten(0), _mitten(1)]
 	_carry = _was.duplicate()
 
 
@@ -405,11 +404,11 @@ func _process(delta: float) -> void:
 		if w > 0.001:
 			_relax(i)
 			var turn := smoothstep(0.0, 0.24, _pt) if _carry[i] else 1.0
-			_goal_now[i] = (_goal_from[i] as Vector3).lerp(_goal[i], turn)
+			var goal: Vector3 = (_goal_from[i] as Vector3).lerp(_goal[i], turn)
 			# der Weg der Hand führt außen am Körper vorbei, nicht durch den Kopf
 			var far := smoothstep(0.1, 0.4, (_goal_from[i] as Vector3).distance_to(_goal[i]))
 			var out := scout.chest.global_basis * Vector3(-0.14 if i == 0 else 0.14, 0, -0.1) * maxf(sin(w * PI), sin(turn * PI) * far * 0.7)
-			_arm(i, _mitten(i).lerp(_goal_now[i], w) + out, smoothstep(0.0, 0.3, w))
+			_arm(i, _mitten(i).lerp(goal, w) + out, smoothstep(0.0, 0.3, w))
 			_was[i] = true
 		elif _was[i]:
 			_was[i] = false
