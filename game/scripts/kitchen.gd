@@ -2729,7 +2729,7 @@ func _process(delta: float) -> void:
 		outside[items[uid]["id"]] = true
 	for id in source_looks:
 		if Ing.is_single(id):
-			var out: bool = outside.has(id)
+			var out: bool = outside.has(id) or house.fx_out.has(id)
 			(source_looks[id] as Node3D).visible = not out
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
 			if source_grabs.has(id):
