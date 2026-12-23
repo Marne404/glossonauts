@@ -1,8 +1,8 @@
 extends "res://scripts/missions/mission_fx.gd"
-## Νίκος friert: Durch das offene Fenster weht es herein (Vorhänge, Blätter, kalte Luft), er sitzt zitternd auf dem Sofa, reibt sich
+## Νίκος friert: Durch das offene Fenster (house_window.gd) weht es herein (Blätter, kalte Luft), er sitzt zitternd auf dem Sofa, reibt sich
 ## die Arme und haucht in die Hände. Fenster zu: der Wind hört auf, er atmet auf, friert aber noch. Die Decke fängt er auf, hebt sie
 ## an zwei Ecken hoch, sie rollt über die Beine ab, legt sich um ihn, und er zieht sie bis ans Kinn.
-## Wind und Flügel hängen am Zustand des Fensters (man kann es auch später wieder öffnen), nicht am Schritt.
+## Der Wind hängt am Zustand des Fensters (man kann es auch später wieder öffnen), nicht am Schritt.
 
 
 ## Ein Tuch mit etwas Dicke aus rows × cols Punkten (p: Zeile für Zeile von oben, Spalten nach +x; außen = −z). push() bringt neue
@@ -99,9 +99,6 @@ class Cloth:
 const SEAT := 0.45
 ## Fenster in Raumkoordinaten (Mitte der Öffnung auf der Zimmerseite)
 const WINDOW := Vector3(-2.0, 2.0, 4.0)
-const ROD_Y := 2.98
-const CURTAIN_LEN := 1.86
-const OPEN_A := 1.45           # so weit stehen die Fensterflügel offen
 ## Wohin die Blätter wehen (Raumkoordinaten); das erste landet auf seinem Kopf
 const LEAVES := [Vector3.INF, Vector3(-2.35, 0.035, -0.5), Vector3(-0.55, 0.47, 0.42), Vector3(-0.35, 0.035, -0.75),
 	Vector3(-2.2, 0.47, 0.5), Vector3(-1.75, 0.035, -0.62), Vector3(0.3, 0.012, -0.2)]
@@ -124,14 +121,6 @@ static var _soft: GradientTexture2D
 var _open := false
 var _wind := 0.0
 var _wind_t := 0.0
-var _curtains: Array[Cloth] = []
-var _hang := 0.0
-var _sway := 0.0               # Nachschwingen der Vorhänge, wenn das Fenster zugeht
-var _sway_v := 0.0
-var _still := false
-var _sash: Array[Node3D] = []
-var _sash_a := 0.0
-var _swinging := false
 var _leaves: Array = []        # [Node, Zeit]
 var _mist: CPUParticles3D
 var _breath: CPUParticles3D
@@ -161,8 +150,6 @@ func begin() -> void:
 	prop_auto = false
 	_open = int(house.state[key]["window"]) == 1
 	_wind = 1.0 if _open else 0.0
-	_build_curtains()
-	_build_sash()
 	_build_leaves()
 	_build_air()
 	_build_blanket()
@@ -184,14 +171,10 @@ func finish() -> void:
 
 
 func end() -> void:
-	if _swinging:
-		house._show_window()
 	_park(false)
 	if npc.has("cover"):
 		npc["cover_w"] = 0.0
 		(npc["cover"] as Node3D).visible = false
-	for c in _curtains:
-		_leave(c.node, Vector3(1, 0.02, 1))
 	if _c >= 0.0:
 		_leave(_blanket.node, Vector3(0.6, 0.02, 0.6))
 
@@ -205,8 +188,7 @@ func _leave(n: Node3D, to: Vector3) -> void:
 
 
 func tick(delta: float) -> void:
-	_tick_window(delta)
-	_tick_curtains(delta)
+	_tick_wind(delta)
 	_tick_leaves(delta)
 	_tick_air(delta)
 	_tick_gift(delta)
@@ -218,140 +200,11 @@ func gust(x: float) -> float:
 	return 0.45 + 0.55 * smoothstep(-0.3, 0.8, sin(x * 1.5))
 
 
-func _tick_window(delta: float) -> void:
+## Flügel und Vorhänge bewegt house_window.gd; hier zählt nur, ob es zieht.
+func _tick_wind(delta: float) -> void:
 	_wind_t += delta
-	var open := int(house.state[key]["window"]) == 1
-	if open != _open:
-		_open = open
-		_swinging = true
-		_still = false
-		if not open:
-			_sway_v = -1.6
-	_wind = move_toward(_wind, 1.0 if open else 0.0, delta * (1.2 if open else 3.6))
-	if _swinging:
-		_sash_a = move_toward(_sash_a, OPEN_A if open else 0.0, delta * 6.0)
-		if _sash_a == (OPEN_A if open else 0.0):
-			_swinging = false
-	# solange die Flügel schwingen, bleibt die Öffnung offen; ganz zu sehen sie aus wie das geschlossene Fenster
-	var shut := not open and not _swinging
-	(house._window["open"] as Node3D).visible = not shut
-	(house._window["closed"] as Node3D).visible = shut
-	for i in 2:
-		_sash[i].visible = not shut
-		var flap := 0.05 * sin(_wind_t * 6.0 + i * 1.7) * gust(_wind_t) * _wind
-		_sash[i].rotation.y = (minf(_sash_a, OPEN_A) - absf(flap)) * (1.0 if i == 0 else -1.0)
-
-
-## Zwei Flügel aus der Scheibe des geschlossenen Fensters (gleiche Stelle auf der Farbtafel), Scharniere außen.
-func _build_sash() -> void:
-	var mat: Material = null
-	for m in (house._window["closed"] as Node3D).find_children("*", "MeshInstance3D", true, false):
-		mat = (m as MeshInstance3D).get_active_material(0)
-	var frame := Node3D.new()
-	frame.position = Vector3(WINDOW.x, 0, 4.25)
-	frame.rotation.y = PI
-	add_child(frame)
-	for i in 2:
-		var x0 := -0.8 if i == 0 else 0.0
-		var hinge := -0.8 if i == 0 else 0.8
-		var v := PackedVector3Array()
-		var n := PackedVector3Array()
-		var uv := PackedVector2Array()
-		var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, nrm: Vector3, edge: bool) -> void:
-			for q in [a, b, c, a, c, d]:
-				v.append(q - Vector3(hinge, 0, 0))
-				n.append(nrm)
-				var u: float = (q.x + 0.8) / 1.6 if nrm.z > 0.0 else (0.8 - q.x) / 1.6
-				uv.append(Vector2(0.437, 0.07) if edge else Vector2(lerpf(0.014, 0.236, u), lerpf(0.986, 0.764, (q.y - 1.2) / 1.6)))
-		var x1 := x0 + 0.8
-		for z in [0.05, -0.05]:
-			var l := x0 if z > 0.0 else x1
-			var r := x1 if z > 0.0 else x0
-			quad.call(Vector3(l, 2.8, z), Vector3(r, 2.8, z), Vector3(r, 1.2, z), Vector3(l, 1.2, z), Vector3(0, 0, signf(z)), false)
-		for x in [x0, x1]:
-			var s := -0.05 if x == x0 else 0.05
-			quad.call(Vector3(x, 2.8, s), Vector3(x, 2.8, -s), Vector3(x, 1.2, -s), Vector3(x, 1.2, s), Vector3(-1 if x == x0 else 1, 0, 0), true)
-		var arr := []
-		arr.resize(Mesh.ARRAY_MAX)
-		arr[Mesh.ARRAY_VERTEX] = v
-		arr[Mesh.ARRAY_NORMAL] = n
-		arr[Mesh.ARRAY_TEX_UV] = uv
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		var mi := MeshInstance3D.new()
-		mi.mesh = mesh
-		mi.material_override = mat
-		mi.position.x = hinge
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		frame.add_child(mi)
-		_sash.append(mi)
-	_sash_a = OPEN_A if _open else 0.0
-
-
-func _build_curtains() -> void:
-	var rod := Node3D.new()
-	rod.position = Vector3(WINDOW.x, ROD_Y + 0.02, 3.88)
-	add_child(rod)
-	var bar := MeshInstance3D.new()
-	bar.mesh = Mesh3.capsule(0.022, 0.022, 2.36, 10)
-	bar.rotation.z = PI / 2.0
-	bar.position.x = -1.18
-	bar.material_override = Items.mat(Color("8a5a3c"))
-	rod.add_child(bar)
-	for s in [-1.0, 1.0]:
-		var knob := Items.mesh(rod, Mesh3.blob(Vector3(0.045, 0.045, 0.045), 2.0, 8, 12), Vector3(1.2 * s, 0, 0), Color("8a5a3c"))
-		knob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var cloth := Items.mat(Color("86bddb"))
-	for s in 2:
-		var c := Cloth.new(10, 11, 0.016, cloth, AABB(Vector3(-0.8, -2.1, -1.8), Vector3(1.6, 2.3, 2.0)))
-		c.node.position = Vector3(WINDOW.x + (-1.1 if s == 0 else 1.1), ROD_Y, 3.88)
-		c.node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(c.node)
-		_curtains.append(c)
-	_shape_curtains()
-
-
-func _tick_curtains(delta: float) -> void:
-	_hang = minf(_hang + delta / 0.45, 1.0)
-	# Pendel: hängt nach, wenn der Wind plötzlich aufhört
-	_sway_v += (-34.0 * _sway - 3.2 * _sway_v) * delta
-	_sway += _sway_v * delta
-	for c in _curtains:
-		c.node.scale.y = maxf(ease_out_back(_hang), 0.02)
-	if _still:
-		return
-	_shape_curtains()
-	_still = _wind <= 0.0 and absf(_sway) < 0.003 and absf(_sway_v) < 0.02 and _hang >= 1.0
-
-
-static func ease_out_back(x: float) -> float:
-	return 1.0 + 2.2 * pow(x - 1.0, 3.0) + 1.2 * pow(x - 1.0, 2.0)
-
-
-## Jede Spalte hängt als Kette von der Stange; der Wind stellt sie schräg ins Zimmer, unten mehr, und Wellen laufen hinunter.
-func _shape_curtains() -> void:
-	var g := gust(_wind_t)
-	for s in 2:
-		var c := _curtains[s]
-		var ds := CURTAIN_LEN / (c.rows - 1)
-		var last := c.cols - 1.0
-		for j in c.cols:
-			var u := j / last
-			# 0 = außen an der Wand, 1 = zur Fenstermitte
-			var inner := u if s == 0 else 1.0 - u
-			var fold := cos(u * TAU * 2.5)
-			var y := 0.0
-			var z := 0.0
-			for i in c.rows:
-				var v := i / float(c.rows - 1)
-				var a := _wind * (0.2 + 0.75 * g) * (0.45 + 0.75 * inner) * (0.35 + 0.65 * sqrt(v)) \
-					+ _wind * 0.34 * v * sin(v * 5.0 - _wind_t * 6.2 + inner * 1.4 + s * 0.9) + _sway * (0.4 + v)
-				var x := lerpf(-0.24, 0.24, u) * (1.0 + 0.16 * v)
-				x += (0.16 if s == 0 else -0.16) * _wind * g * inner * v * sin(_wind_t * 3.1 + s)
-				c.p[i * c.cols + j] = Vector3(x, y, z - fold * (0.028 + 0.02 * v))
-				y -= cos(a) * ds
-				z = minf(z - sin(a) * ds, 0.02)
-		c.push()
+	_open = int(house.state[key]["window"]) == 1
+	_wind = move_toward(_wind, 1.0 if _open else 0.0, delta * (1.2 if _open else 3.6))
 
 
 func _build_leaves() -> void:
@@ -511,9 +364,11 @@ func _tick_air(_delta: float) -> void:
 
 
 ## Ein Atemwölkchen aus dem Mund
-func _puff(down := 0.0) -> void:
+func _puff(up := 0.0) -> void:
 	_breath.global_position = body_point(Vector3(0, 1.11, -0.36), "head")
-	_breath.direction = room.global_basis.inverse() * (scout.neck.global_basis.orthonormalized() * Vector3(0, -down, -1))
+	# nach vorn, auch wenn er den Kopf gerade senkt
+	var way := scout.neck.global_basis * Vector3(0, 0, -1)
+	_breath.direction = room.global_basis.inverse() * Vector3(way.x, 0, way.z).normalized() + Vector3(0, up, 0)
 	_breath.restart()
 
 
@@ -763,9 +618,9 @@ func _freeze(delta: float) -> bool:
 	var blow := smoothstep(2.9, 3.25, c) * (1.0 - smoothstep(5.0, 5.35, c))
 	# zweimal in die Hände hauchen, sonst ab und zu ein Wölkchen
 	var n := int(_cold_t / 5.4) * 3 + (0 if c < 0.7 else 1 if c < 3.35 else 2 if c < 4.25 else 3)
-	if n != _puffed:
+	if n != _puffed and not house.steps[key].has("1"):
 		_puffed = n
-		_puff(-0.15 if c > 3.0 else 0.0)
+		_puff(0.15 if c > 3.0 else 0.0)
 		if c > 3.0:
 			face_for({"mouth": "o", "eyes": "closed"}, 0.6)
 	if _sigh >= 0.0 and sits:
@@ -817,7 +672,7 @@ func _relief(delta: float) -> bool:
 	if s < 0.7 and _sigh >= 0.7:
 		face_for({"eyes": "closed", "mouth": "o", "brow_a": -0.3, "brow_r": 0.3}, 0.75)
 	if s < 0.85 and _sigh >= 0.85:
-		_puff(0.1)
+		_puff()
 	if s < 1.45 and _sigh >= 1.45:
 		face_for({"eyes": "sclera", "mouth": "smile", "brow_a": -0.5}, 0.8)
 	if _sigh > 2.2:
