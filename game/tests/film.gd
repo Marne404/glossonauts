@@ -146,7 +146,7 @@ func _frame(key: String) -> void:
 	if n["at"] in ["sink", "shower"]:
 		# vor der Figur ist die Wand: von schräg hinten zusehen
 		from = spot + side * (1.25 if n["at"] == "sink" else -0.9) + fwd * (0.1 if n["at"] == "sink" else 1.6)
-	if n["at"] == "bedside":
+	if n["at"] == "makebed":
 		# über das Bett hinweg, wie jemand, der Decke und Kissen bringt
 		from = spot + Vector3(3.2, 0, -2.3)
 		target = spot + Vector3(1.0, 0.45, 0.1)

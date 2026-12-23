@@ -103,7 +103,6 @@ func begin() -> void:
 func end() -> void:
 	for id in [COVER, PILLOW]:
 		house.fx_hides.erase(id)
-		house.fx_placed.erase(id)
 	if _matt != null:
 		_matt.material_override = _matt_look
 	for p in _pillows:
@@ -129,9 +128,6 @@ func _place() -> void:
 		(_pillows[i] as Node3D).transform = Transform3D()
 	if not _has_pillow:
 		_put_pillow(1, _fallen())
-	for pair in [[COVER, _has_cover], [PILLOW, _has_pillow]]:
-		if pair[1]:
-			house.fx_placed[pair[0]] = true
 
 
 func step_done(_i: int, _who: int, item: String) -> void:
@@ -141,7 +137,6 @@ func step_done(_i: int, _who: int, item: String) -> void:
 			if _has_cover:
 				return
 			_has_cover = true
-			house.fx_placed[COVER] = true
 			_land(COVER)
 			if seen:
 				_cover_t = 0.0
@@ -155,7 +150,6 @@ func step_done(_i: int, _who: int, item: String) -> void:
 			if _has_pillow:
 				return
 			_has_pillow = true
-			house.fx_placed[PILLOW] = true
 			if seen:
 				_from = _pillow_xf(0)
 				if not _flying.has(PILLOW):

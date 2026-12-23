@@ -32,6 +32,7 @@ const SOUNDS := {
 	"done": [["done.ogg"], -10.0],
 	"nope": [["nope.ogg"], -17.0],
 	"ui": [["ui.ogg"], -12.0],
+	"ring": [["ring.ogg"], -19.0],
 	"emote": [["emote.ogg"], -11.0],
 	"step": [["step_1.ogg", "step_2.ogg", "step_3.ogg", "step_4.ogg", "step_5.ogg", "step_6.ogg"], -23.0],
 }
@@ -175,6 +176,11 @@ func set_radio(on: bool, at: Vector3) -> void:
 				music.loop = true
 				_radio.stream = music
 		_radio_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 2.0) / 9.0, 0.06, 1.0)
+
+
+## Stelle in der Radiomusik (s); −1 = sie läuft gerade nicht (aus, Ton aus)
+func radio_pos() -> float:
+	return _radio.get_playback_position() if _radio.playing else -1.0
 
 
 func _process(delta: float) -> void:
