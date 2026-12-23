@@ -75,9 +75,9 @@ func shot(id: String) -> Image:
 				for i in r["items"]:
 					all[i] = true
 				node = Node3D.new()
-				node.add_child(Items.fit(Node3D.new(), "res://assets/restaurant/%s.gltf" % ("bowl" if r["dish"] == "bowl" else "plate"), 0.36).get_parent())
+				Items.whole(node, r["dish"], 0.36 if r["dish"] == "bowl" else 0.4)
 				var food: Node3D = Dish.build(r, all, true)
-				food.position.y = 0.0 if r["dish"] == "plate" else 0.006
+				food.position.y = 0.013 if r["dish"] == "plate" else 0.02
 				node.add_child(food)
 	elif Ing.ITEMS.has(id):
 		node = Items.visual(id, false)

@@ -1,10 +1,11 @@
 extends RefCounted
 ## Baut das Aussehen der Zutaten und kleine Hilfen für Modelle.
-## Die meisten Dinge sind Modelle aus Asset-Paketen; selbst gebaut sind nur sehr einfache Formen
-## (Scheiben, Oliven, Gewürzkrümel), für die es keine passenden Modelle gibt.
+## Zuerst BloxBits (weich, rund, satte Farben), sonst KayKit und Kenney. Was es bei BloxBits nicht gibt oder was zu
+## einem BloxBits-Modell passen muss (geschnittene Stücke, Flaschen, Dosen), ist im selben Stil gebaut: shapes.gd.
 
 const Ing := preload("res://scripts/ingredients.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const Shapes := preload("res://scripts/shapes.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const H := "res://assets/house/"
@@ -14,13 +15,9 @@ const F := "res://assets/furniture/"
 const BB := "res://assets/bloxbits/"
 const KK := "res://assets/kaykit/"
 
-const OLIVE := Color(0.2, 0.09, 0.16)          # Kalamata-Olive, dunkelviolett
-const SALAMI := Color(0.62, 0.13, 0.13)
-const SALAMI_FAT := Color(0.96, 0.86, 0.8)
-const CUKE_SKIN := Color(0.16, 0.42, 0.15)
-const CUKE_FLESH := Color(0.78, 0.9, 0.58)
-const BANANA_FLESH := Color(0.98, 0.94, 0.74)
-const ORANGE_TINT := Color(1.0, 0.62, 0.25)
+const OLIVE := Shapes.OLIVE
+const CUKE_SKIN := Shapes.CUKE
+const CUKE_FLESH := Color(0.81, 0.91, 0.56)
 const GARLIC := Color(0.98, 0.95, 0.85)
 
 
@@ -32,40 +29,54 @@ static func visual(id: String, cut: bool) -> Node3D:
 		var folded := Node3D.new()
 		tint(fit(folded, H + "tshirt.glb", d["size"]), d["color"], true)
 		return folded
-	return model(path, d["size"], id if cut else "")
+	var node := model(path, d["size"])
+	# Dinge der Küche werden ein einziges Mesh; die im Haus haben teils bewegliche oder umgefärbte Teile (room)
+	return node if d.has("room") else bake(node)
 
 
-## Ein Modell aus einer Datei oder eines der zusammengesetzten (siehe match).
-static func model(path: String, size: float, cut_id := "") -> Node3D:
+## Modelle aus einem Stück: Name -> [BloxBits-Modell, Ersatz ohne BloxBits, Drehung, Drehung des Ersatzes].
+## Die Drehung legt sie so hin wie alle Dinge hier: Langes längs x (Griffe am Besteck bei +x), Vorderseite nach +z.
+const WHOLE := {
+	"tomato": ["food/tomato", R + "food_ingredient_tomato.gltf"],
+	"apple": ["food/apple", K + "apple.glb"],
+	"banana": ["food/banana", K + "banana.glb"],
+	"cheese": ["food/cheese_block", R + "food_ingredient_cheese.gltf", Vector3(0, PI / 2.0, 0)],
+	"loaf": ["food/bread_loaf", K + "loaf.glb", Vector3(0, PI / 2.0, 0)],
+	"egg": ["food/egg", K + "egg.glb", Vector3(-PI / 2.0, 0, 0)],
+	"milk": ["school/canteen_milk", K + "carton.glb", Vector3(0, -PI / 2.0, 0)],
+	"knife": ["food/knife_chef", K + "utensil-knife.glb", Vector3(0, -PI / 2.0, 0)],
+	"plate": ["food/plate", K + "plate.glb"],
+	"bowl": ["food/bowl", K + "bowl.glb"],
+	"pot": ["food/pot", R + "pot_A.gltf", Vector3(0, PI / 2.0, 0)],
+}
+## Der BloxBits-Teller ist fast eine Schale: flacher, damit Essen darauf liegt und nicht darin versinkt
+const PLATE_FLAT := 0.62
+
+
+## Ein Modell aus einer Datei, eine Form aus shapes.gd ("shape:orange") oder eines der zusammengesetzten (siehe match).
+static func model(path: String, size: float) -> Node3D:
 	var holder := Node3D.new()
+	if path.begins_with("shape:"):
+		shape(holder, path.trim_prefix("shape:"), size)
+		return holder
+	if WHOLE.has(path):
+		whole(holder, path, size)
+		return holder
 	match path:
 		"dough":
-			fit(holder, K + "bowl.glb", size)
-			var ball := SphereMesh.new()
-			ball.radius = size * 0.36
-			ball.height = size * 0.42
-			mesh(holder, ball, Vector3(0, size * 0.33, 0), Color(0.95, 0.82, 0.6))
+			whole(holder, "bowl", size)
+			shape(holder, "dough", size * 0.72, Vector3(0, size * 0.09, 0))
 		"pan":
 			# Pfanne: Ursprung in der Mitte der Pfanne (nicht des ganzen Modells), der Griff zeigt nach +z
-			fit(holder, R + "pan_A.gltf", size).position.z += size / 6.0
-		"tray":
-			# rundes Backblech mit Rand
-			var metal := Color(0.36, 0.38, 0.42)
-			gloss(disc(holder, size * 0.5, 0.008, Vector3(0, 0.004, 0), metal), 0.35)
-			var rim := TorusMesh.new()
-			rim.inner_radius = size * 0.5 - 0.012
-			rim.outer_radius = size * 0.5
-			rim.rings = 32
-			gloss(mesh(holder, rim, Vector3(0, 0.012, 0), metal.darkened(0.15)), 0.35)
-		"slices":
-			for i in 4:
-				cuke_disc(holder, Vector3(-0.09 + i * 0.06, 0.0, 0), 0.04).rotation.z = 0.15 * (i - 1.5)
+			if blox("food/frying_pan"):
+				fit(holder, BB + "food/frying_pan.scn", size, Vector3(0, PI, 0)).position.z += size * 0.183
+			else:
+				fit(holder, R + "pan_A.gltf", size).position.z += size / 6.0
+		"spoon", "fork":
+			shape(holder, path, size).rotation.y = PI
 		"feta":
-			fit(holder, K + "plate.glb", size * 1.15)
-			feta_slab(holder, Vector3(0, 0.012, 0), size * 0.75)
-		"oil":
-			# Olivenöl: goldgelb, damit man es sofort sieht (die Flasche im Paket ist dunkelgrün)
-			tint(fit(holder, K + "bottle-oil.glb", size), Color(1.0, 0.78, 0.16), true)
+			whole(holder, "plate", size * 1.15)
+			feta_slab(holder, Vector3(0, size * 0.05, 0), size * 0.72)
 		"blanket_red", "blanket_blue":
 			# zusammengelegte Decke
 			var cloth := fit(holder, KK + "Textiles_A.gltf", size)
@@ -119,56 +130,84 @@ static func model(path: String, size: float, cut_id := "") -> Node3D:
 			# Glas mit Oliven darin
 			var jar := fit(holder, "res://assets/extra/jar_glass.glb", size)
 			glassify(jar)
-			for i in 11:
-				var a := TAU * i / 5.0
-				var r := 0.0 if i % 5 == 4 else 0.026
-				olive(holder, Vector3(cos(a) * r, 0.02 + (i / 5) * 0.022, sin(a) * r), 0.026).rotation = Vector3(i, i * 2.0, 0)
-		"oregano":
-			fit(holder, R + "jar_A_small.gltf", size * 0.75)
-			specks(holder, 14, size * 0.12, size * 0.75 + 0.004, Color(0.25, 0.5, 0.18), Vector3(0.012, 0.004, 0.008), 7)
-		"salami":
-			var whole := fit(holder, K + "sausage.glb", size)
-			tint(whole, Color(0.85, 0.45, 0.42))
-			# Anschnitt vorn
-			var end := salami_disc(holder, Vector3(size * 0.48, size * 0.16, 0), size * 0.15)
-			end.rotation.z = PI / 2.0
+			var fill := Node3D.new()
+			holder.add_child(fill)
+			for i in 19:
+				var ring := 6
+				var a := TAU * (i % ring) / float(ring) + (i / ring) * 0.5
+				var r := 0.0 if i == 18 else 0.031
+				var o := olive(fill, Vector3(cos(a) * r, 0.014 + (i / ring) * 0.022, sin(a) * r), 0.027)
+				o.rotation = Vector3(i, i * 2.0, 0)
+			bake(fill)
 		"apple_halves":
 			for i in 2:
-				var half := fit(holder, K + "apple-half.glb", size * 0.75, Vector3(0, 0, -PI / 2.0 if i == 0 else PI / 2.0))
-				half.position += Vector3((i - 0.5) * size * 0.55, 0, 0)
+				var half := shape(holder, "apple_half", size * 0.86, Vector3((i - 0.5) * size * 0.95, 0, 0))
+				half.rotation = Vector3(0, 0.5 - i * 1.3, 0)
 		"melon_wedges":
 			for i in 3:
-				var w := melon_wedge(holder, size * 0.5)
-				w.position = Vector3((i - 1) * size * 0.24, 0, (i % 2) * 0.02)
-				w.rotation.y = 0.3 * (i - 1)
+				var w := shape(holder, "melon_wedge", size * 0.52, Vector3((i - 1) * size * 0.4, [0.0, 0.012, 0.0][i], (i % 2) * -0.03))
+				w.rotation = Vector3(0, 0.35 * (i - 1), [0.0, 0.05, 0.0][i])
 		"banana_slices":
-			for i in 6:
-				banana_disc(holder, Vector3((i % 3 - 1) * 0.036, (i / 3) * 0.011, (i / 3) * 0.02 - 0.01), 0.017)
+			for i in 7:
+				banana_disc(holder, Vector3((i % 4 - 1.5 + (i / 4) * 0.5) * 0.034, (i / 4) * 0.01, (i / 4) * 0.026 - 0.012), 0.019) \
+					.rotation = Vector3(0.1 * (i % 3 - 1), i, 0.12 * (i / 4))
 		"orange_halves":
 			for i in 2:
-				var h := fit(holder, K + "lemon-half.glb", size * 0.72)
-				tint(h, ORANGE_TINT)
-				h.position += Vector3((i - 0.5) * size * 0.72, 0, 0)
-		"garlic_bits":
-			specks(holder, 22, size * 0.35, 0.004, GARLIC, Vector3(0.012, 0.008, 0.01), 3)
+				shape(holder, "orange_half", size * 0.92, Vector3((i - 0.5) * size, 0, 0)).rotation.y = i * 0.7
+		"tomato_slices":
+			for i in 4:
+				tomato_disc(holder, Vector3((i - 1.5) * size * 0.32, 0.004 + size * 0.03 * i, (i % 2) * 0.012), size * 0.3) \
+					.rotation = Vector3(0.04, i * 0.9, -0.16 if i > 0 else 0.0)
+		"cuke_slices":
+			for i in 6:
+				cuke_disc(holder, Vector3((i % 4 - 1.5 + (i / 4) * 1.0) * 0.05, 0.002 + (i % 4) * 0.004, (i / 4) * 0.05 - 0.015), 0.031) \
+					.rotation = Vector3(0, i, -0.12 if i % 4 else 0.0)
+		"onion_cut":
+			shape(holder, "onion_half", size * 0.82, Vector3(-size * 0.4, 0, -size * 0.1)).rotation = Vector3(0.12, 0, 0.1)
+			shape(holder, "onion_rings", size * 0.66, Vector3(size * 0.42, 0, size * 0.16))
+			shape(holder, "onion_rings", size * 0.5, Vector3(size * 0.3, size * 0.12, -size * 0.2)).rotation = Vector3(0.2, 1.0, -0.12)
 		"bread_slices":
 			for i in 2:
-				var s := fit(holder, K + "bread.glb", size * 0.62)
-				s.position += Vector3(i * 0.02, i * 0.016, -i * 0.012)
+				shape(holder, "bread_slice", size * 0.53, Vector3(i * 0.03 - 0.015, i * 0.0165, i * -0.018)).rotation.y = -0.18 * i
 		"salami_slices":
 			for i in 5:
-				salami_disc(holder, Vector3((i % 3 - 1) * 0.045, (i / 3) * 0.006, (i / 3) * 0.035 - 0.017), 0.026)
+				salami_disc(holder, Vector3((i % 3 - 1 + (i / 3) * 0.5) * 0.047, (i / 3) * 0.006, (i / 3) * 0.036 - 0.017), 0.028) \
+					.rotation = Vector3(0.1 * (i / 3), i, 0.05)
 		"cheese_slices":
-			for i in 2:
-				var c := fit(holder, R + "food_ingredient_cheese_slice.gltf", size * 0.8)
-				c.position += Vector3(i * 0.015, i * 0.01, i * 0.01)
+			for i in 3:
+				shape(holder, "cheese_slice", size * 0.72, Vector3(i * 0.013 - 0.013, i * 0.007, i * 0.008)).rotation.y = 0.16 * i
 		_:
-			if cut_id == "piperia":
-				for i in 3:
-					var ring := fit(holder, path, size)
-					ring.position += Vector3((i - 1) * 0.05, i * 0.025, 0)
-			else:
-				fit(holder, path, size)
+			fit(holder, path, size)
+	return holder
+
+
+## Gibt es das BloxBits-Modell?
+static func blox(what: String) -> bool:
+	return ResourceLoader.exists(BB + what + ".scn")
+
+
+## Ein Modell aus WHOLE, längste Seite = size, mittig auf dem Ursprung.
+static func whole(parent: Node3D, what: String, size: float) -> Node3D:
+	var w: Array = WHOLE[what]
+	var rot := Vector3.ZERO
+	if blox(w[0]):
+		rot = w[2] if w.size() > 2 else Vector3.ZERO
+	elif w.size() > 3:
+		rot = w[3]
+	var node := fit(parent, pick(w[0], w[1]), size, rot)
+	if what == "plate" and blox(w[0]):
+		node.scale.y *= PLATE_FLAT
+	return node
+
+
+## Eine Form aus shapes.gd, längste Seite = size, Unterseite auf pos.
+static func shape(parent: Node3D, what: String, size: float, pos := Vector3.ZERO) -> Node3D:
+	var holder := Node3D.new()
+	holder.position = pos
+	parent.add_child(holder)
+	var wrap := Node3D.new()
+	holder.add_child(wrap)
+	_place_fitted(wrap, Shapes.node(what), size, Vector3.ZERO)
 	return holder
 
 
@@ -219,95 +258,49 @@ static func _toothpaste(parent: Node3D, size: float) -> void:
 
 # ---------------------------------------------------------------- kleine Stücke
 
-## Olive (Ellipsoid, glänzend). `length` = Länge der Olive.
-static func olive(parent: Node3D, pos: Vector3, length := 0.024) -> MeshInstance3D:
-	var s := SphereMesh.new()
-	s.radius = length * 0.38
-	s.height = length
-	s.radial_segments = 10
-	s.rings = 6
-	var m := mesh(parent, s, pos + Vector3(0, length * 0.38, 0), OLIVE)
-	m.rotation.z = PI / 2.0
-	gloss(m, 0.2)
+## Alle Scheiben: r = Radius, liegen mit der Unterseite auf pos.
+static func _piece(parent: Node3D, what: String, pos: Vector3, scl: float) -> Node3D:
+	var m := Shapes.node(what)
+	m.position = pos
+	m.scale = Vector3.ONE * scl
+	parent.add_child(m)
 	return m
 
 
-## Halbe Olive als Ring (auf der Pizza).
-static func olive_ring(parent: Node3D, pos: Vector3, r := 0.009) -> MeshInstance3D:
-	var t := TorusMesh.new()
-	t.inner_radius = r * 0.45
-	t.outer_radius = r
-	t.rings = 10
-	t.ring_segments = 6
-	var m := mesh(parent, t, pos + Vector3(0, r * 0.25, 0), OLIVE.darkened(0.3))
-	m.scale.y = 0.5
-	gloss(m, 0.3)
-	return m
+## Olive. `length` = Länge der Olive.
+static func olive(parent: Node3D, pos: Vector3, length := 0.024) -> Node3D:
+	return _piece(parent, "olive", pos + Vector3(0, length * 0.38, 0), length * 0.38)
 
 
-## Salamischeibe: rot mit hellen Fettpunkten.
+## Olivenring (auf der Pizza).
+static func olive_ring(parent: Node3D, pos: Vector3, r := 0.009) -> Node3D:
+	return _piece(parent, "olive_ring", pos, r)
+
+
 static func salami_disc(parent: Node3D, pos: Vector3, r: float) -> Node3D:
-	var holder := Node3D.new()
-	holder.position = pos
-	parent.add_child(holder)
-	disc(holder, r, r * 0.16, Vector3(0, r * 0.08, 0), SALAMI)
-	for i in 6:
-		var a := TAU * i / 6.0 + 0.4
-		var d := r * (0.25 + 0.45 * float(i % 2))
-		disc(holder, r * 0.12, r * 0.17, Vector3(cos(a) * d, r * 0.085, sin(a) * d), SALAMI_FAT)
-	return holder
+	return _piece(parent, "salami_slice", pos, r)
 
 
-## Gurkenscheibe: grüner Rand, helles Inneres.
 static func cuke_disc(parent: Node3D, pos: Vector3, r: float) -> Node3D:
-	var holder := Node3D.new()
-	holder.position = pos
-	parent.add_child(holder)
-	disc(holder, r, r * 0.4, Vector3(0, r * 0.2, 0), CUKE_SKIN)
-	disc(holder, r * 0.85, r * 0.42, Vector3(0, r * 0.2, 0), CUKE_FLESH)
-	disc(holder, r * 0.35, r * 0.44, Vector3(0, r * 0.2, 0), CUKE_FLESH.lightened(0.25))
-	return holder
+	return _piece(parent, "cuke_slice", pos, r)
 
 
-## Bananenscheibe.
+static func tomato_disc(parent: Node3D, pos: Vector3, r: float) -> Node3D:
+	return _piece(parent, "tomato_slice", pos, r)
+
+
 static func banana_disc(parent: Node3D, pos: Vector3, r: float) -> Node3D:
-	var holder := Node3D.new()
-	holder.position = pos
-	parent.add_child(holder)
-	disc(holder, r, r * 0.6, Vector3(0, r * 0.3, 0), BANANA_FLESH)
-	disc(holder, r * 0.25, r * 0.62, Vector3(0, r * 0.3, 0), BANANA_FLESH.darkened(0.12))
-	return holder
+	return _piece(parent, "banana_slice", pos, r)
 
 
-## Ein Stück Wassermelone (ein Schnitz aus dem Kenney-Modell, hingelegt).
-static func melon_wedge(parent: Node3D, size: float) -> Node3D:
-	var node: Node3D = (load(K + "watermelon.glb") as PackedScene).instantiate()
-	var first := true
-	for c in node.get_children():
-		if first:
-			(c as Node3D).position = Vector3.ZERO
-			first = false
-		else:
-			c.queue_free()
-			node.remove_child(c)
-	var wrap := Node3D.new()
-	parent.add_child(wrap)
-	_place_fitted(wrap, node, size, Vector3(PI / 2.0, 0, 0))
-	return wrap
-
-
-## Fetastück: weißer Block mit leicht gelblicher Kante.
-static func feta_slab(parent: Node3D, pos: Vector3, size: float) -> MeshInstance3D:
-	var b := BoxMesh.new()
-	b.size = Vector3(size, size * 0.32, size * 0.62)
-	var m := mesh(parent, b, pos + Vector3(0, size * 0.16, 0), Color(0.98, 0.97, 0.9))
-	(m.material_override as StandardMaterial3D).roughness = 0.95
-	return m
+## Fetastück, size = Länge
+static func feta_slab(parent: Node3D, pos: Vector3, size: float) -> Node3D:
+	return _piece(parent, "feta", pos, size * 0.5)
 
 
 ## Viele kleine Krümel (Salz, Pfeffer, Kräuter) als ein MultiMesh.
-## Verteilt in einem Kreis mit Radius `radius` auf Höhe `y` (±`size.y`).
-static func specks(parent: Node3D, count: int, radius: float, y: float, color: Color, size: Vector3, rseed := 1, height := 0.0) -> MultiMeshInstance3D:
+## Verteilt in einem Kreis mit Radius `radius` auf Höhe `y` (bis `height` darüber); am Rand um `dome` tiefer (Haufen).
+static func specks(parent: Node3D, count: int, radius: float, y: float, color: Color, size: Vector3, rseed := 1, height := 0.0, dome := 0.0) -> MultiMeshInstance3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = rseed
 	var b := BoxMesh.new()
@@ -320,7 +313,7 @@ static func specks(parent: Node3D, count: int, radius: float, y: float, color: C
 		var a := rng.randf() * TAU
 		var r := radius * sqrt(rng.randf())
 		var basis := Basis.from_euler(Vector3(rng.randf() * 0.6, rng.randf() * TAU, rng.randf() * 0.6))
-		mm.set_instance_transform(i, Transform3D(basis, Vector3(cos(a) * r, y + rng.randf() * height, sin(a) * r)))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(cos(a) * r, y + rng.randf() * height - dome * r * r / (radius * radius), sin(a) * r)))
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = mat(color)
@@ -475,6 +468,89 @@ static func part_at(list: Array, centre: Vector3) -> Dictionary:
 			best_d = d
 			best = p
 	return best
+
+
+## Fasst alle Meshes unter node zu einem einzigen zusammen (je Material eine Fläche): aus einem Salat mit 40 Stücken
+## wird ein Zeichenaufruf. Einfarbige Teile werden Eckpunktfarben. Nur für das, was sich danach nicht mehr einzeln bewegt.
+## Durchsichtiges und MultiMeshes bleiben, wie sie sind. single: auch ein einzelnes Mesh in die Maße von node umrechnen.
+static func bake(node: Node3D, single := false) -> Node3D:
+	var tools := {}   # Material -> SurfaceTool
+	var gone: Array = []
+	for m in node.find_children("*", "MeshInstance3D", true, false):
+		var mi := m as MeshInstance3D
+		if mi.mesh == null or not mi.visible or mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+			continue
+		var mats := []
+		for i in mi.mesh.get_surface_count():
+			mats.append(mi.material_override if mi.material_override else mi.get_active_material(i))
+		if mats.any(func(x): return not x is BaseMaterial3D or (x as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED):
+			continue
+		var xf := mi.transform
+		var up := mi.get_parent()
+		while up != node:
+			if up is Node3D:
+				xf = (up as Node3D).transform * xf
+			up = up.get_parent()
+		for i in mats.size():
+			var bm: BaseMaterial3D = mats[i]
+			var plain: bool = bm.albedo_texture == null and not bm.emission_enabled and not bm.vertex_color_use_as_albedo \
+				and bm.cull_mode == BaseMaterial3D.CULL_BACK
+			var key: BaseMaterial3D = Shapes.material(0.38 if bm.roughness < 0.5 else 0.7) if plain else bm
+			if not tools.has(key):
+				tools[key] = SurfaceTool.new()
+				(tools[key] as SurfaceTool).begin(Mesh.PRIMITIVE_TRIANGLES)
+			(tools[key] as SurfaceTool).append_from(_simple(mi.mesh, i, bm.albedo_color if plain else Color.WHITE, plain), 0, xf)
+		gone.append(mi)
+	if gone.size() < (1 if single else 2):
+		return node
+	for g in gone:
+		(g as MeshInstance3D).mesh = null
+	for g in gone:
+		# leere Halter weg, von innen nach außen; was noch etwas zeigt (Durchsichtiges, Krümel), bleibt
+		var n: Node = g if is_instance_valid(g) else null
+		while n != null and n != node and n.get_child_count() == 0 and (not n is GeometryInstance3D or (n is MeshInstance3D and n.mesh == null)):
+			var up := n.get_parent()
+			up.remove_child(n)
+			n.free()
+			n = up
+	var mesh_out := ArrayMesh.new()
+	for key in tools:
+		(tools[key] as SurfaceTool).commit(mesh_out)
+		mesh_out.surface_set_material(mesh_out.get_surface_count() - 1, key)
+	var one := MeshInstance3D.new()
+	one.mesh = mesh_out
+	node.add_child(one)
+	return node
+
+
+## Eine Fläche mit nur Ort, Normale, UV und Farbe (append_from verlangt überall denselben Aufbau).
+static func _simple(m: Mesh, surface: int, color: Color, plain: bool) -> ArrayMesh:
+	var key := [m, surface, color if plain else null]
+	if _flat.has(key):
+		return _flat[key]
+	var src := m.surface_get_arrays(surface)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	for i in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_INDEX]:
+		arr[i] = src[i]
+	var n := (src[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	if arr[Mesh.ARRAY_INDEX] == null:
+		arr[Mesh.ARRAY_INDEX] = PackedInt32Array(range(n))
+	var uv := PackedVector2Array()
+	uv.resize(n)
+	arr[Mesh.ARRAY_TEX_UV] = src[Mesh.ARRAY_TEX_UV] if src[Mesh.ARRAY_TEX_UV] != null else uv
+	var col := PackedColorArray()
+	col.resize(n)
+	col.fill(color)
+	arr[Mesh.ARRAY_COLOR] = col if plain or src[Mesh.ARRAY_COLOR] == null else src[Mesh.ARRAY_COLOR]
+	var out := ArrayMesh.new()
+	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	if not m is PrimitiveMesh:
+		_flat[key] = out
+	return out
+
+
+static var _flat := {}
 
 
 ## Macht ein Modell durchsichtig wie Glas (Deckel bleibt, wie er ist, wenn er rot ist).

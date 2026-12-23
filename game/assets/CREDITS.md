@@ -1,4 +1,6 @@
 # 3D-Assets
+- BloxBits, kostenlose Pakete (bloxbits/: Food, Farm, School, Office …) – https://bloxbits.itch.io; im Spiel erlaubt, die Dateien selbst
+  dürfen nicht weitergegeben werden und fehlen deshalb im Repo
 - KayKit Restaurant Bits, Furniture Bits – Kay Lousberg, CC0 (www.kaylousberg.com)
 - KayKit (kaykit/) – Kay Lousberg, CC0 (kaylousberg.itch.io): Resource Bits (Decke, Handtuch), Forest Nature Pack (Bäume,
   Büsche, Gras), Mixed Bag 1 (Gitarre, Stoffhuhn, Zauberwürfel), Halloween Bits (Knochen,

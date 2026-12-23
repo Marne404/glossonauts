@@ -11,7 +11,8 @@
   Der Zustand (`npcs[..]["at"]`) gilt sofort, der Körper kommt nach: bis zu ~3 s vom Stehen bis zum Liegen. In Aufträgen deshalb `settled()`/`posture()`
   fragen, Orte am Körper über `body_point()` holen (gehen im Sitzen und Liegen mit; `at_scout()` stimmt nur im Stehen und ungefähr im Sitzen),
   Blick `look_to()`, Gesicht `face_for()`, eigene Begrüßung oder eigener Jubel: `quiet()`.
-- **Eigene Hände** (Ego-Sicht): `player.gd`. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
+- **Eigene Hände** (Ego-Sicht): `player.gd`. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`;
+  selbst gebaute Formen im BloxBits-Stil (geschnittene Stücke, Flaschen, Dosen) `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
 
 ## Regeln
 - Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
@@ -29,6 +30,8 @@
 ## Prüfen (immer unsichtbar, nie ein Fenster öffnen)
 - `tools/film.sh living/nap [ordner]` filmt einen Auftrag, `tools/film.sh cut` ein Drehbuch aus `tests/films/cut.gd`. Danach die PNG-Bögen ansehen
   (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
+- `SHOW="items dishes room" SHOTS=/ordner tools/film.sh kitchen_models`: alle Küchendinge ganz und geschnitten, jedes Gericht Schritt für Schritt,
+  die Küche aus jedem Blickwinkel, dazu Zeichenaufrufe. Kartenbilder neu machen: `tools/icons.gd` (Aufruf steht oben in der Datei).
 - `PART=sofa tools/film.sh figur` filmt nur den Körper (sofa, bed, shower, moods, sitmoods, greet, round; `CAM=…` für eine eigene Kamera).
 - `tools/test.sh house_test abbruch_test …` (Warteschlange, zeigt nur Fehler; `ONLY=living/nap` für einen einzigen Auftrag). `abbruch_test` reißt Aufträge
   mittendrin ab und prüft, dass nichts liegen bleibt.
