@@ -478,6 +478,10 @@ func _bedroom() -> void:
 		mi.mesh = p["mesh"]
 		bed.add_child(mi)
 		if box.size.x > 1.0 and box.size.x < 1.5:
+			# dieselbe Farbe wie das Kissen, das man bringt
+			var slip := (p["mesh"] as Mesh).surface_get_material(0).duplicate() as BaseMaterial3D
+			slip.uv1_offset.x = -0.26
+			mi.material_override = slip
 			pillows.append(mi)
 		elif box.size.x > 3.05:
 			cover.append(mi)

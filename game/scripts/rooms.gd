@@ -134,7 +134,7 @@ const MISSIONS := {
 			{"do": "take", "item": ["roucha_kokkina", "roucha_prasina", "roucha_kitrina"], "text": "Διαλέγω ρούχα"},
 			{"do": "use", "thing": "npc", "item": ["roucha_kokkina", "roucha_prasina", "roucha_kitrina"], "text": "Φοράω τα ρούχα", "item_to": "home", "wear": true},
 		]},
-		{"key": "makebed", "icon": "maxilari_y", "name": "Θέλω να στρώσω το κρεβάτι.", "setup": {"bed": 0, "lamp": 1}, "done": "Τα κατάφερες! Το κρεβάτι είναι έτοιμο.", "steps": [
+		{"key": "makebed", "icon": "maxilari_y", "name": "Θέλω να στρώσω το κρεβάτι.", "setup": {"bed": 0, "lamp": 1}, "npc": "bedside", "done": "Τα κατάφερες! Το κρεβάτι είναι έτοιμο.", "steps": [
 			{"do": "use", "thing": "bed", "items": ["kouverta_y", "maxilari_y"], "text": "Βάζω την κουβέρτα και το μαξιλάρι στο κρεβάτι", "item_to": "home"},
 		]},
 		{"key": "wake", "icon": "alarm", "name": "Θέλω να ξυπνήσω στις επτά.", "setup": {"alarm": 4, "lamp": 1}, "done": "Μπράβο! Το ξυπνητήρι χτυπάει στις επτά.", "steps": [

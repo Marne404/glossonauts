@@ -19,7 +19,7 @@ const SAVE := "user://house.cfg"
 const POSES := {
 	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand", {"turns": true}], "sofa_sit": [Vector3(-1.3, 0.45, 0.4), 0.0, "sit", {"seat": "sofa", "front": 0.42}],
 		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
-	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], 
+	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], "bedside": [Vector3(-2.42, 0, 2.62), -PI / 2.0, "stand"],
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
@@ -68,6 +68,8 @@ var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
 var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
 var fx_hides := {}
+## Dinge, die ein Auftrag gerade verbraucht hat (liegen jetzt auf dem Bett …): ihr Platz bleibt leer, bis er zu Ende ist
+var fx_placed := {}
 var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
 var _synced := false         # als Gast schon einen Stand bekommen
 var _turn := {}              # zählt mit, wie oft ein Auftrag begonnen hat (späte Handgriffe verfallen)

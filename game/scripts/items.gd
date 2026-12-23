@@ -81,7 +81,7 @@ static func model(path: String, size: float) -> Node3D:
 			# zusammengelegte Decke
 			var cloth := fit(holder, KK + "Textiles_A.gltf", size)
 			cloth.scale.y *= 0.7
-			tint(cloth, Color("d9604f") if path == "blanket_red" else Color("5b82d0"), true)
+			tint(cloth, Color("d9604f") if path == "blanket_red" else Color("76b8dd"), true)
 		"towel":
 			# gefaltetes Handtuch, blau-weiß gestreift
 			fit(holder, KK + "towel_striped.scn", size).scale *= Vector3(1.35, 0.8, 1.0)
