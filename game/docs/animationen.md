@@ -30,7 +30,9 @@
 - `tools/film.sh living/nap [ordner]` filmt einen Auftrag, `tools/film.sh cut` ein Drehbuch aus `tests/films/cut.gd`. Danach die PNG-Bögen ansehen
   (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
 - `PART=sofa tools/film.sh figur` filmt nur den Körper (sofa, bed, shower, moods, sitmoods, greet, round; `CAM=…` für eine eigene Kamera).
-- Tests: `godot --headless --path . -s res://tests/house_test.gd` (Aufträge), `figur_test.gd` (Körper: kommt an, geht um Möbel, nichts springt; mit `--fixed-fps 30`), `kitchen_logic_test.gd`, `kitchen_click_test.gd`, `hitbox_test.gd`, `input_test.gd`,
+- `tools/test.sh house_test abbruch_test …` (Warteschlange, zeigt nur Fehler; `ONLY=living/nap` für einen einzigen Auftrag). `abbruch_test` reißt Aufträge
+  mittendrin ab und prüft, dass nichts liegen bleibt.
+- Tests: `house_test.gd` (Aufträge), `figur_test.gd` (Körper: kommt an, geht um Möbel, nichts springt; mit `--fixed-fps 30`), `kitchen_logic_test.gd`, `kitchen_click_test.gd`, `hitbox_test.gd`, `input_test.gd`,
   `net_test.gd` (Mehrspieler, Aufruf steht oben in der Datei). Neue Dateien mit `class_name` oder neue Assets: vorher `godot --headless --path . --import`.
 - Modelle und Räume: `tools/film.sh haus_raeume` (Rundblick und Messung), `haus_nah` (jedes Ding, jeder Zustand; `ROOMS=garden SHOTS="Baum,Korb"`),
   `haus_teddy` (Verstecke), `standfest_test.gd` (nichts schwebt). Kartenbilder ohne Web-Build: `tools/icons.gd`.

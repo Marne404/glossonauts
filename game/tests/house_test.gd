@@ -167,6 +167,18 @@ func _init() -> void:
 	k.request("door", living)
 	check("Tür geht auf", k.world.doors[living]["is_open"])
 
+	# ONLY=living/nap: nur dieser eine Auftrag (schnell, während man an seiner Animation arbeitet)
+	if OS.has_environment("ONLY"):
+		var o := OS.get_environment("ONLY").split("/")
+		for r in Rooms.ROOMS:
+			h.unlocked[r] = true
+		for i in Rooms.missions(o[0]).size():
+			if Rooms.missions(o[0])[i]["key"] == o[1]:
+				check("Auftrag %s" % OS.get_environment("ONLY"), await play(o[0], i) and h.completed[o[0]].has(i))
+				await wait(3.0)
+		quit(1 if failed else 0)
+		return
+
 	# --- Alle Aufträge
 	for key in h.rooms:
 		for i in Rooms.missions(key).size():
