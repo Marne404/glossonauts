@@ -229,6 +229,8 @@ func _is_other_device(event: InputEvent) -> bool:
 
 
 func _process(delta: float) -> void:
+	# weich erscheinen (nach dem Menü, nach einem Fenster), ohne die Eingabe aufzuhalten
+	_root.modulate.a = minf(_root.modulate.a + delta * 4.0, 1.0) if _root.visible else 0.0
 	for i in _time:
 		_time[i] += delta
 

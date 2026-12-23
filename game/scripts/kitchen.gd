@@ -30,6 +30,7 @@ const Sfx := preload("res://scripts/sfx.gd")
 const House := preload("res://scripts/house.gd")
 const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
+const MenuView := preload("res://scripts/menu_view.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
 
@@ -159,6 +160,7 @@ func _ready() -> void:
 	holding.k = self
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
+	add_child(MenuView.new(self))
 	player.stepped.connect(func(): sfx.play("step", Vector3.INF, 0.14))
 	_load_my_look()
 
@@ -187,6 +189,7 @@ func _ready() -> void:
 	books = Books.new()
 	add_child(books)
 	books.closed.connect(_recapture)
+	books.sound.connect(func(id: String, gain: float): sfx.play(id, Vector3.INF, 0.08, gain))
 	books.swap.connect(func(a: int, b: int): request("puzzle", [a, b]))
 	books.pick.connect(func(i: int): request("puzzle_pick", i))
 	hud.hide_pick.connect(func(): request("hide", house.hide_game.is_empty()))
@@ -695,7 +698,7 @@ func _put_down_at(hit: Dictionary) -> void:
 
 ## Liegt gerade ein Fenster über dem Spiel (Startmenü, Garderobe, Buch oder Puzzle)?
 func _blocked() -> bool:
-	return hud.menu.visible or wardrobe.visible or books.visible
+	return hud.menu.visible or wardrobe.is_open or books.is_open
 
 
 func _interact(hit: Dictionary) -> void:
@@ -2453,7 +2456,7 @@ func _name_i(id: int) -> int:
 
 
 func open_wardrobe() -> void:
-	if wardrobe.visible:
+	if wardrobe.is_open:
 		return
 	hud.close_emotes()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -2771,7 +2774,7 @@ func _before_draw() -> void:
 
 func _process(delta: float) -> void:
 	player.controls_enabled = not _blocked()
-	hud.overlay = wardrobe.visible or books.visible
+	hud.overlay = wardrobe.is_open or books.is_open
 	hud.set_key_mode(player.key_mode and not touch.active())
 	touch.paused = _blocked()
 	var was_here: String = house.here
@@ -2946,7 +2949,8 @@ func _physics_process(delta: float) -> void:
 		player.aim_point = hit.position if not hit.is_empty() else Vector3.INF
 		hud.aim_at(player.camera.unproject_position(hit.position) if not hit.is_empty() else Vector2.INF)
 	else:
-		hit = player.look_hit()
+		# unter einem Fenster oder dem Menü steht kein Wort im Raum
+		hit = player.look_hit() if not _blocked() else {}
 		player.aim_point = Vector3.INF
 		hud.aim_at(Vector2.INF)
 	var word := ""

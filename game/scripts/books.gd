@@ -6,20 +6,22 @@ extends CanvasLayer
 signal closed
 signal swap(a: int, b: int)
 signal pick(i: int)
+signal sound(id: String, gain: float)
 
 const UI := preload("res://scripts/ui_theme.gd")
 const Rooms := preload("res://scripts/rooms.gd")
+const Motion := preload("res://scripts/ui_motion.gd")
+const GrammarBook := preload("res://scripts/grammar_book.gd")
 const COLS := 4
 const ROWS := 3
 const PIECE := Vector2(150, 112.5)
 
-var page := 0
+## Offen? (das Zuklappen läuft danach noch zu Ende, hält aber niemanden mehr auf)
+var is_open := false
 var state := {}
 var _dim: ColorRect
 var _mid: CenterContainer
-var _book: PanelContainer
-var _book_body: VBoxContainer
-var _tabs: Array[Button] = []
+var _book: GrammarBook
 var _box: PanelContainer
 var _grid: Control
 var _pieces: Array[Button] = []
@@ -43,27 +45,57 @@ func _ready() -> void:
 	_mid.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_mid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_mid)
-	_build_book()
+	_book = GrammarBook.new()
+	_book.gone.connect(_on_gone)
+	_book.close_pressed.connect(close)
+	_book.sound.connect(func(id: String, gain: float): sound.emit(id, gain))
+	add_child(_book)
 	_build_puzzle()
 
 
 func close() -> void:
-	if visible:
+	if not is_open:
+		return
+	is_open = false
+	_chosen = -1
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Motion.fade(_dim, 0.0, 0.3)
+	if _book.visible:
+		_book.close()
+	else:
+		Motion.leave(_box, Vector2(0, 18), _on_gone)
+	closed.emit()
+
+
+## Eins der beiden Fenster kommt: abdunkeln, das andere ist weg
+func _show(what: Control) -> void:
+	is_open = true
+	if what != _book and _book.visible:
+		_book.hide_now()
+	if what != _box:
+		_box.visible = false
+	if not visible:
+		_dim.modulate.a = 0.0
+	visible = true
+	_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	Motion.fade(_dim, 1.0)
+
+
+func _on_gone() -> void:
+	if not is_open:
 		visible = false
-		_chosen = -1
-		closed.emit()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if not visible or key == null or not key.pressed:
+	if not is_open or key == null or not key.pressed:
 		return
 	var code := key.physical_keycode
 	if code == KEY_ESCAPE or (code == KEY_ENTER and _book.visible):
 		close()
 	elif _book.visible:
-		if code in [KEY_LEFT, KEY_RIGHT, KEY_SPACE, KEY_TAB]:
-			_show_page(posmod(page + (-1 if code == KEY_LEFT else 1), Rooms.GRAMMAR.size()))
+		if not key.echo:
+			_book.key(code)
 	else:
 		var step: int = {KEY_LEFT: -1, KEY_RIGHT: 1, KEY_UP: -COLS, KEY_DOWN: COLS}.get(code, 0)
 		if step != 0:
@@ -95,54 +127,9 @@ func _head(title: Label) -> HBoxContainer:
 
 # ---------------------------------------------------------------- Grammatik
 
-func _build_book() -> void:
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 12)
-	col.add_child(_head(UI.sticker("Γραμματική", 36, UI.SUN)))
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 8)
-	for i in Rooms.GRAMMAR.size():
-		var b := UI.button(Rooms.GRAMMAR[i]["title"], i == 0, 24)
-		b.custom_minimum_size = Vector2(150, 0)
-		b.pressed.connect(_show_page.bind(i))
-		_tabs.append(b)
-		tabs.add_child(b)
-	col.add_child(tabs)
-	_book_body = VBoxContainer.new()
-	_book_body.add_theme_constant_override("separation", 6)
-	_book_body.custom_minimum_size = Vector2(820, 0)
-	col.add_child(_book_body)
-	_book = _window(col)
-
-
 func open_grammar() -> void:
-	visible = true
-	_box.visible = false
-	_book.visible = true
-	_show_page(page)
-	UI.pop(_book, 1.03, 0.3)
-
-
-func _show_page(i: int) -> void:
-	page = i
-	for j in _tabs.size():
-		_tabs[j].modulate = Color.WHITE if j == i else Color(1, 1, 1, 0.55)
-	for c in _book_body.get_children():
-		_book_body.remove_child(c)
-		c.queue_free()
-	for r in Rooms.GRAMMAR[i]["rows"]:
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 16)
-		var who := UI.label(r[0], 22, UI.INK_SOFT, UI.title_font())
-		who.custom_minimum_size = Vector2(250, 0)
-		var form := UI.sticker(r[1], 28, UI.SUN)
-		form.custom_minimum_size = Vector2(230, 0)
-		var example := UI.label(r[2], 21, UI.INK, UI.title_font())
-		example.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for l in [who, form, example]:
-			(l as Label).size_flags_vertical = Control.SIZE_SHRINK_CENTER
-			line.add_child(l)
-		_book_body.add_child(UI.panel(line, UI.inked(UI.CREAM, 14, 0, 2, Vector4(16, 5, 16, 6))))
+	_show(_book)
+	_book.open()
 
 
 # ---------------------------------------------------------------- Puzzle
@@ -208,13 +195,11 @@ func picture(s: Dictionary) -> Texture2D:
 
 
 func open_puzzle(s: Dictionary) -> void:
-	visible = true
-	_book.visible = false
-	_box.visible = true
+	_show(_box)
+	Motion.arrive(_box)
 	_chosen = -1
 	_cursor = -1
 	show_puzzle(s)
-	UI.pop(_box, 1.03, 0.3)
 
 
 func show_puzzle(s: Dictionary) -> void:

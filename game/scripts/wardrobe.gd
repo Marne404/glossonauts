@@ -1,6 +1,8 @@
 extends CanvasLayer
 ## „Ο χαρακτήρας μου“: die eigene Figur einstellen wie im Editor von „Fern“.
 ## Links die Figur (mit dem Finger oder der Maus drehen), rechts Name, Farben, Hut, Accessoires und Gesicht.
+## Die Figur dreht sich mit Schwung weiter, wendet sich bei jedem neuen Stück nach vorn und freut sich darüber.
+## Ohne Maus: ↑ ↓ wählt die Zeile, ← → ändert sie, Leertaste = Τυχαία, Enter oder Esc = fertig.
 ## Alle Wörter auf Griechisch mit Artikel. Gespeichert wird beim Schließen (People.save_mine über kitchen.gd).
 
 signal saved(look: Dictionary)
@@ -8,17 +10,39 @@ signal closed
 
 const UI := preload("res://scripts/ui_theme.gd")
 const People := preload("res://scripts/people.gd")
-const SWATCH := 30.0
+const Motion := preload("res://scripts/ui_motion.gd")
+const SWATCH := 31.0
+## Womit sich die Figur über ein neues Stück freut (abwechselnd, siehe Scout.EMOTES)
+const JOY := {
+	"skin": ["wave", "yes"], "outfit": ["hero", "flex"], "pants": ["starjump", "yes"], "hat": ["thumbs", "salute"],
+	"hat_color": ["thumbs", "yes"], "extra": ["peekaboo", "thumbs"], "scarf": ["heart", "clap"], "face": ["laugh", "yes"],
+	"name": ["wave", "bow"],
+}
 ## Licht der Vorschau im Browser
 const WEB_AMBIENT := 0.42
 const WEB_SUN := 0.62
 
+## Offen? (beim Schließen läuft die Bewegung noch kurz weiter, das Spiel aber schon auch)
+var is_open := false
 var look := {}
 var _scout: Scout
 var _pivot: Node3D
 var _yaw := 0.0
 var _spin_t := 0.0
 var _dragging := false
+var _spin := 0.0                  # Schwung nach dem Loslassen (rad/s)
+var _rest := 0.0                  # so lange bleibt sie stehen, wie man sie gedreht hat
+var _hop := 0.0                   # kleiner Hüpfer beim Umziehen
+var _hop_v := 0.0
+var _joy_n := 0
+var _joy_wait := 0.0
+var _puff: CPUParticles3D
+var _dim: ColorRect
+var _panes: Array[Control] = []
+## Zeilen in der Reihenfolge auf der Karte: [Schlüssel, Zeile]; _line = ausgewählt (ohne Maus)
+var _lines: Array = []
+var _line := -1
+var _mark: Panel
 ## Schlüssel -> {"swatches": Array[Button]} oder {"word": Label}
 var _rows := {}
 var _name_label: Label
@@ -35,6 +59,7 @@ func _ready() -> void:
 	dim.color = Color(UI.INK, 0.5)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
+	_dim = dim
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 18)
@@ -46,16 +71,16 @@ func _ready() -> void:
 	# Vorschau: eigene kleine Welt mit Licht, die Figur steht auf einem runden Teppich
 	var svc := SubViewportContainer.new()
 	svc.stretch = true
-	svc.custom_minimum_size = Vector2(340, 560)
+	svc.custom_minimum_size = Vector2(326, 546)
 	svc.mouse_filter = Control.MOUSE_FILTER_STOP
 	svc.gui_input.connect(_on_preview_input)
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true
-	_viewport.msaa_3d = Viewport.MSAA_2X
+	_viewport.msaa_3d = Viewport.MSAA_4X
 	_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_PARENT_VISIBLE
 	svc.add_child(_viewport)
 	_build_stage()
-	var preview := UI.panel(svc, UI.inked(UI.PAPER_2, 26, 7, 3, Vector4(6, 6, 6, 6)))
+	var preview := UI.panel(svc, UI.inked(UI.PAPER_2, 26, 7, 3, Vector4(13, 13, 13, 13)))
 	row.add_child(preview)
 
 	# Einstellungen
@@ -80,7 +105,16 @@ func _ready() -> void:
 	buttons.add_child(ok)
 	col.add_child(_gap(4))
 	col.add_child(buttons)
-	row.add_child(UI.panel(col, UI.card(UI.PAPER, 26, 22)))
+	var card := UI.panel(col, UI.card(UI.PAPER, 26, 22))
+	row.add_child(card)
+	_panes = [preview, card]
+	_mark = Panel.new()
+	var ms := UI.box(Color(UI.SUN_LIGHT, 0.45), 16)
+	_mark.add_theme_stylebox_override("panel", ms)
+	_mark.show_behind_parent = true
+	_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_mark.visible = false
+	(_lines[0][1] as Node).get_child(0).add_child(_mark)
 
 
 func _build_stage() -> void:
@@ -112,8 +146,8 @@ func _build_stage() -> void:
 	_viewport.add_child(cam)
 	var rug := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.8
-	cyl.bottom_radius = 0.82
+	cyl.top_radius = 0.62
+	cyl.bottom_radius = 0.64
 	cyl.height = 0.04
 	rug.mesh = cyl
 	var m := StandardMaterial3D.new()
@@ -124,6 +158,41 @@ func _build_stage() -> void:
 	_viewport.add_child(rug)
 	_pivot = Node3D.new()
 	_viewport.add_child(_pivot)
+	# beim Umziehen: ein paar weiche Tupfer in der neuen Farbe
+	_puff = CPUParticles3D.new()
+	var ball := SphereMesh.new()
+	ball.radius = 0.03
+	ball.height = 0.06
+	ball.radial_segments = 10
+	ball.rings = 5
+	var bm := StandardMaterial3D.new()
+	bm.vertex_color_use_as_albedo = true
+	bm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ball.material = bm
+	_puff.mesh = ball
+	_puff.amount = 18
+	_puff.one_shot = true
+	_puff.emitting = false
+	_puff.explosiveness = 0.95
+	_puff.lifetime = 0.75
+	_puff.direction = Vector3.UP
+	_puff.spread = 180.0
+	_puff.flatness = 0.25
+	_puff.initial_velocity_min = 0.7
+	_puff.initial_velocity_max = 1.5
+	_puff.damping_min = 1.6
+	_puff.damping_max = 2.4
+	_puff.gravity = Vector3(0, -0.9, 0)
+	_puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	_puff.emission_sphere_radius = 0.22
+	_puff.scale_amount_min = 0.5
+	_puff.scale_amount_max = 1.2
+	var small := Curve.new()
+	small.add_point(Vector2(0, 0.6))
+	small.add_point(Vector2(0.2, 1.0))
+	small.add_point(Vector2(1, 0.0))
+	_puff.scale_amount_curve = small
+	_viewport.add_child(_puff)
 
 
 ## Zeile zum Durchblättern: Überschrift, ‹ Wort ›
@@ -142,6 +211,7 @@ func _cycle_row(col: VBoxContainer, title: String, key: String) -> Label:
 	line.add_child(w)
 	line.add_child(_arrow("›", key, 1))
 	col.add_child(line)
+	_lines.append([key, line])
 	return w
 
 
@@ -169,6 +239,7 @@ func _color_row(col: VBoxContainer, title: String, key: String) -> void:
 		buttons.append(b)
 	line.add_child(sw)
 	col.add_child(line)
+	_lines.append([key, line])
 	_rows[key] = {"swatches": buttons}
 
 
@@ -199,7 +270,7 @@ func _words(key: String) -> Array:
 func _arrow(text: String, key: String, step: int) -> Button:
 	var b := UI.button(text, false, 22)
 	b.custom_minimum_size = Vector2(44, 40)
-	b.pressed.connect(func(): _pick(key, posmod(int(look.get(key, 0)) + step, _words(key).size())))
+	b.pressed.connect(_step.bind(key, step))
 	return b
 
 
@@ -211,35 +282,94 @@ func _gap(h: float) -> Control:
 
 func open(current: Dictionary) -> void:
 	look = current.duplicate()
-	if _scout:
+	is_open = true
+	if _scout and is_instance_valid(_scout):
 		_scout.queue_free()
 	_scout = Scout.new(look)
 	_scout.rotation.y = 0.0
 	_pivot.add_child(_scout)
-	_yaw = 0.0
+	_yaw = -0.9
 	_spin_t = 0.0
+	_spin = 0.0
+	_rest = 0.0
+	_hop = 0.0
+	_hop_v = 0.0
+	_joy_wait = 0.9
+	_dragging = false
+	_line = -1
+	_mark.visible = false
 	_refresh()
+	if not visible:
+		_dim.modulate.a = 0.0
 	visible = true
+	Motion.fade(_dim, 1.0)
+	Motion.arrive(_panes[0], Vector2(-60, 0))
+	Motion.arrive(_panes[1], Vector2(60, 0), 0.05)
+	_scout.play_emote("wave")
 
 
 func close() -> void:
-	if not visible:
+	if not is_open:
 		return
-	visible = false
+	is_open = false
+	_dragging = false
+	Motion.fade(_dim, 0.0)
+	Motion.leave(_panes[0], Vector2(-40, 0))
+	Motion.leave(_panes[1], Vector2(40, 0), func():
+		if not is_open:
+			visible = false
+			if is_instance_valid(_scout):
+				_scout.queue_free()
+			_scout = null)
 	saved.emit(look.duplicate())
 	closed.emit()
 
 
+## Wort vor oder zurück: das neue rutscht aus der Richtung des Pfeils herein
+func _step(key: String, step: int) -> void:
+	_pick(key, posmod(int(look.get(key, 0)) + step, _words(key).size()))
+	var w: Label = _name_label if key == "name" else _rows[key]["word"]
+	w.modulate.a = 0.0
+	Motion.arrive(w, Vector2(26 * step, 0), 0.0, 1.0)
+
+
 func _pick(key: String, value: int) -> void:
+	if not is_open:
+		return
 	look[key] = value
+	# eine Farbe für das Tuch, aber keins an: dann bindet sie es um (sonst sähe man nichts)
+	if key == "scarf" and not int(look.get("extra", 0)) in [3, 4]:
+		look["extra"] = 4 if int(look.get("extra", 0)) == 1 else 3
 	_scout.set_look_data(look)
 	_scout.apply_look()
-	if key in ["hat", "extra", "face"]:
-		_scout.play_emote("thumbs" if key != "face" else "yes")
 	_refresh()
+	if _rows.has(key) and _rows[key].has("swatches"):
+		var b: Button = _rows[key]["swatches"][value]
+		b.scale = Vector2.ONE * 0.85
+		b.create_tween().tween_property(b, "scale", Vector2.ONE * 1.12, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_enjoy(key)
+
+
+## Sie dreht sich zu uns, hüpft kurz und freut sich – bei schnellem Durchklicken nicht jedes Mal von vorn.
+func _enjoy(key: String) -> void:
+	_spin = 0.0
+	_rest = 0.0
+	_spin_t = 0.0
+	_hop_v = 1.5
+	var colors := _colors(key) if _rows.has(key) and _rows[key].has("swatches") else [UI.SUN]
+	_puff.color = colors[int(look.get(key, 0)) % colors.size()]
+	_puff.position = Vector3(0, {"pants": 0.5, "outfit": 0.85, "scarf": 1.0, "hat": 1.6, "hat_color": 1.6}.get(key, 1.2), 0.25)
+	_puff.restart()
+	if _joy_wait > 0.0 and key != "":
+		return
+	_joy_wait = 0.7
+	_joy_n += 1
+	_scout.play_emote("cheer" if key == "" else JOY[key][_joy_n % JOY[key].size()])
 
 
 func _randomize() -> void:
+	if not is_open:
+		return
 	var r := Scout.random_look()
 	for k in r:
 		if look.has(k):
@@ -247,8 +377,8 @@ func _randomize() -> void:
 	look["name"] = randi() % People.NAMES.size()
 	_scout.set_look_data(look)
 	_scout.apply_look()
-	_scout.play_emote("cheer")
 	_refresh()
+	_enjoy("")
 
 
 func _refresh() -> void:
@@ -274,25 +404,87 @@ func _refresh() -> void:
 func _process(delta: float) -> void:
 	if not visible or _scout == null:
 		return
+	delta = minf(delta, 0.05)
 	_spin_t += delta
-	if not _dragging:
+	_joy_wait -= delta
+	if _dragging:
+		_spin = lerpf(_spin, 0.0, 1.0 - exp(-8.0 * delta))
+	elif absf(_spin) > 0.05:
+		# mit Schwung losgelassen: dreht sich aus
+		_yaw += _spin * delta
+		_spin *= exp(-2.6 * delta)
+	elif _rest > 0.0:
+		_rest -= delta
+	else:
 		# sanft hin und her, damit man die Figur von allen Seiten sieht
-		_yaw = lerp_angle(_yaw, sin(_spin_t * 0.5) * 0.6, 1.0 - exp(-2.0 * delta))
+		_yaw = lerp_angle(_yaw, sin(_spin_t * 0.5) * 0.5, 1.0 - exp(-3.2 * delta))
+	_hop_v += (-_hop * 210.0 - _hop_v * 13.0) * delta
+	_hop += _hop_v * delta
 	_pivot.rotation.y = PI + _yaw   # die Figur schaut nach -Z, die Kamera steht bei +Z
+	_pivot.position.y = maxf(_hop, 0.0) * 0.6
+	_pivot.scale = Vector3(1.0 - _hop * 0.45, 1.0 + _hop * 0.7, 1.0 - _hop * 0.45)
+
+
+func _turn(dx: float) -> void:
+	_yaw += dx * 0.012
+	_spin = lerpf(_spin, clampf(dx * 0.012 / maxf(get_process_delta_time(), 0.008), -9.0, 9.0), 0.4)
+	_rest = 2.5
 
 
 func _on_preview_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
-		_dragging = e.pressed
+		_hold(e.pressed)
 	elif e is InputEventMouseMotion and _dragging:
-		_yaw += e.relative.x * 0.012
-	elif e is InputEventScreenTouch:
-		_dragging = e.pressed
-	elif e is InputEventScreenDrag:
-		_yaw += e.relative.x * 0.012
+		_turn(e.relative.x)
+	elif e is InputEventScreenTouch and e.index == 0:
+		_hold(e.pressed)
+	elif e is InputEventScreenDrag and e.index == 0 and _dragging:
+		_turn(e.relative.x)
+
+
+func _hold(on: bool) -> void:
+	_dragging = on
+	if on:
+		_spin = 0.0
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	if visible and e.is_action_pressed("ui_cancel"):
+	if not is_open:
+		return
+	var key := e as InputEventKey
+	if key != null and key.pressed:
+		match key.physical_keycode:
+			KEY_UP, KEY_DOWN:
+				_choose(posmod(_line + (1 if key.physical_keycode == KEY_DOWN else -1), _lines.size()) if _line >= 0 else 0)
+			KEY_LEFT, KEY_RIGHT:
+				var step := 1 if key.physical_keycode == KEY_RIGHT else -1
+				if _line < 0:
+					_choose(0)
+				var id: String = _lines[_line][0]
+				if id == "name" or _rows[id].has("word"):
+					_step(id, step)
+				else:
+					_pick(id, posmod(int(look.get(id, 0)) + step, _colors(id).size()))
+			KEY_SPACE:
+				if not key.echo:
+					_randomize()
+			KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE, KEY_C:
+				close()
+			_:
+				return
+		get_viewport().set_input_as_handled()
+	elif e.is_action_pressed("ui_cancel"):
 		close()
 		get_viewport().set_input_as_handled()
+
+
+## Zeile auswählen (ohne Maus): ein heller Streifen dahinter
+func _choose(i: int) -> void:
+	_line = i
+	var line: Control = _lines[i][1]
+	# hängt an der Überschrift der Zeile, so bringt es deren Anordnung nicht durcheinander
+	var title := line.get_child(0) as Control
+	_mark.reparent(title, false)
+	_mark.visible = true
+	_mark.position = Vector2(-10, -3 - title.position.y)
+	_mark.size = line.size + Vector2(20, 6)
