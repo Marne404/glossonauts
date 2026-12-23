@@ -1,7 +1,7 @@
 extends RefCounted
 ## Radio und Tanz (living/music). Aufruf: PART=radio tools/film.sh musik   (radio = nah: an, aus, an; dance = der ganze Tanz von vorn;
 ## stop = aus und wieder an, während Νίκος tanzt; real = wie ein Kind: am Radio stehen, einschalten, umdrehen; free = anderer Auftrag;
-## sync = Zahlen: liegt der Takt richtig?)
+## mess = alles durcheinander; sync = Zahlen: liegt der Takt richtig?)
 ## CAM=x,y,z,zielx,ziely,zielz,winkel (Raumkoordinaten), SEC = Länge
 
 func run(f) -> void:
@@ -64,6 +64,29 @@ func run(f) -> void:
 				f.player(m + Vector3(2.2, 0, 0.9), m + Vector3(3.55, 1.0, 1.35).lerp(Vector3(0.35, 0.95, -0.75), smoothstep(0, 19, i)))
 				await f.process_frame
 			await f.wait(sec if sec > 0.0 else 9.0)
+		"mess":
+			# unachtsam: einschalten, während er noch vom Sofa kommt; doppelt klicken; hinausgehen; mitten im Tanz ein anderer Auftrag
+			f.h.pick_mission("living", 5)
+			f.player(m + Vector3(3.2, 0, -3.0), m + Vector3(0.35, 0.85, -0.75))
+			set_cam.call(Vector3(2.0, 1.6, -2.2), Vector3(-0.3, 0.7, -0.2), 60.0)
+			await f.wait(3.5)
+			f.start()
+			f.h.pick_mission("living", 3)
+			await f.wait(0.2)
+			f.mark("an, noch auf dem Sofa")
+			await f.use("living", "radio", 11.0)
+			f.mark("doppelt")
+			await f.use("living", "radio", 0.2)
+			await f.use("living", "radio", 7.3)
+			f.mark("hinaus und zurück")
+			f.k.player.global_position = Vector3.ZERO
+			await f.wait(1.5)
+			f.player(m + Vector3(3.2, 0, -3.0), m + Vector3(0.35, 0.85, -0.75))
+			f._cam.current = true
+			await f.wait(3.0)
+			f.mark("anderer Auftrag")
+			f.h.pick_mission("living", 5)
+			await f.wait(3.5)
 		"sync":
 			# wie weit liegt die Uhr neben der gehörten Stelle (ms)? auch nach der Schleife und nach Ton aus/an
 			f.start()

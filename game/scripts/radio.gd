@@ -109,6 +109,10 @@ func _clock(delta: float) -> void:
 		return
 	var off := fposmod((p + AudioServer.get_time_since_last_mix() - _late) / BEAT - beat + LOOP * 0.5, LOOP) - LOOP * 0.5
 	beat += off if _fresh > 0.0 or absf(off) > 0.6 else off * (1.0 - exp(-3.0 * delta))
+	# schnell aus und wieder an: die Musik läuft mitten im Stück weiter, die Zählung bleibt trotzdem vorn
+	if beat < -1.0:
+		beat += LOOP
+	beat = maxf(beat, 0.0)
 
 
 func _move(delta: float) -> void:
