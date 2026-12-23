@@ -29,13 +29,24 @@ void vertex() {
 	vec3 d0 = v - grab0.xyz;
 	vec3 d1 = v - grab1.xyz;
 	v += pull0 * exp(-dot(d0, d0) / (grab0.w * grab0.w)) + pull1 * exp(-dot(d1, d1) / (grab1.w * grab1.w));
-	// waagerecht hinaus bis auf die Kugel: der Stoff beult sich um den Kopf, statt an ihm zu kleben
+	// waagerecht hinaus bis auf die Kugel: der Stoff beult sich um den Kopf, statt an ihm zu kleben. Von der Mitte des Stoffs aus
+	// gerechnet, damit das Halsloch auch bei schrägem Kopf ringsherum liegt; ist der Kopf daneben, einfach von ihm weg
 	vec3 h = v - head;
-	float need = sqrt(max(head_r * head_r - h.y * h.y, 0.0));
-	float have = length(h.xz);
-	if (have < need) {
-		v.xz = head.xz + h.xz / max(have, 0.001) * need;
-		NORMAL = normalize(mix(NORMAL, vec3(h.x, h.y * 0.5, h.z) / head_r, 0.5));
+	float need2 = head_r * head_r - h.y * h.y;
+	if (need2 > 0.0) {
+		float have = length(v.xz);
+		vec2 dir = v.xz / max(have, 0.0001);
+		float b = dot(dir, head.xz);
+		float off2 = dot(head.xz, head.xz);
+		float out_r = b + sqrt(max(need2 - off2 + b * b, 0.0));
+		float away = length(h.xz);
+		bool inside = off2 < need2 * 0.8;
+		if (inside && have < out_r) {
+			v.xz = dir * out_r;
+			NORMAL = normalize(mix(NORMAL, vec3(h.x, h.y * 0.5, h.z) / head_r, 0.5));
+		} else if (!inside && away * away < need2) {
+			v.xz = head.xz + h.xz / max(away, 0.001) * sqrt(need2);
+		}
 	}
 	VERTEX = v;
 }
