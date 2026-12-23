@@ -11,6 +11,8 @@ const Room := preload("res://scripts/room.gd")
 const MissionFx := preload("res://scripts/missions/mission_fx.gd")
 const NpcMotion := preload("res://scripts/npc_motion.gd")
 const GardenTree := preload("res://scripts/missions/garden_tree.gd")
+const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
+const HouseWindow := preload("res://scripts/house_window.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -20,7 +22,7 @@ const SAVE := "user://house.cfg"
 const POSES := {
 	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand", {"turns": true}], "sofa_sit": [Vector3(-1.3, 0.45, 0.4), 0.0, "sit", {"seat": "sofa", "front": 0.42}],
 		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
-	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], 
+	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], "bedside": [Vector3(1.64, 0, 3.52), 0.65, "stand", {"turns": true}],
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
@@ -29,6 +31,8 @@ const POSES := {
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
+## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
+const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
 ## kitchen.gd
 var k: Node3D
@@ -54,7 +58,7 @@ var open_all := false
 
 var _walls: Array = []       # [Knoten, [Räume]]
 var _links: Array = []       # [Raum a, Raum b, Nummer der Tür]
-var _window := {}            # "open"/"closed" -> Wandstück
+var _window: HouseWindow       # Flügel und Vorhänge am Gartenfenster
 var _visible := {}
 var _seen := {}              # Raum -> bis wann noch sichtbar (die Tür fällt erst zu)
 var _bear: Node3D
@@ -62,7 +66,7 @@ var _bear_body: StaticBody3D
 var _env: Environment
 var _sun: DirectionalLight3D
 var _day := {}
-var _dim := 1.0
+var _dim := 1.0              # 1 = Tag, 0 = Licht aus
 var _acts: Array = []        # laufende Handgriffe der Figuren: {"room", "act", "t", "for"}
 var _hide_ms := 0
 var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
@@ -101,7 +105,8 @@ func _ready() -> void:
 			_env = (n as WorldEnvironment).environment
 		elif n is DirectionalLight3D:
 			_sun = n
-	_day = {"ambient": _env.ambient_light_energy, "sun": _sun.light_energy}
+	_day = {"ambient": _env.ambient_light_energy, "ambient_color": _env.ambient_light_color, "sun": _sun.light_energy,
+		"sun_color": _sun.light_color, "sky": _env.background_energy_multiplier}
 	_make_bear()
 	_shuffle()
 	for key in state:
@@ -191,8 +196,12 @@ func _build_walls() -> void:
 	_solid_wall(true, 4.25, -4.0, 4.0, 2.0)
 	_door("living", "kitchen", Vector3(2.8, 0, 4.25), PI, -1.5)
 	# Wohnzimmer | Garten
-	_window["open"] = _wall_piece("wall_window_open", -2, 12.75, PI, ["living", "garden"])
-	_window["closed"] = _wall_piece("wall_window_closed", -2, 12.75, PI, ["living", "garden"])
+	_wall_piece("wall_window_open", -2, 12.75, PI, ["living", "garden"])
+	_window = HouseWindow.new()
+	_window.position = Vector3(-2, 0, 12.75)
+	_window.sfx = k.sfx
+	add_child(_window)
+	_walls.append([_window, ["living", "garden"]])
 	_wall_piece("wall_doorway", 2, 12.75, PI, ["living", "garden"])
 	_solid_wall(true, 12.75, -4.0, 4.0, 2.0)
 	_door("garden", "living", Vector3(2.8, 0, 12.75), PI, -1.5)
@@ -276,6 +285,8 @@ func _make_npc(key: String) -> void:
 	var holder := Node3D.new()
 	rooms[key].add_child(holder)
 	holder.add_child(scout)
+	if who.has("hair"):
+		ScoutHair.put_on(scout, who["hair"])
 	var tag := label(holder, who["name"], Vector3(0, 1.86, 0), 0.0021)
 	tag.modulate = UI.SUN_LIGHT
 	# Sprechblase: der Wunsch steht über dem Kopf, bis er erfüllt ist
@@ -337,29 +348,20 @@ func _look_around(force := false) -> void:
 		(rooms[key] as Node3D).visible = vis.has(key)
 	for w in _walls:
 		(w[0] as Node3D).visible = (w[1] as Array).any(func(r): return vis.has(r))
-	_show_window()
 
 
 func sees(at: Vector3) -> bool:
 	return _visible.has(Rooms.room_at(at))
 
 
-func _show_window() -> void:
-	var on := _visible.has("living") or _visible.has("garden")
-	var open: bool = int(state["living"]["window"]) == 1
-	(_window["open"] as Node3D).visible = on and open
-	(_window["closed"] as Node3D).visible = on and not open
-
-
 ## Jedes Bild (bei allen): Sichtbarkeit, Licht, Figuren, Handgriffe, Suchspiel.
 func tick(delta: float) -> void:
 	_look_around()
 	var dark := (here == "living" and int(state["living"]["light"]) == 0) or (here == "bedroom" and int(state["bedroom"]["lamp"]) == 0)
-	var goal := 0.3 if dark else 1.0
+	var goal := 0.0 if dark else 1.0
 	if _dim != goal:
-		_dim = move_toward(_dim, goal, delta * 1.6)
-		_env.ambient_light_energy = float(_day["ambient"]) * _dim
-		_sun.light_energy = float(_day["sun"]) * lerpf(0.35, 1.0, (_dim - 0.3) / 0.7)
+		_dim = move_toward(_dim, goal, delta * 1.9)
+		_night()
 	for i in range(_acts.size() - 1, -1, -1):
 		_acts[i]["t"] += delta
 		if _acts[i]["t"] > _acts[i]["for"]:
@@ -376,6 +378,18 @@ func tick(delta: float) -> void:
 			if hide_game["t"] > HINT_AFTER:
 				hide_game["hint"] = true
 				_changed_hide()
+
+
+## Licht zwischen Tag (_dim = 1) und Nacht (0). Die Sonne geht erst aus, dann kommt (draußen) der Mond.
+func _night() -> void:
+	var day := smoothstep(0.0, 1.0, _dim)
+	_env.ambient_light_energy = lerpf(NIGHT["ambient"], _day["ambient"], day)
+	_env.ambient_light_color = (NIGHT["ambient_color"] as Color).lerp(_day["ambient_color"], day)
+	_env.background_energy_multiplier = lerpf(NIGHT["sky"], _day["sky"], day)
+	var sunny := _dim >= 0.5
+	_sun.light_color = _day["sun_color"] if sunny else NIGHT["moon_color"]
+	_sun.light_energy = float(_day["sun"]) * smoothstep(0.5, 1.0, _dim) if sunny else float(NIGHT["moon"]) * (1.0 - smoothstep(0.0, 0.5, _dim))
+	k.player.set_dark(1.0 - day)
 
 
 ## Animationen des laufenden Auftrags: vergleicht den Stand mit dem zuletzt gezeigten und ruft die passenden Stellen
@@ -494,7 +508,7 @@ func _npc_visual(key: String, n: Dictionary) -> void:
 func _show(key: String, what: String, instant := false) -> void:
 	var v := int(state[key][what])
 	if key == "living" and what == "window":
-		_show_window()
+		_window.set_open(v == 1, instant)
 		(rooms[key] as Node).shown["window"] = v
 		return
 	if key == "living" and what == "blanket":
@@ -550,6 +564,13 @@ func _dress(v: int) -> void:
 	var c: Color = (Ing.ITEMS[Rooms.WEAR[v]]["color"] if v > 0 else Color.WHITE).linear_to_srgb()
 	(n["scout"] as Scout).set_wear({"outfit_rgb": c, "pants_rgb": c.darkened(0.12), "sash_rgb": c.lightened(0.16), "pocket_rgb": c.darkened(0.08), "hat": 3 if v == 1 else 0, "hat_rgb": c} if v > 0 else {})
 	(n["scout"] as Scout).apply_look()
+
+
+## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa): so lange ist ihr Platz leer, sonst sähe man sie doppelt.
+const PLACED := {"maxilari": ["living", "cushion"]}
+
+func placed(id: String) -> bool:
+	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) == 1
 
 
 ## Zusatz am Aussehen eines Dings: Wasser in der Gießkanne, Zahnpasta auf der Bürste, Äpfel im Korb.
@@ -639,6 +660,12 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	# Raum herrichten: was der Auftrag verlangt, sonst bleibt alles, wie es ist
 	for s in m["setup"]:
 		_put(key, s, int(m["setup"][s]), 0)
+	# im Dunkeln fände man für den nächsten Auftrag nichts
+	if key == "living" and not (m["setup"] as Dictionary).has("light"):
+		_put(key, "light", 1, 0)
+	# die Decke bleibt bei dem Auftrag, in dem man sie bekommt
+	if state[key].has("blanket") and not m["setup"].has("blanket"):
+		_put(key, "blanket", 0, 0)
 	# die Dinge dieses Raums liegen wieder an ihrem Platz (außer jemand hält sie)
 	for uid in k.items.keys():
 		var it: Dictionary = k.items[uid]
@@ -709,7 +736,7 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	completed[key][int(mission[key])] = true
 	if n["mood"] in ["cold", "hot", "scared"]:
 		n["mood"] = ""
-	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat"]:
+	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat", "bedside"]:
 		n["mood"] = "joy"
 	_changed(key)
 	save_progress()
@@ -785,7 +812,7 @@ func use(who: int, id: String) -> void:
 		return
 	if k._player_pos(who).distance_to(_place_of(key, what)) > 5.0:
 		return
-	k._reach_fx(who, _place_of(key, what))
+	k._reach_fx(who, _place_of(key, what) + (rooms[key].things[what].get_meta("touch", Vector3.ZERO) if what != "npc" else Vector3.ZERO))
 	if what == "npc" and finished[key]:
 		_begin(key, _next_open(key, int(mission[key])))
 		return
@@ -798,6 +825,11 @@ func _place_of(key: String, what: String) -> Vector3:
 	if what == "npc":
 		return (npcs[key]["node"] as Node3D).global_position + Vector3(0, 0.9, 0)
 	return (rooms[key].things[what] as Node3D).global_position
+
+
+## Liegt dieser Weltpunkt auf dem Bildschirm?
+func is_tv(point: Vector3) -> bool:
+	return point.distance_to(rooms["living"].to_global(rooms["living"].spots["tv"])) < 0.8
 
 
 ## Passt der Klick zum Auftrag? Dann Schritt erledigen; kommt er zu früh, sagen, was zuerst dran ist.
@@ -881,6 +913,8 @@ func _give(uid: int, key: String, to: Vector3, seconds: float, home: bool, finis
 	node.global_position = k._hand_anchor(it["holder"]) - Vector3(0, it["h"] * 0.5, 0)
 	it["busy"] = true
 	it["holder"] = 0
+	# unterwegs: ein Auftrag kann das Ding schon hier übernehmen (act("give_…") in missions/)
+	_act_all(key, "give_" + str(it["id"]), 0.45)
 	var tw := node.create_tween()
 	k._arc(tw, node, node.global_position, to, 0.45, 0.2)
 	if act_name != "":
@@ -934,6 +968,9 @@ func _use_freely(who: int, key: String, what: String, uid: int, held: String) ->
 		return
 	match what:
 		"alarm":
+			if fx.has(key) and fx[key].get("ringing") == true:
+				k._tell(who, "Είναι %s η ώρα." % Rooms.HOURS[int(state[key]["alarm"])])
+				return
 			var v := int(state[key]["alarm"]) % 12 + 1
 			_put(key, "alarm", v, who)
 			k._tell(who, "Είναι %s η ώρα." % Rooms.HOURS[v])
