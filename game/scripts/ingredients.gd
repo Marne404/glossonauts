@@ -3,7 +3,7 @@ extends RefCounted
 ## gr  = Wort mit Artikel (Nominativ), so wie es im Spiel angezeigt wird
 ## acc = mit Artikel im Akkusativ, für Sätze wie „Παίρνω την ντομάτα.“
 ## g   = Genus für Adjektive: "m", "f", "n", "fp" (weiblich Plural)
-## model = Modellpfad, Name aus items.gd (WHOLE, model) oder „shape:…“ aus shapes.gd, size = längste Seite in Metern
+## model = Modellpfad, Name aus items.gd (WHOLE, model) oder „shape:…“ (Items.form), size = längste Seite in Metern
 ## cut = muss vor dem Verwenden geschnitten werden, cut_model = Aussehen danach
 ## color = Farbpunkt auf der Rezeptkarte
 ## style = wie es ins Gericht kommt: "pour" (gießen), "shake" (streuen), "scoop" (aus dem Glas löffeln);
@@ -29,13 +29,13 @@ const ITEMS := {
 	"ntomata": {"gr": "η ντομάτα", "acc": "την ντομάτα", "g": "f", "color": Color(0.85, 0.12, 0.1), "model": "tomato", "size": 0.14, "cut": true, "cut_model": "tomato_slices"},
 	"angouri": {"gr": "το αγγούρι", "acc": "το αγγούρι", "g": "n", "color": Color(0.25, 0.6, 0.22), "model": "shape:cucumber", "size": 0.22, "cut": true, "cut_model": "cuke_slices"},
 	"kremmydi": {"gr": "το κρεμμύδι", "acc": "το κρεμμύδι", "g": "n", "color": Color(0.88, 0.66, 0.4), "model": "shape:onion", "size": 0.13, "cut": true, "cut_model": "onion_cut"},
-	"patata": {"gr": "η πατάτα", "acc": "την πατάτα", "g": "f", "color": Color(0.8, 0.62, 0.3), "model": "shape:potato", "size": 0.13, "cut": true, "cut_model": "shape:potato_sticks"},
+	"patata": {"gr": "η πατάτα", "acc": "την πατάτα", "g": "f", "color": Color(0.8, 0.62, 0.3), "model": "shape:potato", "size": 0.13, "cut": true, "cut_model": "potato_cut"},
 	"skordo": {"gr": "το σκόρδο", "acc": "το σκόρδο", "g": "n", "color": Color(0.95, 0.92, 0.82), "model": "shape:garlic", "size": 0.09, "cut": true, "cut_model": "shape:garlic_bits"},
 	"piperia": {"gr": "η πιπεριά", "acc": "την πιπεριά", "g": "f", "color": Color(0.94, 0.29, 0.08), "model": "shape:pepper", "size": 0.15, "cut": true, "cut_model": "shape:pepper_rings"},
 	# Kühlschrank
 	"feta": {"gr": "η φέτα", "acc": "τη φέτα", "g": "f", "color": Color(0.98, 0.98, 0.94), "model": "feta", "size": 0.15},
 	"elies": {"gr": "οι ελιές", "acc": "τις ελιές", "g": "fp", "color": Color(0.12, 0.14, 0.08), "model": "olive_jar", "size": 0.15, "style": "scoop"},
-	"salami": {"gr": "το σαλάμι", "acc": "το σαλάμι", "g": "n", "color": Color(0.85, 0.45, 0.4), "model": "shape:salami", "size": 0.19, "cut": true, "cut_model": "salami_slices"},
+	"salami": {"gr": "το σαλάμι", "acc": "το σαλάμι", "g": "n", "color": Color(0.85, 0.45, 0.4), "model": "salami", "size": 0.19, "cut": true, "cut_model": "salami_slices"},
 	"tyri": {"gr": "το τυρί", "acc": "το τυρί", "g": "n", "color": Color(1.0, 0.82, 0.25), "model": "cheese", "size": 0.15, "cut": true, "cut_model": "cheese_slices"},
 	"zymi": {"gr": "η ζύμη", "acc": "τη ζύμη", "g": "f", "color": Color(0.96, 0.88, 0.7), "model": "dough", "size": 0.19},
 	"giaourti": {"gr": "το γιαούρτι", "acc": "το γιαούρτι", "g": "n", "color": Color(0.97, 0.97, 1.0), "model": "shape:yogurt", "size": 0.115, "style": "scoop"},
