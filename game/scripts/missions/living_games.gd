@@ -276,6 +276,8 @@ func _title() -> void:
 	_put("hop", 0.0)
 	_put("lean", 0.0)
 	_put("ping", 1.0)
+	_put("star", Vector2(-9, 0))
+	_put("arch", -9.0)
 
 
 func _put(name: String, v: Variant) -> void:

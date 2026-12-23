@@ -1,6 +1,6 @@
 extends RefCounted
 ## „Videospiele“ mit den Blicken, die der Auftragsfilm nicht zeigt: Konsole und Fernseher aus der Nähe, dann eine ganze Runde.
-## PART=tv: nur der Bildschirm, sonst Figur (VIEW=player|close|side); PART=mess, wild: was alles dazwischenkommen kann
+## PART=tv: nur der Bildschirm (zuletzt: Konsole aus, an, Filme), sonst Figur (VIEW=player|close|side); PART=mess, wild: was alles dazwischenkommen kann
 
 var f
 
@@ -39,7 +39,7 @@ func run(film) -> void:
 		f.cam(c + Vector3(-0.85, 1.25, -1.15), c + Vector3(-1.3, 0.95, 0.35), 45.0)
 	else:
 		f.player(c + Vector3(-0.35, 0, -1.4), c + Vector3(-1.3, 0.85, 0.35))
-	if part != "mess":
+	if part not in ["mess", "tv"]:
 		await f.wait(23.0)
 		return
 	await f.wait(6.0)
