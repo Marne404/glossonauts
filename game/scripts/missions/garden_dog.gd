@@ -134,7 +134,7 @@ func tick(delta: float) -> void:
 			if can.is_empty():
 				_phase = "hungry"
 				dog.mood = "hungry"
-			elif can["busy"] and int(can["holder"]) == 0 and not _to_bowl((can["node"] as Node3D).global_position):
+			elif can["busy"] and int(can["holder"]) == 0 and not _to_bowl(can):
 				pass
 			elif can["busy"] and int(can["holder"]) == 0:
 				_grab((can["node"] as Node3D).global_transform)
@@ -150,7 +150,8 @@ func tick(delta: float) -> void:
 				dog.watch((can["node"] as Node3D).global_position + Vector3(0, 0.08, 0))
 		"fly":
 			_fly(minf(_pt / FLY, 1.0))
-			if can.is_empty() and _pt > FLY + 0.5 and not house.finished[key]:
+			if _pt > FLY + 0.6 and not house.finished[key]:
+				# doch nicht gefüttert
 				_put_away()
 				_phase = "hungry"
 				dog.sit_auto()
@@ -163,13 +164,14 @@ func tick(delta: float) -> void:
 
 
 ## Fliegt die losgelassene Dose zum Napf (oder zum Hund)? Sie könnte auch gerade ins Gras gestellt oder geworfen werden.
-func _to_bowl(at: Vector3) -> bool:
-	if house._current_step(key) != 1:
+func _to_bowl(can: Dictionary) -> bool:
+	if house._current_step(key) != 1 or int(can.get("wind", 0)) != 0:
 		return false
+	var at := (can["node"] as Node3D).global_position
 	if _probe == Vector3.INF:
 		_probe = at
 	var gone := (at - _probe) * Vector3(1, 0, 1)
-	if gone.length() < 0.05:
+	if gone.length() < 0.12:
 		return false
 	for to in [dog.bowl.global_position, dog.global_position]:
 		if gone.normalized().dot(((to as Vector3) - _probe).slide(Vector3.UP).normalized()) > 0.995:

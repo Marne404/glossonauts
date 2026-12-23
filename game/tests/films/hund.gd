@@ -42,6 +42,16 @@ func run(f) -> void:
 				dog.set_food(1.0)
 				dog.eat()
 				await f.wait(7.0)
+			"zeit":
+				# Kosten je Bild: Leben und Haltung (Mikrosekunden)
+				var t0 := Time.get_ticks_usec()
+				for n in 200:
+					dog._process(1.0 / 60.0)
+				var t1 := Time.get_ticks_usec()
+				for n in 200:
+					dog._pose(1.0 / 60.0)
+				print("FILM_ZEIT Leben %.0f µs, Haltung %.0f µs" % [(t1 - t0) / 200.0, (Time.get_ticks_usec() - t1) / 200.0])
+				await f.wait(0.2)
 			"pet":
 				dog.mood = "happy"
 				for i in 25:
