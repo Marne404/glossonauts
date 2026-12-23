@@ -26,7 +26,7 @@ const GROWN := 2.6
 ## Tonleiter, wenn die Knospen aufspringen
 const SCALE := [1.0, 1.125, 1.25, 1.5, 1.667, 2.0, 2.25, 2.5]
 ## mittlere Farbe der gepflügten Erde (ihr Bild wird mit der Farbe des Materials malgenommen)
-const SOIL_MEAN := Color(0.38, 0.195, 0.1)
+const SOIL_MEAN := Color(0.35, 0.19, 0.1)
 const WET := Color(0.5, 0.48, 0.5)   # wie in room._soil_look
 const GREEN := Color(0.27, 0.6, 0.12)
 ## Platz der Σοφία hinter dem Beet, mit dem Gesicht zu den Blumen und zum Haus
@@ -56,6 +56,7 @@ var bag_h := 0.2
 var sown := false                # Schritt „säen“ ist wirklich erledigt
 var sow_t := -1.0                # Zeit, seit die Tüte über dem Beet ist
 var grow_t := -1.0
+var watered := false
 var done := {}                   # was schon einmal geklungen oder gestaubt hat
 var poses := {}
 var arrive_t := -1.0
@@ -91,6 +92,7 @@ func begin() -> void:
 			sow_t = 100.0
 			sown = true
 			grow_t = 100.0
+			watered = true
 
 
 func step_done(i: int, _who: int, _item: String) -> void:
@@ -115,6 +117,7 @@ func step_done(i: int, _who: int, _item: String) -> void:
 
 func act(what: String, seconds: float) -> bool:
 	if what == "water" and sown:
+		watered = true
 		quiet()
 		if can == null:
 			room._soil_look("soil_earth", true, 0.9)
@@ -136,8 +139,10 @@ func end() -> void:
 		can.release()
 	npc["motion"].poses = poses
 	_stop_bag()
-	for s in seeds:
-		(s as Node3D).scale = Vector3.ONE
+	for i in seeds.size():
+		# bleibt der Auftrag nach dem Säen liegen, liegen die Körner dort auf der Erde, wo sie hingefallen sind
+		(seeds[i] as Node3D).scale = Vector3.ONE * 0.6
+		(seeds[i] as Node3D).position = spots[i % spots.size()] + Vector3(0.05 if i < spots.size() else -0.05, 0.012, 0)
 	var v := int(room.shown.get("soil", 0))
 	for j in grown.size():
 		_kill("gr%d" % j)
@@ -163,13 +168,14 @@ func tick(delta: float) -> void:
 	var earth := room._parts["soil_earth"] as BaseMaterial3D
 	var tone := SOIL_MEAN if earth.albedo_texture != null else Color.WHITE
 	for i in heap_mats.size():
+		# jedes Häufchen wird dunkel, wenn das Wasser bei ihm ankommt
+		var on: bool = watered and (grow_t >= 0.0 or not is_instance_valid(can) or can.reached(room.to_global(spots[i])))
+		var to := earth.albedo_color * tone
+		if on:
+			to = WET * tone if earth.albedo_texture != null else Room.SOIL.darkened(0.35)
 		var m := heap_mats[i] as StandardMaterial3D
-		if grow_t < 0.0 and act_name == "water" and is_instance_valid(can):
-			# jedes Häufchen wird dunkel, wenn das Wasser bei ihm ankommt
-			if can.reached(room.to_global(spots[i])):
-				m.albedo_color = m.albedo_color.lerp(WET * tone, 1.0 - exp(-7.0 * delta))
-		elif m.albedo_color != earth.albedo_color * tone:
-			m.albedo_color = m.albedo_color.lerp(earth.albedo_color * tone, 1.0 - exp(-12.0 * delta))
+		if not m.albedo_color.is_equal_approx(to):
+			m.albedo_color = m.albedo_color.lerp(to, 1.0 - exp(-6.0 * delta))
 	if grow_t >= 0.0:
 		grow_t += delta
 		for i in grown.size():
@@ -534,7 +540,7 @@ func _build() -> void:
 		var mat := Items.mat((room._parts["soil_earth"] as BaseMaterial3D).albedo_color * (SOIL_MEAN if grown.size() == GROUND.size() else Color.WHITE))
 		mat.roughness = 0.95
 		heap_mats.append(mat)
-		_piece(h, _kits["heaps"][heaps.size() % 3], mat)
+		_piece(h, _kits["heaps"][heaps.size() % 3], mat).scale = Vector3(1.15, 1.5, 1.15)
 		heaps.append(h)
 	crumb = Mesh3.blob(Vector3(0.012, 0.009, 0.011), 2.6, 4, 7)
 	crumb.surface_set_material(0, Items.mat(Color(0.3, 0.16, 0.09)))
