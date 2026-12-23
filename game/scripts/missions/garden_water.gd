@@ -98,7 +98,7 @@ func _enjoy(delta: float) -> void:
 				scout.stop_emote()
 			want = 1.0 if c < 4.9 else 0.0
 			# Nase an die Blüte, aber das Gesicht bleibt zu sehen
-			look_to(scout.to_global(Vector3(0, 1.1, -1.5)))
+			look_to(scout.to_global(Vector3(0, 0.45, -1.3)))
 			# tief einatmen, Augen zu, Bäckchen
 			face_for({"eyes": "closed", "mouth": "smile", "blush": 0.8, "brow_r": 0.5} if c > 2.5 else {"eyes": "happy", "mouth": "smile"}, 0.3)
 			if c > 3.2 and _first("duft"):
@@ -131,7 +131,7 @@ func hands(_delta: float) -> bool:
 		scout.bow = Vector3.ZERO
 		return false
 	var w := smoothstep(0.0, 1.0, _smell)
-	scout.bow = Vector3(-(0.46 + 0.05 * sin(_cycle * 5.0)) * w, 0, 0)
+	scout.bow = Vector3(-(0.66 + 0.05 * sin(_cycle * 5.0)) * w, 0, 0)
 	var head: Vector3 = bed.head(SMELL)
 	var to_me := ((scout.global_position - head) * Vector3(1, 0, 1)).normalized()
 	var side := to_me.cross(Vector3.UP)
