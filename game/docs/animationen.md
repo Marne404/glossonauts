@@ -14,13 +14,11 @@
 - **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
-
 ## Hände führen (Küche und überall sonst)
 **Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem
 selbst in der Ego-Sicht, bei anderen am Scout, auf jedem Gerät und ohne Aufruf
 - solange `it["holder"]` jemand ist (auch während `it["busy"]`, also beim Waschen, Schneiden, Umrühren, Anrichten),
 - nach dem Loslassen (`holder = 0`, `busy = true`) noch 0,4 s: die Hand bringt das Ding auf den Weg und lässt dann los.
-
 Nur für alles andere gibt es einen Aufruf:
 ```gdscript
 guide_all(who, uid, 2.0)                       # kitchen.gd, Host: Hand bleibt am schon losgelassenen Ding – bei allen (Beispiel: _pour)
@@ -36,6 +34,8 @@ holding.release(who)                           # früher loslassen
 - Das Ding steht aufrecht mit dem Ursprung in der Mitte seiner Unterseite; Flaschen dürfen kippen, die Faust kippt mit.
 - Neues Ding: meist genügt nichts (liegt auf der Hand); sonst eine Zeile in `grip.gd`. Ansehen: `ONLY=bala,piato FPS=1 tools/film.sh hold_items`,
   Abläufe `PART=take_put|throw|shards|doors|big|walk tools/film.sh hold_moves`, Handgriffe `tools/film.sh hold_actions` (`PEER=1`: eine andere Figur).
+  Küche: BloxBits, dann KayKit/Kenney, in Farbe angeglichen
+  (`tools/kitchen_packs.gd` → `assets/kitchen/`); selbst gebaut (`shapes.gd`) nur, was kein Paket zeigt. Umschalten: `OWN`/`OWN_ONLY` in `items.gd`. `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
 
 ## Regeln
 - Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
@@ -54,6 +54,7 @@ holding.release(who)                           # früher loslassen
 - `tools/film.sh living/nap [ordner]` filmt einen Auftrag, `tools/film.sh cut` ein Drehbuch aus `tests/films/cut.gd`. Danach die PNG-Bögen ansehen
   (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`, `SIZE=1024x768` Tablet, `SIZE=1600x740` Handy). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
 - `SHOW="items dishes room" SHOTS=/ordner tools/film.sh kitchen_models`: alle Küchendinge ganz und geschnitten, jedes Gericht Schritt für Schritt,
+- `SHOW="items dishes room compare" SHOTS=/ordner tools/film.sh kitchen_models`: alle Küchendinge ganz und geschnitten, jedes Gericht Schritt für Schritt,
   die Küche aus jedem Blickwinkel, dazu Zeichenaufrufe. Kartenbilder neu machen: `tools/icons.gd` (Aufruf steht oben in der Datei).
 - `PART=sofa tools/film.sh figur` filmt nur den Körper (sofa, bed, shower, moods, sitmoods, greet, round; `CAM=…` für eine eigene Kamera).
 - `tools/test.sh house_test abbruch_test …` (Warteschlange, zeigt nur Fehler; `ONLY=living/nap` für einen einzigen Auftrag). `abbruch_test` reißt Aufträge
