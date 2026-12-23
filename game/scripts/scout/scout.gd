@@ -170,6 +170,9 @@ var body := {}
 var ground_fn := Callable()
 ## so viel höher heben die Füße beim Gehen (über eine Schwelle)
 var step_lift := 0.0
+## Kleiner Hüpfer (m, jedes Bild gesetzt; die Füße kommen mit) und auf die Zehenspitzen (0..1)
+var hop := 0.0
+var toes := 0.0
 ## true: nach dem Drehen stellt die Figur die Füße wieder ordentlich unter sich
 var tidy_feet := false
 ## wie stark die Stimmung den Körper bewegt (siehe scout_moods.gd; 0 beim Hinsetzen und Aufstehen)
@@ -1291,6 +1294,11 @@ func animate(delta: float) -> void:
 	var wm := _world_moods(delta, face)
 	chest_rot.x += wm.x
 	head_rot.x += wm.y
+
+	if standing and on_floor and (hop > 0.0 or toes > 0.0):
+		rig_pos.y += hop + 0.045 * toes
+		for i in 2:
+			feet_fx[i] += Vector2(hop, -0.45 * toes - 1.6 * minf(hop, 0.25))
 
 	# emotes override arms, legs, head and face (blended in and out)
 	if _emote != "":

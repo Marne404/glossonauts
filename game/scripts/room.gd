@@ -795,11 +795,12 @@ func _garden() -> void:
 				var c := (i - (n - 1) / 2.0) * span
 				var h := _deco(HO + "fence.glb", Vector3(c, 0, f[2]) if f[1] == "x" else Vector3(f[2], 0, c), 0.0 if f[1] == "x" else PI / 2.0, span)
 				h.scale = Vector3(1.0, 0.62, 0.62)
-	solid(self, Vector3(16.6, 3, 0.3), Vector3(0, 1.5, 5.75))
+	# low: so hoch sieht der Zaun aus, darüber fliegt ein Ball hinweg (ball.gd)
+	solid(self, Vector3(16.6, 3, 0.3), Vector3(0, 1.5, 5.75)).set_meta("low", 1.1)
 	for side in [-1.0, 1.0]:
-		solid(self, Vector3(0.3, 3, 11.8), Vector3(side * 8.15, 1.5, 0))
+		solid(self, Vector3(0.3, 3, 11.8), Vector3(side * 8.15, 1.5, 0)).set_meta("low", 1.1)
 	# rechts neben dem Haus: Hecke
-	solid(self, Vector3(4.2, 3, 0.4), Vector3(6.2, 1.5, -5.5))
+	solid(self, Vector3(4.2, 3, 0.4), Vector3(6.2, 1.5, -5.5)).set_meta("low", 1.3)
 	var hedge: Array = []
 	for i in 5:
 		hedge.append([Vector3(4.75 + i * 0.78, -0.12, -5.4 + 0.08 * (i % 2)), i * 1.3, 1.35 + 0.15 * (i % 2)])
@@ -848,7 +849,9 @@ func _garden() -> void:
 			earth.position = at + Vector3(0, 0.03, 0)
 			add_child(earth)
 			_parts[str(b[1]) + "_earth"] = earth.material_override
-		_block(Vector3(2.4, 0.5, 1.25), at + Vector3(0, 0.25, 0))
+		# das leere Beet nur so hoch wie sein Rand: Der Ball rollt darüber
+		var up := 0.5 if b[1] == "flowers" else 0.22
+		_block(Vector3(2.4, up, 1.25), at + Vector3(0, up * 0.5, 0))
 		thing(b[1], Vector3(2.4, 0.6 if b[1] == "flowers" else 0.3, 1.25), at + Vector3(0, 0.3 if b[1] == "flowers" else 0.15, 0))
 		spots[b[1]] = at + Vector3(0, 0.45, 0)
 	_parts["flowers_mats"] = {}

@@ -89,7 +89,7 @@ const ITEMS := {
 	# Ο κήπος
 	"potistiri": {"gr": "το ποτιστήρι", "acc": "το ποτιστήρι", "g": "n", "color": Color(0.15, 0.62, 0.42), "model": "watering_can", "size": 0.42, "single": true, "room": "garden"},
 	"sporoi": {"gr": "οι σπόροι", "acc": "τους σπόρους", "g": "mp", "color": Color(0.85, 0.75, 0.55), "model": "seeds", "size": 0.2, "single": true, "room": "garden"},
-	"bala": {"gr": "η μπάλα", "acc": "την μπάλα", "g": "f", "color": Color(0.2, 0.45, 0.9), "model": "ball", "size": 0.26, "single": true, "room": "garden"},
+	"bala": {"gr": "η μπάλα", "acc": "την μπάλα", "g": "f", "color": Color(0.2, 0.45, 0.9), "model": "ball", "size": 0.26, "bounces": true, "single": true, "room": "garden"},
 	"kalathi": {"gr": "το καλάθι", "acc": "το καλάθι", "g": "n", "color": Color(0.93, 0.72, 0.4), "model": "basket", "size": 0.38, "single": true, "room": "garden"},
 	"trofi": {"gr": "η σκυλοτροφή", "acc": "τη σκυλοτροφή", "g": "f", "color": Color(0.35, 0.6, 0.7), "model": "dogfood", "size": 0.17, "single": true, "room": "garden"},
 }
