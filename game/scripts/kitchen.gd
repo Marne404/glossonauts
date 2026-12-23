@@ -2802,9 +2802,11 @@ func _process(delta: float) -> void:
 	var outside := {}
 	for uid in items:
 		outside[items[uid]["id"]] = true
+	for key in house.npcs:
+		outside[house.npcs[key]["held"]] = true
 	for id in source_looks:
 		if Ing.is_single(id):
-			var out: bool = outside.has(id)
+			var out: bool = outside.has(id) or house.placed(id)
 			(source_looks[id] as Node3D).visible = not out
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
 			if source_grabs.has(id):

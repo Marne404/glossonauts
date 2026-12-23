@@ -40,7 +40,7 @@ func begin() -> void:
 func step_done(_i: int, _who: int, _item: String) -> void:
 	pass
 
-## Ein Handgriff der Figur beginnt (foam, rinse, dry, brush …). true = ich zeige alles selbst, false = Standard.
+## Ein Handgriff der Figur beginnt (foam, rinse, dry, brush …; "give_<ding>" = das Ding fliegt gerade 0,45 s lang los). true = ich zeige alles selbst, false = Standard.
 func act(_name: String, _seconds: float) -> bool:
 	return false
 
