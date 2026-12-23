@@ -158,12 +158,12 @@ func set_water(on: bool, at := Vector3.INF) -> void:
 
 
 ## Es brutzelt in der Pfanne (Herd an): blendet weich ein und aus.
-func set_sizzle(on: bool, at := Vector3.INF) -> void:
+func set_sizzle(on: bool, at := Vector3.INF, strength := 1.0) -> void:
 	_sizzle_goal = 0.0
 	if on:
-		_sizzle_goal = 1.0
+		_sizzle_goal = strength
 		if at != Vector3.INF and listener != null and is_instance_valid(listener):
-			_sizzle_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 1.5) / 9.0, 0.3, 1.0)
+			_sizzle_goal *= clampf(1.0 - (listener.global_position.distance_to(at) - 1.5) / 9.0, 0.3, 1.0)
 
 
 ## Das Radio spielt: in seinem Raum gut hörbar, nebenan leise.

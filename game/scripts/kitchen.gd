@@ -32,6 +32,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -63,6 +64,8 @@ var world: Node3D
 var player
 ## Dinge in den Händen (holding.gd): wo sie sind und wo die Hände sitzen
 var holding
+## Kochen auf dem Herd (kitchen_fx/herd.gd)
+var herd
 var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
@@ -156,6 +159,7 @@ func _ready() -> void:
 	player.position = Vector3(0, 0, 2.2)
 	add_child(player)
 	holding = Holding.new()
+	herd = Herd.new(self)
 	holding.k = self
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
@@ -1293,6 +1297,9 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		_tell(who, "Βάζω %s %s." % [Ing.ITEMS[it["id"]]["acc"], "στο μάτι" if station == "hob" else "στον φούρνο"])
 	else:
 		_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
+	if station == "hob" and it["id"] == "tigani" and rest["on"] == 0:
+		herd.put_on(uid, rest["pos"])
+		return
 	_set_down(uid, rest, 0.4, 0.1)
 
 
@@ -2325,8 +2332,9 @@ func _restyle(it: Dictionary) -> void:
 	elif it["washed"]:
 		word += " · " + Ing.washed_word(id)
 	if Ing.is_vessel(id):
-		var inside := Dish.in_vessel(id, it["in"], it["cooked"])
-		inside.position.y = 0.013 if id == "tigani" else 0.004
+		var inside: Node3D = herd.food(it) if id == "tigani" else Dish.in_vessel(id, it["in"], it["cooked"])
+		if id != "tigani":
+			inside.position.y = 0.004
 		visual.add_child(inside)
 	(it["node"] as Node).set_meta("label", word)
 
@@ -2812,14 +2820,11 @@ func _process(delta: float) -> void:
 			if source_grabs.has(id):
 				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
 	var my_held := ""
-	var sizzle := Vector3.INF
 	for uid in items:
 		var it: Dictionary = items[uid]
 		var held: bool = it["holder"] != 0 and not it["busy"]
-		if Ing.is_vessel(it["id"]):
+		if Ing.is_vessel(it["id"]) and it["id"] != "tigani":
 			_cook_fx(it)
-			if it["cooking"] and World.station_at(it["node"].global_position) == "hob":
-				sizzle = it["node"].global_position
 		# Was in einer Schublade liegt, fährt mit ihr mit
 		var carrier = it.get("carrier")
 		if carrier != null and not held and not it["busy"]:
@@ -2866,7 +2871,8 @@ func _process(delta: float) -> void:
 	else:
 		hud.set_tug(INF, "")
 	sfx.set_radio(int(house.state["living"]["radio"]) == 1, house.rooms["living"].to_global(house.rooms["living"].spots["radio"]))
-	sfx.set_sizzle(sizzle != Vector3.INF, sizzle)
+	herd.tick(delta)
+	sfx.set_sizzle(herd.sizzle > 0.02, herd.pan_at, herd.sizzle)
 	_sync(delta)
 
 

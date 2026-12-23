@@ -1,0 +1,136 @@
+extends RefCounted
+## Kochen am Herd: Pfanne hinstellen, Schalter, garen, fertig, ausschalten.
+## PART=toast|fries|early (zu früh hochgenommen, zurückgestellt, Schalter vergessen)|wild (leer, falsches Rezept, von vorn)
+## VIEW=close: nah an der Pfanne. PEER=1: eine andere Figur macht es, die Kamera steht daneben. BURNER=0..2
+
+var f
+var k
+var who := 1
+var spot: Vector3
+var pan := 0
+var stand := Vector3(3.0, 0, -2.6)
+var pan_look: Vector3
+var knob_look: Vector3
+
+
+func run(film) -> void:
+	f = film
+	k = f.k
+	who = k.my_id
+	spot = f.World.BURNERS[int(OS.get_environment("BURNER"))]
+	pan_look = spot + Vector3(0, 0.06, 0.05)
+	knob_look = f.World.STOVE_POS + Vector3(-0.3, 0.82, 0.47)
+	f.player_view()
+	if OS.has_environment("PEER"):
+		who = 7
+		k._peer(7)
+		k.peers[7]["pos"] = Vector3(3.05, 0, -2.55)
+		k.peers[7]["yaw"] = 0.0
+		f.player(Vector3(1.9, 0, -2.0), Vector3(3.1, 0.95, -3.1))
+	elif OS.get_environment("VIEW") == "close":
+		f.player(stand, spot)
+		f.cam(spot + Vector3(-0.12, 0.42, 0.5), spot + Vector3(0, 0.03, 0.03), 42.0)
+	else:
+		f.player(stand, pan_look)
+	match OS.get_environment("PART"):
+		"fries":
+			await cook(4, ["ladi", "patata"])
+		"early":
+			await early()
+		"wild":
+			await wild()
+		_:
+			await cook(1, ["psomi", "tyri", "salami"])
+
+
+func recipe(i: int) -> void:
+	k.reset()
+	k._set_recipe(i)
+	if i == 1:
+		k.steps = {"0:psomi": who, "0:tyri": who, "0:salami": who}
+	elif i == 4:
+		k.steps = {"0:patata": who, "1:patata": who}
+	await f.wait(0.3)
+	k.perform(who, "take", "tigani")
+	await f.wait(1.2)
+	pan = k.held_by(who)
+
+
+func do(action: String, value: Variant, note: String, seconds: float) -> void:
+	f.mark(note)
+	if action == "door" and who == k.my_id:
+		if OS.get_environment("VIEW") != "close" and seconds > 0.2:
+			# wie im Spiel: erst zum Schalter schauen, dann drücken, dann wieder zur Pfanne
+			await look(pan_look, knob_look)
+			k.holding.open_door(who, value)
+			k.perform(who, action, value)
+			await f.wait(0.45)
+			await look(knob_look, pan_look)
+			await f.wait(seconds - 0.75)
+			return
+		k.holding.open_door(who, value)
+	k.perform(who, action, value)
+	await f.wait(seconds)
+
+
+func look(a: Vector3, b: Vector3) -> void:
+	for i in 9:
+		f.player(stand, a.lerp(b, smoothstep(0.0, 1.0, (i + 1) / 9.0)))
+		await f.wait(0.033)
+
+
+func fill(list: Array) -> void:
+	for id in list:
+		k._added_to_vessel(who, pan, id)
+		await f.wait(0.35)
+
+
+func cook(r: int, list: Array) -> void:
+	await recipe(r)
+	f.start()
+	await do("place", [spot.x + 0.05, spot.y, spot.z + 0.06], "hinstellen", 1.2)
+	f.mark("fuellen")
+	await fill(list)
+	var knob: int = k.world.switches["hob"]
+	await do("door", knob, "anschalten", 6.0)
+	f.mark("fertig")
+	await f.wait(2.0)
+	await do("door", knob, "ausschalten", 3.0)
+	await do("pick", pan, "nehmen", 1.6)
+
+
+func early() -> void:
+	await recipe(4)
+	await do("place", [spot.x, spot.y, spot.z], "hinstellen", 0.8)
+	await fill(["ladi", "patata"])
+	var knob: int = k.world.switches["hob"]
+	f.start()
+	await do("door", knob, "anschalten", 3.0)
+	await do("pick", pan, "zu frueh hoch", 2.0)
+	await do("place", [spot.x, spot.y, spot.z], "wieder hin", 2.0)
+	await do("door", knob, "zu frueh aus", 2.0)
+	await do("door", knob, "wieder an", 3.5)
+	f.mark("fertig, Herd vergessen")
+	await f.wait(4.0)
+	await do("pick", pan, "nehmen, Herd noch an", 3.0)
+
+
+func wild() -> void:
+	await recipe(1)
+	var knob: int = k.world.switches["hob"]
+	f.start()
+	await do("door", knob, "leer an", 1.5)
+	await do("place", [spot.x, spot.y, spot.z], "leere Pfanne auf heisse Platte", 2.0)
+	f.mark("fuellen, heiss")
+	await fill(["psomi", "tyri", "salami"])
+	await f.wait(2.0)
+	await do("door", knob, "aus", 0.15)
+	await do("door", knob, "an", 0.15)
+	await do("door", knob, "aus", 0.15)
+	await do("door", knob, "an", 1.5)
+	f.mark("anderes Rezept mitten drin")
+	k._set_recipe(4)
+	await f.wait(1.5)
+	f.mark("von vorn")
+	k.reset()
+	await f.wait(2.0)
