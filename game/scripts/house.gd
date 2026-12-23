@@ -629,6 +629,9 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	# Raum herrichten: was der Auftrag verlangt, sonst bleibt alles, wie es ist
 	for s in m["setup"]:
 		_put(key, s, int(m["setup"][s]), 0)
+	# die Decke bleibt bei dem Auftrag, in dem man sie bekommt
+	if state[key].has("blanket") and not m["setup"].has("blanket"):
+		_put(key, "blanket", 0, 0)
 	# die Dinge dieses Raums liegen wieder an ihrem Platz (außer jemand hält sie)
 	for uid in k.items.keys():
 		var it: Dictionary = k.items[uid]
