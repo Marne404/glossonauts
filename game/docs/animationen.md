@@ -6,7 +6,8 @@
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
-- **Eigene Hände** (Ego-Sicht): `player.gd`. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
+- **Eigene Hände** (Ego-Sicht): `player.gd`. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`;
+  selbst gebaute Formen im BloxBits-Stil (geschnittene Stücke, Flaschen, Dosen) `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
 
 ## Regeln
 - Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
@@ -24,5 +25,7 @@
 ## Prüfen (immer unsichtbar, nie ein Fenster öffnen)
 - `tools/film.sh living/nap [ordner]` filmt einen Auftrag, `tools/film.sh cut` ein Drehbuch aus `tests/films/cut.gd`. Danach die PNG-Bögen ansehen
   (`VIEW=player|close|side`, `FROM=3 TO=6 FPS=12` für schnelle Stellen, `HUD=1`). Der Spieler sieht die Ansicht `player` – die zählt am meisten.
+- `SHOW="items dishes room" SHOTS=/ordner tools/film.sh kitchen_models`: alle Küchendinge ganz und geschnitten, jedes Gericht Schritt für Schritt,
+  die Küche aus jedem Blickwinkel, dazu Zeichenaufrufe. Kartenbilder neu machen: `tools/icons.gd` (Aufruf steht oben in der Datei).
 - Tests: `godot --headless --path . -s res://tests/house_test.gd` (Aufträge), `kitchen_logic_test.gd`, `kitchen_click_test.gd`, `hitbox_test.gd`, `input_test.gd`,
   `net_test.gd` (Mehrspieler, Aufruf steht oben in der Datei). Neue Dateien mit `class_name` oder neue Assets: vorher `godot --headless --path . --import`.

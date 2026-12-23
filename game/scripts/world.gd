@@ -8,6 +8,7 @@ extends Node3D
 const Items := preload("res://scripts/items.gd")
 const UI := preload("res://scripts/ui_theme.gd")
 const Ing := preload("res://scripts/ingredients.gd")
+const Shapes := preload("res://scripts/shapes.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const F := "res://assets/furniture/"
@@ -405,50 +406,26 @@ func _build_ceiling() -> void:
 	_bunting(Vector3(-3.9, 2.88, 3.9), Vector3(3.9, 2.88, -3.9), 0.32, 22)
 
 
-## Wimpelkette zwischen a und b, hängt in der Mitte um sag durch.
+## Wimpelkette zwischen a und b, hängt in der Mitte um sag durch. Schnur und Wimpel sind ein einziges Mesh.
 func _bunting(a: Vector3, b: Vector3, sag: float, count: int) -> void:
 	var colors := [Color("2f6db5"), Color(0.98, 0.97, 0.94), UI.SUN, UI.CORAL, Color("2f6db5"), Color(0.98, 0.97, 0.94), UI.LEAF, UI.ORANGE]
-	var cord_mat := Items.mat(Color(0.95, 0.93, 0.88))
-	var pts: Array[Vector3] = []
-	var steps := 24
-	for i in steps + 1:
-		var t := float(i) / steps
-		pts.append(a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0))
-	for i in steps:
-		var seg := MeshInstance3D.new()
-		var c := CylinderMesh.new()
-		c.top_radius = 0.006
-		c.bottom_radius = 0.006
-		c.height = pts[i].distance_to(pts[i + 1])
-		c.radial_segments = 5
-		c.rings = 1
-		seg.mesh = c
-		seg.material_override = cord_mat
-		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(seg)
-		seg.global_transform = Transform3D(Basis(), (pts[i] + pts[i + 1]) / 2.0)
-		var dir := (pts[i + 1] - pts[i]).normalized()
-		seg.global_basis = Basis(Quaternion(Vector3.UP, dir))
-	# Wimpel: Dreiecke, quer zur Schnur
-	var along := (b - a).normalized()
+	var build := Shapes.Build.new()
+	var at := func(t: float) -> Vector3: return a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
+	build.tube(range(25).map(func(i): return at.call(i / 24.0)), 0.006, 0.006, Color(0.95, 0.93, 0.88), 5)
+	# Wimpel: Dreiecke, von beiden Seiten zu sehen
+	var along := (b - a).normalized() * 0.11
 	for i in count:
-		var t := (i + 0.5) / count
-		var p := a.lerp(b, t) - Vector3(0, sag * 4.0 * t * (1.0 - t), 0)
-		var w := 0.11
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		st.set_normal(along.cross(Vector3.UP).normalized())
-		st.add_vertex(p - along * w)
-		st.add_vertex(p + along * w)
-		st.add_vertex(p + Vector3(0, -0.22, 0))
-		var flag := MeshInstance3D.new()
-		flag.mesh = st.commit()
-		var fm := Items.mat(colors[i % colors.size()])
-		fm.cull_mode = BaseMaterial3D.CULL_DISABLED
-		fm.roughness = 0.9
-		flag.material_override = fm
-		flag.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(flag)
+		var p: Vector3 = at.call((i + 0.5) / count)
+		var tip := p + Vector3(0, -0.22, 0)
+		var c: Color = colors[i % colors.size()]
+		for tri in [[p - along, p + along], [p + along, p - along]]:
+			build.group += 1
+			build.flat([tri[0], tri[1], tip, tip], c)
+	var chain := MeshInstance3D.new()
+	chain.mesh = build.done()
+	chain.material_override = Shapes.material()
+	chain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(chain)
 
 
 ## Im Browser rechnet der Compatibility-Renderer das Licht anders (heller, flacher).
@@ -624,6 +601,7 @@ func _build_rack() -> void:
 		frame.add_child(mi)
 	_surfaces(frame)
 	plates.sort_custom(func(a, b): return a["aabb"].position.z > b["aabb"].position.z)
+	var own := Items.blox("food/plate")
 	for part in plates:
 		var box: AABB = part["aabb"]
 		# etwas kleiner, um den Fußpunkt herum: so groß wie die Teller, die man in der Hand hält
@@ -633,6 +611,16 @@ func _build_rack() -> void:
 		mi.scale = Vector3.ONE * RACK_PLATE
 		mi.position = foot * (1.0 - RACK_PLATE)
 		mi.set_meta("centre", RACK_POS + (foot + Vector3(0, box.size.y * 0.5 * RACK_PLATE, 0)) * k)
+		if own:
+			# derselbe Teller wie auf dem Tisch und in der Hand: hochkant, etwas nach hinten gelehnt wie im Modell
+			var stand := Items.model("plate", box.size.x * RACK_PLATE)
+			Items.bake(stand, true)
+			var flat := Items.bounds(stand, Transform3D())
+			mi.mesh = (stand.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+			var lean := Basis(Vector3.RIGHT, PI / 2.0 - 0.16)
+			mi.basis = lean
+			mi.position = foot + Vector3(0, box.size.y * 0.5 * RACK_PLATE, 0) - lean * flat.get_center()
+			stand.free()
 		holder.add_child(mi)
 		rack_plates.append(mi)
 
@@ -652,10 +640,10 @@ func _build_decor() -> void:
 	_prop(R + "shelf_papertowel_decorated.gltf", Vector3(1.1, 1.38, -3.86), 0.0, 0.95)
 	# Regal links über der Arbeitsplatte: Gläser und Kochbücher
 	_prop(F + "shelf_A_big.gltf", Vector3(-1.05, 1.62, -3.88), 0.0, 1.0)
-	_prop(R + "jar_A_large.gltf", Vector3(-1.38, 1.71, -3.86), 0.2, 0.2)
-	_prop(R + "jar_D_large.gltf", Vector3(-1.16, 1.71, -3.86), -0.3, 0.2)
-	_prop(R + "jar_B_large.gltf", Vector3(-0.95, 1.71, -3.86), 0.5, 0.18)
-	_prop(F + "book_set.gltf", Vector3(-0.66, 1.71, -3.86), 0.0, 0.36)
+	_prop(R + "jar_A_large.gltf", Vector3(-1.38, 1.82, -3.86), 0.2, 0.2)
+	_prop(R + "jar_D_large.gltf", Vector3(-1.16, 1.82, -3.86), -0.3, 0.2)
+	_prop(R + "jar_B_large.gltf", Vector3(-0.95, 1.82, -3.86), 0.5, 0.18)
+	_prop(F + "book_set.gltf", Vector3(-0.66, 1.82, -3.86), 0.0, 0.36)
 	# Abtropfgestell mit Tellern links neben der Spüle (rechts stehen Öl, Essig, Salz und Pfeffer frei),
 	# Toaster und Küchenrolle auf der Arbeitsplatte
 	_build_rack()
@@ -668,7 +656,7 @@ func _build_decor() -> void:
 	var dresser := _prop(F + "cabinet_small_decorated.gltf", Vector3(-3.62, 0, 3.0), PI / 2.0, 0.95)
 	solid(self, Vector3(0.65, 1.0, 0.65), Vector3(-3.62, 0.5, 3.0), "", L_PLAYER)
 	_prop(KF + "radio.glb", Vector3(-3.7, 0.0, 3.0) + Vector3(0, dresser_top(dresser), 0.18), PI / 2.0, 0.34)
-	_prop(KF + "pottedPlant.glb", Vector3(-3.5, 0, 3.6), 0.6, 1.0)
+	_prop(Items.pick("office/plant_tall", KF + "pottedPlant.glb"), Vector3(-3.5, 0, 3.6), 0.6, 1.15)
 	solid(self, Vector3(0.42, 1.0, 0.42), Vector3(-3.5, 0.5, 3.6), "", L_PLAYER)
 	# Bank mit Kissen an der vorderen Wand, Bücherregal
 	_prop(KF + "bookcaseOpen.glb", Vector3(-0.5, 0, 3.78), PI, 1.25)
@@ -685,8 +673,32 @@ func _build_decor() -> void:
 		var base: Vector3 = w[0]
 		for k in 3:
 			var offs := Vector3(0, 0, (k - 1) * 0.42)
-			_deco([F + "cactus_small_B.gltf", F + "cactus_small_A.gltf", N + "Flower_4_Group.gltf"][k],
-					base + offs, w[1] + k, [0.28, 0.26, 0.36][k])
+			_deco([Items.pick("school/plant_pot_small", F + "cactus_small_B.gltf"), F + "cactus_small_A.gltf", Items.pick("office/plant_tall", N + "Flower_4_Group.gltf")][k],
+					base + offs, w[1] + k, [0.28, 0.24, 0.4][k])
+	# Wanduhr (Zifferblatt zeigt im Modell nach +x) und Mülleimer neben den Kisten
+	if Items.blox("school/staff_wall_clock"):
+		Items.bake(_deco(Items.BB + "school/staff_wall_clock.scn", Vector3(-3.965, 1.95, 0.55), 0.0, 0.5))
+	if Items.blox("school/chunky_trash_bin"):
+		_prop(Items.BB + "school/chunky_trash_bin.scn", Vector3(3.66, 0, 0.5), 0.0, 0.5)
+		solid(self, Vector3(0.46, 0.5, 0.46), Vector3(3.66, 0.25, 0.5), "", L_PLAYER)
+	# Regal mit Tassen und einer Pflanze an der leeren linken Wand, daneben ein Bild
+	_prop(F + "shelf_A_big.gltf", Vector3(-3.86, 1.5, 1.75), PI / 2.0, 0.95)
+	for m in [["food/coffee_mug", R + "jar_B_medium.gltf", 0.0, 0.17, 0.5], ["office/mug", R + "jar_A_medium.gltf", 0.22, 0.17, 2.2],
+			["school/plant_pot_small", F + "cactus_small_B.gltf", -0.26, 0.26, 1.0]]:
+		_prop(Items.pick(m[0], m[1]), Vector3(-3.84, 1.5 + SHELF_TOP, 1.75 - m[2]), m[4], m[3])
+	_deco(F + "pictureframe_large_B.gltf", Vector3(-2.35, 1.45, 3.945), PI, 1.15)
+	var photo := QuadMesh.new()
+	photo.size = Vector2(1.012, 0.54)
+	var pic := Items.mesh(self, photo, Vector3(-2.35, 1.795, 3.912), Color.WHITE)
+	pic.rotation.y = PI
+	pic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := pic.material_override as StandardMaterial3D
+	pm.albedo_texture = load("res://assets/puzzle/meteora.jpg")
+	var px := Vector2(pm.albedo_texture.get_size())
+	# Ausschnitt in den Maßen des Rahmens
+	var part := px.x * photo.size.y / photo.size.x / px.y
+	pm.uv1_scale = Vector3(1.0, part, 1.0) if part < 1.0 else Vector3(1.0 / part, 1.0, 1.0)
+	pm.uv1_offset = Vector3((1.0 - pm.uv1_scale.x) / 2.0, (1.0 - pm.uv1_scale.y) / 2.0, 0.0)
 	# Teppich unter dem Tisch
 	# (mit genauer Fläche: was herunterfällt, liegt auf dem Teppich und nicht darunter)
 	# Das Modell ist 10 cm dick: flacher, sonst stehen alle bis zu den Knöcheln darin.
@@ -694,6 +706,9 @@ func _build_decor() -> void:
 	rug.scale.y *= 0.25
 	_surfaces(rug)
 
+
+## Höhe der Ablage von shelf_A_big über seiner Unterseite (bei Länge 0,95 m)
+const SHELF_TOP := 0.19
 
 ## Höhe der Deckplatte der Kommode. Die Bounds reichen bis zur Spitze der Deko darauf (Bilderrahmen),
 ## die Platte selbst liegt bei 1,077 von 1,618 Modelleinheiten.
@@ -813,10 +828,10 @@ func _build_fridge_inside() -> void:
 	_fridge_box(Vector3(0.02, 0.325, -0.65), Vector3(0.035, 0.53, 0.3), crisper)
 	_fridge_box(Vector3(0.02, 0.51, 0.27), Vector3(0.7, 0.53, 0.31), trim, true)
 	_stock(R + "food_ingredient_lettuce.gltf", _fridge_pt(Vector3(0.38, 0.325, -0.3)), 0.2, "το μαρούλι")
-	_stock(R + "food_ingredient_carrot.gltf", _fridge_pt(Vector3(0.4, 0.325, 0.1)), 0.13, "το καρότο")
+	_stock(Items.pick("food/carrot", R + "food_ingredient_carrot.gltf"), _fridge_pt(Vector3(0.4, 0.325, 0.1)), 0.2, "το καρότο", Vector3(0, 1.9, 0))
 	# Gefrierfach: Eis
 	for i in 2:
-		_stock(K + "ice-cream-cup.glb", _fridge_pt(Vector3(-0.35 + i * 0.25, 1.665, -0.1 + i * 0.1)), 0.11, "το παγωτό")
+		_stock("shape:ice_cream", _fridge_pt(Vector3(-0.35 + i * 0.3, 1.665, -0.05 + i * 0.12)), 0.17, "το παγωτό")
 
 
 ## Türfächer innen an der Kühlschranktür. Bewegen sich mit der Tür.
@@ -849,7 +864,7 @@ func _build_counter() -> void:
 		_drawer(Vector3(x, 0.66, z))
 		_cupboard_door(Vector3(x, 0.27, z + 0.45), Vector2(1.04, 0.46), -1.0 if i % 2 == 0 else 1.0)
 	# In den Unterschränken: Topf und Glas zum Anschauen; Pfanne und Blech (zum Kochen) legt kitchen.gd hinein
-	_stock(R + "pot_A.gltf", Vector3(-1.1, 0.06, z), 0.4, "η κατσαρόλα")
+	_stock(Items.pick("food/pot", R + "pot_A.gltf"), Vector3(-1.1, 0.06, z), 0.42, "η κατσαρόλα", Vector3(0, PI / 2.0, 0) if Items.blox("food/pot") else Vector3.ZERO)
 	_stock(R + "jar_B_medium.gltf", Vector3(1.1, 0.06, z), 0.3, "το βάζο")
 
 	# Arbeitsplatte, mit Ausschnitt für das Spülbecken (vier Stücke um das Loch herum)
@@ -876,16 +891,25 @@ func _build_counter() -> void:
 			_cupboard_door(Vector3(x + side * 0.265, 2.0, -3.55), Vector2(0.51, 0.88), side)
 
 	_surfaces(_model(R + "jar_C_large.gltf", Vector3(-1.05, COUNTER_Y, -3.7), 0.0, Vector3.ONE * 0.4))
-	_surfaces(_model(F + "cactus_small_B.gltf", Vector3(-0.6, COUNTER_Y, -3.8), 0.0, Vector3.ONE * 0.5))
-	var board := _model(R + "cuttingboard.gltf", Vector3(BOARD_POS.x, COUNTER_Y, BOARD_POS.z), 0.0, Vector3.ONE * 0.42)
-	solid(board, Vector3(1.5, 0.15, 1.0), Vector3(0, 0.075, 0), "cutboard").set_meta("label", "η σανίδα κοπής")
+	_prop(Items.pick("school/plant_pot_small", F + "cactus_small_B.gltf"), Vector3(-0.64, COUNTER_Y, -3.76), 0.4, 0.3)
+	# Schneidebrett (Griff nach links) und Messer daneben, die Klinge zeigt nach hinten
+	var board := Node3D.new()
+	board.position = Vector3(BOARD_POS.x, COUNTER_Y, BOARD_POS.z)
+	add_child(board)
+	var own_board := Items.blox("food/cutting_board")
+	var wood := Items.fit(board, Items.pick("food/cutting_board", R + "cuttingboard.gltf"), 0.63, Vector3(0, -PI / 2.0, 0) if own_board else Vector3.ZERO)
+	wood.scale *= Vector3(1.0, 0.76, 1.12) if own_board else Vector3.ONE
+	solid(board, Vector3(0.63, BOARD_POS.y - COUNTER_Y, 0.4), Vector3(0, (BOARD_POS.y - COUNTER_Y) / 2.0, 0), "cutboard").set_meta("label", "η σανίδα κοπής")
 	knife = Node3D.new()
 	knife.position = Vector3(0.5, COUNTER_Y + 0.025, -3.3)
 	add_child(knife)
-	var blade: Node3D = (load(R + "knife.gltf") as PackedScene).instantiate()
-	blade.scale = Vector3.ONE * 0.28
-	blade.rotation.x = -PI / 2.0
-	knife.add_child(blade)
+	if Items.blox("food/knife_chef"):
+		Items.fit(knife, Items.BB + "food/knife_chef.scn", 0.3, Vector3(0, PI, 0)).position += Vector3(0, -0.024, -0.11)
+	else:
+		var blade: Node3D = (load(R + "knife.gltf") as PackedScene).instantiate()
+		blade.scale = Vector3.ONE * 0.28
+		blade.rotation.x = -PI / 2.0
+		knife.add_child(blade)
 	label(self, "η σανίδα κοπής", Vector3(BOARD_POS.x, COUNTER_Y + 0.42, -3.5), 0.002)
 
 
@@ -1004,7 +1028,18 @@ func _build_stove(pos: Vector3) -> void:
 		doors[index]["verbs"] = ["Ανάβω", "Σβήνω"]
 		doors[index]["switch"] = sw[0]
 		switches[sw[0]] = index
-	_surfaces(_model(R + "pot_A_stew.gltf", pos + Vector3(-0.26, 0.93, -0.22), 0.0, Vector3.ONE * 0.3))
+	if Items.blox("food/pot"):
+		var pot := Node3D.new()
+		pot.position = pos + Vector3(-0.26, 0.93, -0.22)
+		add_child(pot)
+		Items.whole(pot, "pot", 0.42)
+		var stew := Shapes.node("stew")
+		stew.position.y = 0.115
+		stew.scale = Vector3.ONE * 0.133
+		pot.add_child(stew)
+		_surfaces(Items.bake(pot))
+	else:
+		_surfaces(_model(R + "pot_A_stew.gltf", pos + Vector3(-0.26, 0.93, -0.22), 0.0, Vector3.ONE * 0.3))
 
 
 ## Leuchtet von selbst (heiße Platte, Heizstab, Lämpchen).
@@ -1025,13 +1060,18 @@ func _carcass_color(pos: Vector3, size: Vector3, color: Color) -> void:
 
 
 ## Etwas im Schrank (nicht nehmbar, aber mit Wort beim Anschauen).
-func _stock(path: String, pos: Vector3, size: float, word: String, parent: Node3D = self, kind := "thing") -> void:
+func _stock(path: String, pos: Vector3, size: float, word: String, rot := Vector3.ZERO) -> void:
 	var holder := Node3D.new()
 	holder.position = pos
-	parent.add_child(holder)
-	Items.fit(holder, path, size)
+	add_child(holder)
+	if path.begins_with("shape:"):
+		Items.shape(holder, path.trim_prefix("shape:"), size)
+	else:
+		Items.fit(holder, path, size, rot)
+	for m in holder.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var h := Items.bounds(holder.get_child(0), Transform3D()).size.y
-	solid(holder, Vector3(size, maxf(h, 0.12), size * 0.8), Vector3(0, maxf(h, 0.12) / 2.0, 0), kind, 2).set_meta("label", word)
+	solid(holder, Vector3(size, maxf(h, 0.12), size * 0.8), Vector3(0, maxf(h, 0.12) / 2.0, 0), "thing", 2).set_meta("label", word)
 
 
 func _build_table() -> void:
@@ -1049,19 +1089,28 @@ func _build_table() -> void:
 		var pos := TABLE_POS + Vector3(side * 1.05, 0, 0)
 		_surfaces(_model(F + "chair_A_wood.gltf", pos, -side * PI / 2.0, Vector3.ONE * 0.7))
 		solid(self, Vector3(0.58, 0.88, 0.52), pos + Vector3(side * 0.035, 0.44, 0), "", L_PLAYER)
-		var deco := _model(R + "plate.gltf", TABLE_POS + Vector3(side * 0.52, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.3)
-		solid(deco, Vector3(0.95, 0.1, 0.95), Vector3(0, 0.05, 0))   # Dinge liegen auf dem Teller, nicht darin
-	var bowl := _model(R + "bowl.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3.ONE * 0.38)
+		var deco := _dishware("plate", TABLE_POS + Vector3(side * 0.52, TABLE_TOP_Y, 0), 0.29)
+		solid(deco, Vector3(0.285, 0.03, 0.285), Vector3(0, 0.015, 0))   # Dinge liegen auf dem Teller, nicht darin
 	# Klickbereich so groß wie die Schüssel (abgelegte Dinge schweben sonst über ihr)
-	var bowl_body := solid(bowl, Vector3(1.0, 0.32, 1.0), Vector3(0, 0.16, 0), "bowl")
-	bowl_body.set_meta("label", "το μπολ")
-	dishes["bowl"] = {"node": bowl, "body": bowl_body}
-	var plate := _model(R + "plate.gltf", TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), 0.0, Vector3(0.4, 0.4, 0.4))
-	var plate_body := solid(plate, Vector3(1.0, 0.14, 1.0), Vector3(0, 0.07, 0), "bowl")
-	plate_body.set_meta("label", "το πιάτο")
-	dishes["plate"] = {"node": plate, "body": plate_body}
+	for d in [["bowl", 0.36, 0.122, "το μπολ"], ["plate", 0.4, 0.056, "το πιάτο"]]:
+		var ware := _dishware(d[0], TABLE_POS + Vector3(0, TABLE_TOP_Y, 0), d[1])
+		var body := solid(ware, Vector3(d[1], d[2], d[1]), Vector3(0, d[2] / 2.0, 0), "bowl")
+		body.set_meta("label", d[3])
+		dishes[d[0]] = {"node": ware, "body": body}
 	dish_label = label(self, "το μπολ", BOWL_POS + Vector3(0, 0.24, 0), 0.0016)
 	set_dish("bowl")
+
+
+## Geschirr auf dem Tisch (what = "bowl" oder "plate", size = Durchmesser)
+func _dishware(what: String, pos: Vector3, size: float) -> Node3D:
+	var holder := Node3D.new()
+	holder.position = pos
+	add_child(holder)
+	if Items.blox("food/" + what):
+		Items.whole(holder, what, size)
+	else:
+		Items.fit(holder, R + what + ".gltf", size)
+	return holder
 
 
 ## Auf dem Tisch steht entweder το μπολ oder το πιάτο.
@@ -1237,8 +1286,13 @@ func _build_market() -> void:
 		var crate := Node3D.new()
 		crate.position = Vector3(p.x, COUNTER_Y - 0.12, p.z)
 		add_child(crate)
-		Items.fit(crate, R + "crate.gltf", 0.86)
-		crate.scale.y = 0.42   # flache Obstkiste, damit man hineinsieht
+		if Items.blox("food/crate"):
+			# im Modell schmaler als tief: auf ein Quadrat gezogen, der Boden bleibt auf der alten Höhe
+			var wood := Items.fit(crate, Items.BB + "food/crate.scn", 0.855)
+			wood.scale *= Vector3(1.32, 0.47, 1.0)
+		else:
+			Items.fit(crate, R + "crate.gltf", 0.86)
+			crate.scale.y = 0.42   # flache Obstkiste, damit man hineinsieht
 		_surfaces(crate)
 		# Schild an der Wand
 		Items.box(self, Vector3(0.03, 0.28, 0.8), Vector3(3.97, 1.42, p.z), Color(0.55, 0.36, 0.2))

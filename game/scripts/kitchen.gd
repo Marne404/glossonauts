@@ -226,12 +226,13 @@ func _build_sources() -> void:
 	_add_source("elies", Vector3(fx + 0.38, 0.543, fz), 1.25)
 	_add_source("zymi", Vector3(fx - 0.3, 0.285, fz), 1.4)
 	# Kühlschranktür: Milch und Saft unten, Eier und Ketchup im mittleren Fach. Sie hängen an der Tür und fahren mit.
+	# Etiketten nach innen (yaw = PI): so sieht man sie an der offenen Tür.
 	# Eigene Klickbereiche („nehmen“), sonst träfe der Tipp die Tür dahinter und sie ginge zu.
 	var bin: Node3D = world.door_bin
-	_add_source("gala", Vector3(1.15, World.DOOR_BIN_LOW, -0.07), 1.0, bin)
-	_add_source("chymos", Vector3(0.7, World.DOOR_BIN_LOW, -0.07), 1.0, bin)
+	_add_source("gala", Vector3(1.15, World.DOOR_BIN_LOW, -0.07), 1.0, bin, 1, PI)
+	_add_source("chymos", Vector3(0.7, World.DOOR_BIN_LOW, -0.07), 1.0, bin, 1, PI)
 	_add_source("avgo", Vector3(1.05, World.DOOR_BIN_MID, -0.07), 1.0, bin, 5)
-	_add_source("ketsap", Vector3(0.5, World.DOOR_BIN_MID, -0.07), 1.0, bin)
+	_add_source("ketsap", Vector3(0.5, World.DOOR_BIN_MID, -0.07), 1.0, bin, 1, PI)
 	# Arbeitsplatte: Brot, Öl, Essig, Salz, Pfeffer. Das Öl ist groß und hat seinen festen Platz ganz vorn
 	# neben dem Herd, die kleinen Gewürze stehen dahinter an der Wand.
 	_add_source("psomi", Vector3(-1.0, World.COUNTER_Y, -3.35), 1.0, pantry, 1, -0.3)
@@ -331,12 +332,20 @@ func _add_pile(id: String, crate: Vector3, area: Rect2, size: float, count: int)
 		var tilt := 0.0 if count == 1 else rng.randf_range(-0.25, 0.25)
 		visual.rotation = Vector3(tilt, yaw, 0.0 if long else rng.randf_range(-0.2, 0.2))
 		holder.add_child(visual)
+	_quiet(Items.bake(holder))
 	var b := Items.bounds(holder, Transform3D())
 	var body := World.solid(pantry, Vector3(area.size.x, maxf(b.size.y, 0.1), area.size.y),
 		crate + Vector3(area.get_center().x, maxf(b.size.y, 0.1) / 2.0, area.get_center().y), "source", 2)
 	sources[id] = body
 	body.set_meta("id", id)
 	body.set_meta("label", Ing.ITEMS[id]["gr"])
+
+
+## Vorräte in Kisten, Schränken und im Kühlschrank werfen keinen Schatten: den sähe man kaum, und er kostet auf dem
+## iPad je Schattenstufe noch einmal alle Dreiecke.
+func _quiet(holder: Node3D) -> void:
+	for m in holder.find_children("*", "GeometryInstance3D", true, false):
+		(m as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## fit: Grundfläche (x, z), in die alles passen muss (Fächer der Kisten); dann wird kleiner skaliert und mittig gesetzt.
@@ -346,7 +355,7 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = pantry, 
 	holder.scale = Vector3.ONE * scl
 	holder.rotation.y = yaw
 	parent.add_child(holder)
-	var step: float = Ing.ITEMS[id]["size"] * (0.8 if copies > 2 else 0.6)
+	var step: float = Ing.ITEMS[id]["size"] * (0.8 if copies > 2 else 0.98)
 	for i in copies:
 		var visual := Items.visual(id, false)
 		var off := (i - (copies - 1) / 2.0) * step
@@ -360,8 +369,9 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = pantry, 
 		elif id in ["piato", "bol"]:
 			visual.position = Vector3(0, i * 0.022, 0)   # gestapelt
 		elif copies > 2:
+			# Besteck: Griffe nach vorn, wie in jeder Schublade
 			visual.position = Vector3(off, 0, 0)
-			visual.rotation.y = PI / 2.0
+			visual.rotation.y = -PI / 2.0
 		else:
 			visual.position = Vector3(off * 0.9, 0, -off * 0.5)
 			visual.rotation.y = 0.6 * i
@@ -372,6 +382,9 @@ func _add_source(id: String, pos: Vector3, scl: float, parent: Node3D = pantry, 
 		holder.scale = Vector3.ONE * k
 		var c := inner.get_center()
 		holder.position = pos - Vector3(c.x * k, inner.position.y * k, c.z * k)
+	Items.bake(holder)
+	if parent != pantry or absf(pos.y - World.COUNTER_Y) > 0.001:
+		_quiet(holder)
 	var b := Items.bounds(holder, Transform3D())
 	var size := b.size.max(Vector3.ONE * 0.14)
 	var body := World.solid(parent, size, b.get_center(), "source", 2)
