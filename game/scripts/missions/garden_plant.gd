@@ -53,6 +53,7 @@ var rigs: Array = []             # je Blume die Teile, solange sie wächst
 var bag_t := -1.0
 var bag_from := Transform3D()
 var bag_h := 0.2
+var bag_s := 1.0                 # Größe, mit der sie losfliegt (in der Hand ist sie kleiner)
 var sown := false                # Schritt „säen“ ist wirklich erledigt
 var sow_t := -1.0                # Zeit, seit die Tüte über dem Beet ist
 var grow_t := -1.0
@@ -191,14 +192,15 @@ func _all_open() -> bool:
 
 # ---------------------------------------------------------------- Säen
 
-func _start_bag(from: Transform3D) -> void:
+func _start_bag(from: Transform3D, size := 1.0) -> void:
 	bag_t = 0.0
+	bag_s = size
 	bag_from = from
 	side = 1.0 if room.to_local(from.origin).z > Room.SOIL_AT.z else -1.0
 	take_prop("sporoi")
 	prop_auto = false
-	prop.global_transform = from
 	bag_h = Items.bounds(prop, Transform3D()).size.y
+	prop.global_transform = Transform3D(from.basis.orthonormalized().scaled(Vector3.ONE * bag_s), from.origin)
 	(k.source_looks["sporoi"] as Node3D).scale = Vector3.ONE * 0.001
 
 
@@ -231,7 +233,7 @@ func _bag(delta: float) -> void:
 			for uid in k.items:
 				var it: Dictionary = k.items[uid]
 				if it["id"] == "sporoi" and it["busy"] and it["holder"] == 0:
-					_start_bag((it["node"] as Node3D).global_transform)
+					_start_bag((it["node"] as Node3D).global_transform, (it["visual"] as Node3D).scale.x)
 					break
 		return
 	bag_t += delta
@@ -247,7 +249,7 @@ func _bag(delta: float) -> void:
 		var from_q := bag_from.basis.get_rotation_quaternion()
 		# erst aufrecht hinüber, das Kippen kommt am Ende
 		var turn := smoothstep(0.45, 1.0, bag_t / FLY)
-		prop.global_transform = Transform3D(Basis(from_q.slerp(to.basis.get_rotation_quaternion(), turn)).scaled(Vector3.ONE * lerpf(1.0, BIG, w)),
+		prop.global_transform = Transform3D(Basis(from_q.slerp(to.basis.get_rotation_quaternion(), turn)).scaled(Vector3.ONE * lerpf(bag_s, BIG, w)),
 			bag_from.origin.lerp(to.origin, w) + Vector3(0, sin(w * PI) * 0.18, 0))
 	elif bag_t < FLY + pour:
 		if sow_t < 0.0:
