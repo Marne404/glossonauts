@@ -9,7 +9,7 @@ extends Node3D
 ##   can.reached(ort)   true, sobald das Wasser dort angekommen ist (Weltpunkt über dem Beet)
 ##   can.pouring()      true, solange Wasser läuft oder fällt;  can.spot = wo es gerade auftrifft
 ##
-## Die Kanne bleibt in der Hand (house.fx_pose), die Hand folgt ihr. Reicht der Arm nicht bis zum Hahn, steht sie so lange auf dem
+## Die Kanne bleibt in der Hand: hier wird nur sie geführt (house.fx_pose), die Hand am Henkel macht holding.gd. Reicht der Arm nicht bis zum Hahn, steht sie so lange auf dem
 ## Gitter darunter. Alles wird einmal angelegt: ein MultiMesh für das Wasser aus der Brause, ein Strahl, ein Teilchensystem, eine Erde.
 
 const Items := preload("res://scripts/items.gd")
@@ -238,10 +238,10 @@ func _own(who: int) -> bool:
 	return who == k.my_id or not k.peers.has(who)
 
 
-## Folgt die Hand dem Ding (holding.gd)? Dann hält sie die Kanne auch unter den Hahn.
+## Kommt der Arm bis zum Hahn? Dann bleibt die Kanne auch dort in der Hand.
 func _in_reach() -> bool:
 	var who := _who()
-	if who == 0 or not _own(who) or k.get("holding") == null:
+	if who == 0 or not _own(who):
 		return false
 	var mouth: Vector3 = room.to_global(room.spots["hose"] + MOUTH)
 	return k.player.shoulder(1).distance_to(mouth - Vector3(0, 0.3, 0)) < REACH
@@ -269,10 +269,7 @@ func _pose(xf: Transform3D, it: Dictionary) -> Transform3D:
 		xf.basis = xf.basis * Basis(Vector3.RIGHT, 0.035 * sin(now * 1.3) * _level)
 	if _w < 0.001 or _mode == "":
 		return xf
-	var grip := Vector3(0, float(it.get("h", 0.2)) * 0.5, 0)
-	var follows: bool = k.get("holding") != null
-	if follows and it.has("grip"):
-		grip = (it["grip"]["at"] as Vector3) * size
+	var grip: Vector3 = (k.holding._grip(it)["at"] as Vector3) * size
 	var hand := xf * grip
 	if _mode == "fill":
 		var mouth: Vector3 = room.to_global(room.spots["hose"] + MOUTH)
@@ -295,9 +292,7 @@ func _pose(xf: Transform3D, it: Dictionary) -> Transform3D:
 			- turned * (INTO * Vector3(1, 0, 1)) * size), grip, _w)
 	# Gießen: anheben, zur Reihe drehen und kippen, bis die Brause dorthin zeigt, wo das Wasser hinfliegt
 	var to := _target(_u)
-	var at := hand
-	if follows:
-		at += view * (Vector3(-0.09, 0.17, 0.03) if own else Vector3(-0.04, 0.12, -0.05))
+	var at := hand + view * (Vector3(-0.09, 0.17, 0.03) if own else Vector3(-0.04, 0.12, -0.05))
 	var flat := (to - at) * Vector3(1, 0, 1)
 	var v := _throw(at + flat.normalized() * 0.2, to)
 	var rise := atan2(v.y, Vector2(v.x, v.z).length())
@@ -398,7 +393,7 @@ func _fill_tick(_delta: float, held: bool) -> void:
 	# das Gewicht kommt an
 	if not _kicked and _t > off + 0.32 and _dying < 0.0:
 		_kicked = true
-		if _own(_who()) and k.player.has_method("kick"):
+		if _own(_who()):
 			k.player.kick(Vector3(0.0, -0.3, 0.0))
 	if not _spill and _t > off:
 		_spill = true
