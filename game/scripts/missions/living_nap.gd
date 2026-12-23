@@ -6,6 +6,7 @@ extends "res://scripts/missions/mission_fx.gd"
 ##
 ## Das Kissen hier ersetzt fürs Auge das fliegende Ding und das feste Kissen des Raums (_parts["cushion"]).
 
+const Grip := preload("res://scripts/grip.gd")
 const PILLOW := "res://assets/furniture/pillow_A.gltf"
 const PILLOW_SHADER := preload("res://scripts/missions/living_nap_pillow.gdshader")
 ## Unterseite des Kissens auf dem Sofa (Raumkoordinaten) und Drehung
@@ -39,7 +40,7 @@ var from := Transform3D()
 var land_t := -1.0
 var who_put := 0
 var pats := 0
-var pose_reach := Vector3.INF
+var from_size := 1.0       # in der Hand ist es kleiner (holding.gd)
 var puff := 0.0            # 0 = wie in der Hand, 1 = aufgeschüttelt
 var sq := 0.0              # Stauchen und Nachfedern
 var sq_v := 0.0
@@ -111,7 +112,10 @@ func _pillow(delta: float) -> void:
 	if uid and phase in ["none", "warm"]:
 		phase = "fly"
 		fly_t = 0.0
-		from = global_transform.affine_inverse() * (k.items[uid]["node"] as Node3D).global_transform
+		var it: Dictionary = k.items[uid]
+		from = global_transform.affine_inverse() * (it["node"] as Node3D).global_transform
+		from_size = it.get("vs", 1.0)
+		_throw(it)
 		house.fx_hides["maxilari"] = true
 		k.sfx.play("throw", to_global(from.origin), 0.05, -3.0)
 	elif not uid and house.fx_hides.has("maxilari"):
@@ -150,7 +154,8 @@ func _pillow(delta: float) -> void:
 		var u := fly_t / FLY
 		var e := smoothstep(0.0, 1.0, u)
 		var a := from
-		a.origin.y += 0.1 * SIZE
+		a.origin += a.basis.y * 0.1 * SIZE * from_size
+		size *= lerpf(from_size, 1.0, e)
 		var q := a.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), e)
 		# im Bogen, dabei etwas gekippt: es fällt flach auf
 		pil.transform = Transform3D(Basis(q) * Basis(Vector3.RIGHT, sin(u * PI) * 0.45), a.origin.lerp(goal.origin, e) + Vector3(0, sin(u * PI) * 0.32, 0))
@@ -188,34 +193,40 @@ func _press(size: Vector3, xf: Transform3D) -> void:
 	mat.set_shader_parameter("bulge", clampf(deep, 0.0, 0.12))
 
 
+## Die Hände geben dem Kissen Schwung und lassen dann los (dem unsichtbaren Original folgen sie nicht).
+func _throw(it: Dictionary) -> void:
+	var who := int(it.get("hand", 0))
+	if who == 0:
+		return
+	it["let_go"] = 0.0
+	it["hand"] = 0
+	var grip: Dictionary = Grip.of("maxilari").duplicate()
+	grip["at"] = Vector3.ZERO
+	grip["w"] = float(grip["w"]) * lerpf(from_size, 1.0, 0.15)
+	for h in 2:
+		k.holding.guide(who, pil, 0.17, {"hand": h, "grip": grip, "pose": "grip"})
+
+
 ## Zweimal klopfen: die Hand dessen, der es hingelegt hat (wenn sie frei und nahe genug ist).
 func _pat() -> void:
 	if land_t > PATS[-1] + 0.6:
-		_pat_pose(false)
 		return
 	var top := REST + Vector3(0, 0.2 * SIZE * lerpf(1.0, PUFF.y, puff) + 0.03, -0.02)
-	_pat_pose(land_t > 0.12)
 	var near := INF
 	for p in PATS:
 		near = minf(near, absf(land_t - p))
 	if land_t > 0.12 and land_t < PATS[-1] + 0.12 and who_put != 0 and k.held_by(who_put) == 0 and k._player_pos(who_put).distance_to(to_global(REST)) < 2.6:
-		k._show_reach(who_put, to_global(top + Vector3(0, 0.4 * smoothstep(0.02, 0.15, near), 0)))
+		var to := to_global(top + Vector3(0, 0.26 * smoothstep(0.02, 0.15, near), 0))
+		if who_put == k.my_id:
+			# ist der Arm zu kurz, dann wenigstens im Blick genau auf dem Kissen
+			var eye: Vector3 = k.player.camera.global_position
+			to = eye + (to - eye).limit_length(1.05)
+		k._show_reach(who_put, to)
 	if pats < PATS.size() and land_t >= PATS[pats]:
 		pats += 1
 		sq_v = -4.6
 		k.sfx.play("step", to_global(REST), 0.12, 6.0)
 		_feathers(to_global(top), 3)
-
-
-## Eigener Arm beim Klopfen: von rechts unten ins Bild, sonst verdeckt der Ärmel das Kissen
-func _pat_pose(on: bool) -> void:
-	on = on and who_put == k.my_id
-	if on and pose_reach == Vector3.INF:
-		pose_reach = k.player.pose_reach
-		k.player.pose_reach = Vector3(0.75, 0.6, -0.3)
-	elif not on and pose_reach != Vector3.INF:
-		k.player.pose_reach = pose_reach
-		pose_reach = Vector3.INF
 
 
 ## Das Kissen ist gerade unterwegs zum Sofa: seine Nummer, sonst 0.
@@ -406,7 +417,6 @@ func _glasses(w: float) -> void:
 
 func end() -> void:
 	house.fx_hides.erase("maxilari")
-	_pat_pose(false)
 	(room._parts["cushion"] as Node3D).visible = int(house.state[key]["cushion"]) == 1
 	if lift > 0.01 and is_instance_valid(glasses):
 		# rutscht zurück auf die Nase, während er aufsteht
