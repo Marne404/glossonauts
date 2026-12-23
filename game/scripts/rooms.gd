@@ -198,9 +198,9 @@ const MISSIONS := {
 			{"do": "take", "item": "kalathi", "text": "Παίρνω το καλάθι"},
 			{"do": "set", "thing": "apples", "is": [3], "text": "Μαζεύω τρία μήλα από το δέντρο"},
 		]},
-		{"key": "dog", "icon": "trofi", "name": "Ο σκύλος πεινάει!", "setup": {"dogbowl": 0}, "done": "Τέλεια! Ο σκύλος τρώει!", "steps": [
+		{"key": "dog", "icon": "trofi", "name": "Ο σκύλος πεινάει!", "setup": {"dogbowl": 0}, "npc": "dog", "done": "Τέλεια! Ο σκύλος τρώει!", "steps": [
 			{"do": "take", "item": "trofi", "text": "Παίρνω τη σκυλοτροφή"},
-			{"do": "use", "thing": "dogbowl", "item": "trofi", "text": "Βάζω φαγητό στο μπολ του σκύλου", "item_to": "home", "set": {"dogbowl": 1}},
+			{"do": "use", "thing": ["dogbowl", "dog"], "item": "trofi", "text": "Βάζω φαγητό στο μπολ του σκύλου", "item_to": "home", "set": {"dogbowl": 1}},
 		]},
 	],
 }
