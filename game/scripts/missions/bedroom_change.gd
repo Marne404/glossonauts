@@ -1,17 +1,21 @@
 extends "res://scripts/missions/mission_fx.gd"
 ## „Θέλω να αλλάξω ρούχα.“ Die Ελένη mag ihr rotes Oberteil nicht mehr: sie sieht an sich herunter, zieht daran, zuckt mit den
 ## Schultern. Ist die Ντουλάπα offen, zeigt sie hin; hält jemand Kleidung hoch, beugt sie sich vor, überlegt und nickt (oder schüttelt
-## den Kopf). Dann der Wechsel: das rote Oberteil geht über den Kopf, faltet sich im Flug und legt sich in die Ντουλάπα, das neue
+## den Kopf). Dann der Wechsel: das Rote geht über den Kopf, fliegt zur Ντουλάπα und hängt sich auf seinen Bügel, das neue
 ## entfaltet sich über ihr und rutscht über Arme und Kopf; eine Drehung, sie bewundert sich.
 ##
 ## Das Oberteil ist hier echter Stoff über der Figur (Tee, shaders/cloth.gdshader), darunter trägt sie so lange ein weißes Hemdchen.
+## Die Hose bekommt ihre neue Farbe von oben nach unten (shaders/pants.gdshader). Schrank mit Kleiderstange: closet.gd.
 
 const Rooms := preload("res://scripts/rooms.gd")
 const CLOTH := preload("res://shaders/cloth.gdshader")
+const PANTS := preload("res://shaders/pants.gdshader")
+const Closet := preload("res://scripts/missions/closet.gd")
 
 const OLD := "roucha_kokkina"
 const NEW := ["roucha_prasina", "roucha_kitrina"]
-const VEST := {"outfit_rgb": Color(1.0, 0.99, 0.97), "hat": 0}
+const WHITE := Color(1.0, 0.99, 0.97)
+const VEST := {"outfit_rgb": WHITE, "pants_rgb": WHITE, "sash_rgb": WHITE, "pocket_rgb": WHITE, "hat": 0}
 
 ## Der Wechsel (s seit dem Loslassen in der Hand des Spielers): greifen, über den Kopf, Wurf, das neue fällt, sitzt, Drehung, bewundern, Pose
 const T_GRAB := 0.16
@@ -26,7 +30,7 @@ const T_ADMIRE := 2.8
 const T_POSE := 4.5
 const T_END := 6.6
 ## Flug des alten Oberteils in die Ντουλάπα (s ab T_THROW)
-const FLY := 1.5
+const FLY := 1.35
 ## danach bewundert sie sich immer wieder einmal
 const AGAIN := 9.0
 ## So lang ist die Runde, in der sie unzufrieden ist
@@ -35,7 +39,7 @@ const ROUND := 9.4
 const SEE := 3.0
 
 const SH := Vector3(0.205, 0.965, 0.0)
-const HEM := Vector3(0.19, 0.62, -0.13)
+const HEM := Vector3(0.19, 0.585, -0.135)
 
 
 ## Ein loses Oberteil: Rumpf und zwei Ärmel. Getragen hängen sie an Brust und Schultern der Figur, sonst an diesem Knoten
@@ -63,6 +67,7 @@ class Tee extends Node3D:
 				mi.position = -PIVOT
 			else:
 				sleeves.append(mi)
+		mats[0].set_shader_parameter("bib", 1.0)
 		paint(color)
 
 	func paint(color: Color) -> void:
@@ -100,10 +105,10 @@ class Tee extends Node3D:
 		return (sc.chest.get_child(0) as Node3D).global_transform * Transform3D(Basis(), PIVOT)
 
 	## Ärmel eines losen Oberteils: fold 1 = vor der Brust zusammengelegt, arms 1 = folgen den Armen
-	func pose_sleeves(fold: float, arms: float) -> void:
+	func pose_sleeves(fold: float, arms: float, spread := 0.75) -> void:
 		for i in 2:
 			var sd := -1.0 if i == 0 else 1.0
-			var out := lerpf(0.75, -1.25, fold) * sd
+			var out := lerpf(spread, -1.25, fold) * sd
 			var xf := Transform3D(Basis(Vector3(0, 0, 1), out), Vector3(0.2 * sd, 0.955, -0.02 - 0.05 * fold) - PIVOT)
 			if arms > 0.0:
 				xf = xf.interpolate_with(global_transform.affine_inverse() * (sc._arms[i][0] as Node3D).global_transform, arms)
@@ -129,6 +134,11 @@ class Tee extends Node3D:
 var _old: Tee
 var _new: Tee
 var _packs := {}               # Ding -> zusammengelegt (zum Fliegen)
+var _gown: Node3D              # das Rote, wie es am Bügel hängt
+var _closet: Closet
+var _pants: Array[MeshInstance3D] = []
+var _pants_mat: ShaderMaterial
+var _on_top := false           # die Ντουλάπα war zu: das Rote liegt gefaltet obendrauf
 var _u := -1.0                 # Zeit des Wechsels, −1 = noch nicht
 var _id := ""                  # die neuen Kleider
 var _sure := false             # der Stand sagt: angezogen
@@ -167,16 +177,45 @@ func begin() -> void:
 		p.visible = false
 		add_child(p)
 		_packs[id] = p
+	_gown = Closet.cloth(OLD)
+	_gown.visible = false
+	add_child(_gown)
+	_make_pants()
 	scout.set_wear(VEST)
-	house.fx_out[OLD] = true
+	_closet = Closet.new()
+	add_child(_closet)
+	_closet.setup(house, k, room, key, Rooms.WEAR.find(OLD))
+
+
+## Hose knapp über der Hose der Figur (dieselben Formen wie in scout.gd)
+func _make_pants() -> void:
+	_pants_mat = ShaderMaterial.new()
+	_pants_mat.shader = PANTS
+	_pants_mat.set_shader_parameter("color_old", (Ing.ITEMS[OLD]["color"] as Color).darkened(0.12))
+	var shorts := Mesh3.lathe([Vector2(0.0, 0.52), Vector2(0.095, 0.522), Vector2(0.161, 0.54), Vector2(0.2, 0.582), Vector2(0.214, 0.625)], 30, Scout.TORSO_DZ + 0.04)
+	var leg := Mesh3.lathe([Vector2(0.078, -0.148), Vector2(0.1, -0.154), Vector2(0.115, -0.146), Vector2(0.118, -0.13), Vector2(0.114, -0.09), Vector2(0.106, 0.01), Vector2(0.08, 0.075)], 22)
+	var shin := Mesh3.capsule(0.088, 0.084, Scout.SHIN)
+	var where := [[scout.hips.get_child(0), shorts]]
+	for i in 2:
+		where.append([scout._legs[i][0], leg])
+		where.append([scout._legs[i][1], shin])
+	for w in where:
+		var mi := MeshInstance3D.new()
+		mi.mesh = w[1]
+		mi.material_override = _pants_mat
+		(w[0] as Node3D).add_child(mi)
+		_pants.append(mi)
 
 
 func end() -> void:
 	_old.drop()
 	_new.drop()
-	for id in [OLD] + NEW:
-		house.fx_out.erase(id)
+	for mi in _pants:
+		if is_instance_valid(mi):
+			mi.queue_free()
+	for id in NEW:
 		house.fx_hides.erase(id)
+	_closet.put_back()
 	# mitten in der Drehung: die Figur dreht sich von dort weiter
 	(npc["node"] as Node3D).rotation.y += scout.rotation.y
 	scout.rotation.y = 0.0
@@ -211,6 +250,11 @@ func hands(delta: float) -> bool:
 	_wob.x += _wob.y * minf(delta, 0.04)
 	if _u < 0.0:
 		_watch_gift()
+	# solange das Rote unterwegs ist, bleibt auch der Platz des neuen leer
+	_closet.tick(delta, "" if _u < 0.0 else (_id if _closet.worn == Rooms.WEAR.find(OLD) else (OLD if _on_top else "")), _u < 0.0 and house._current_step(key) == 1)
+	if _on_top and _once.has("lies") and _closet.is_open():
+		_on_top = false
+		(_packs[OLD] as Node3D).visible = false
 	if _u >= 0.0:
 		_u += delta
 		if not _sure and _u > 1.3:
@@ -242,8 +286,8 @@ func _start(id: String, from: Vector3) -> void:
 	_once = {}
 	_lift = 0.0
 	_show_id = ""
+	_on_top = false
 	house.fx_hides[id] = true
-	house.fx_out[id] = true
 	# das weiße Hemdchen bleibt, die neue Farbe zeigt der Stoff
 	npc["worn"] = Rooms.WEAR.find(id)
 	scout.set_wear(VEST)
@@ -251,13 +295,15 @@ func _start(id: String, from: Vector3) -> void:
 	_new.paint(Ing.ITEMS[id]["color"])
 	_new.loose()
 	_new.visible = false
+	_pants_mat.set_shader_parameter("color", (Ing.ITEMS[id]["color"] as Color).darkened(0.12))
 
 
 ## Der Wechsel wurde doch nicht bestätigt (Verbindung weg): alles zurück.
 func _undo() -> void:
 	house.fx_hides.erase(_id)
-	house.fx_out.erase(_id)
-	house.fx_out[OLD] = true
+	_closet.wearing(Rooms.WEAR.find(OLD))
+	_pants_mat.set_shader_parameter("edge", 50.0)
+	_gown.visible = false
 	for p in _packs.values():
 		p.visible = false
 	_new.visible = false
@@ -275,7 +321,11 @@ func _jump_to_end() -> void:
 	_old.loose()
 	_old.visible = false
 	_new.wear()
-	house.fx_out.erase(OLD)
+	_gown.visible = false
+	_once["lies"] = true
+	_on_top = false
+	_pants_mat.set_shader_parameter("edge", -50.0)
+	_closet.wearing(Rooms.WEAR.find(_id))
 	scout.rotation.y = 0.0
 	scout.turn_rate = 0.0
 
@@ -365,7 +415,7 @@ func _unhappy(c: float, delta: float) -> void:
 
 ## Die Ντουλάπα ist offen: hinsehen, hinzeigen, erwartungsvoll wippen.
 func _eager(delta: float) -> void:
-	var ward: Vector3 = room.to_global(Vector3(-1.05, 0.9, -3.4))
+	var ward: Vector3 = room.to_global(Closet.RAIL + Vector3(0, -0.3, 0.2))
 	var c := fmod(_open_t, 6.0)
 	var there := _bump(c, 0.0, 2.8, 0.3)
 	if there > 0.0:
@@ -455,7 +505,7 @@ func _change(delta: float) -> void:
 	_body(delta)
 
 
-## Das alte Oberteil: mit beiden Händen am Saum über den Kopf, zur Seite weg, falten, in die Ντουλάπα.
+## Das alte Oberteil: mit beiden Händen am Saum über den Kopf, zur Seite weg, in die Ντουλάπα auf den Bügel (ist sie zu: gefaltet obendrauf).
 func _old_flies(_delta: float) -> void:
 	if _u < T_THROW:
 		if _u < T_PULL:
@@ -470,6 +520,7 @@ func _old_flies(_delta: float) -> void:
 		_old.global_transform = _old.on_body().translated_local(Vector3(0, _lift, 0))
 		_old.pose_sleeves(0.0, 1.0 - smoothstep(T_PULL, T_PULL + 0.2, _u))
 		_old.mind_head(0.315)
+		_old.param("flare", 0.16 * _bump(_u, T_PULL - 0.05, T_THROW, 0.1))
 		return
 	if _once.has("lies"):
 		return
@@ -479,7 +530,6 @@ func _old_flies(_delta: float) -> void:
 			_old.loose()
 		_throw_xf = _old.global_transform.orthonormalized()
 		_slot = _slot_xf()
-		(_packs[OLD] as Node3D).visible = false
 		k.sfx.play("throw", _throw_xf.origin, 0.05, 0.0)
 	var f := _u - T_THROW
 	var x := clampf(f / FLY, 0.0, 1.0)
@@ -487,20 +537,24 @@ func _old_flies(_delta: float) -> void:
 	var right := scout.global_basis.x.normalized() * (1.0 if scout.to_local(_slot.origin).x > 0.0 else -1.0)
 	# erst hoch und zur Seite, dann im Bogen vor das Fach und hinein
 	var p1 := _throw_xf.origin + Vector3(0, 0.78, 0) + right * 0.6
-	var p2 := _slot.origin + Vector3(0, 1.0, 1.5)
+	var p2 := _slot.origin + Vector3(0, 1.0 if _on_top else 0.55, 1.5)
 	var p3 := _slot.origin + Vector3(0, 0.1, 0.75)
 	var e := lerpf(x, 1.0 - (1.0 - x) * (1.0 - x), 0.5)
 	var at := _throw_xf.origin.bezier_interpolate(p1, p2, p3, minf(e / 0.86, 1.0))
 	if e > 0.86:
 		at = p3.lerp(_slot.origin, smoothstep(0.86, 1.0, e))
-	var fold := smoothstep(0.2, 0.46, f)
 	var spin := Basis(Vector3.UP, (1.0 - x) * (1.0 - x) * f * 3.0 * smoothstep(0.1, 0.3, f))
+	var tilt := Basis(Vector3(0, 0, 1), -0.5 * sin(f * 6.0) * smoothstep(0.08, 0.3, f) * (1.0 - smoothstep(0.5, 0.9, x)))
 	var pack := _packs[OLD] as Node3D
 	if f < 0.46:
-		_old.global_transform = Transform3D(spin * _throw_xf.basis * Basis(Vector3(0, 0, 1), -0.5 * sin(f * 6.0) * smoothstep(0.08, 0.3, f)), at)
-		_folded(_old, fold)
+		_old.global_transform = Transform3D(spin * _throw_xf.basis * tilt, at)
+		if _on_top:
+			_folded(_old, smoothstep(0.2, 0.46, f))
+		else:
+			_old.global_transform = _old.global_transform * Transform3D(Basis().scaled(Vector3(1, 1, lerpf(1.0, 0.66, smoothstep(0.25, 0.46, f)))), Vector3.ZERO)
+			_old.pose_sleeves(0.0, 0.0, lerpf(0.75, 0.16, smoothstep(0.2, 0.46, f)))
 		_old.mind_head(0.315 if f < 0.22 else 0.0)
-	else:
+	elif _on_top:
 		if not pack.visible:
 			pack.visible = true
 			_old.visible = false
@@ -510,27 +564,45 @@ func _old_flies(_delta: float) -> void:
 		var q := stand.get_rotation_quaternion().slerp(_slot.basis.get_rotation_quaternion(), smoothstep(0.5, 1.15, f))
 		var pop := 1.0 + 0.18 * sin(clampf((f - 0.46) / 0.22, 0.0, 1.0) * PI)
 		pack.global_transform = Transform3D(Basis(q).scaled(Vector3.ONE * pop), at)
+	else:
+		# dasselbe Stück, wie es am Bügel hängt: die Hose rollt sich aus, unterwegs wird es so klein wie der Schrank
+		_old.visible = false
+		_gown.visible = true
+		var g := smoothstep(0.55, 0.95, x)
+		var from_q := (spin * _throw_xf.basis * tilt).get_rotation_quaternion()
+		var q := from_q.slerp(_slot.basis.get_rotation_quaternion(), g)
+		var size := lerpf(1.0, Closet.SMALL, smoothstep(0.35, 0.9, x))
+		var roll := _spring_in(clampf((f - 0.46) / 0.3, 0.0, 1.0))
+		var b := Basis(q).scaled(Vector3.ONE * size) * Basis().scaled(Vector3(1, lerpf(0.62, 1.0, roll), 1))
+		# at ist die Mitte des Rumpfs, der Ursprung des Kleids der Halsausschnitt
+		_gown.global_transform = Transform3D(b, at + b.y * 0.22 * (1.0 - g))
 	if x >= 1.0:
 		_once["lies"] = true
-		k.sfx.play("put", _slot.origin)
-		pack.global_transform = _slot
-		if int(house.state[key]["wardrobe"]) == 1:
-			# ab jetzt liegt dort wieder das echte
-			pack.visible = false
-			house.fx_out.erase(OLD)
+		_closet.wearing(Rooms.WEAR.find(_id))
+		if _on_top:
+			k.sfx.play("put", _slot.origin)
+			pack.global_transform = _slot
+		else:
+			_gown.visible = false
+			k.sfx.play("tap", _slot.origin)
+			# hängt wieder am Bügel und schaukelt aus
+			_closet.hung[OLD]["size"] = 1.0
+			(_closet.hung[OLD]["cloth"] as Node3D).visible = true
+			(_closet.hung[OLD]["cloth"] as Node3D).scale = Vector3.ONE
+			_closet.hung[OLD]["v"] += 3.2
 
 
-## Wohin das alte Oberteil gehört: an seinen Platz im Fach; ist die Ντουλάπα zu, oben drauf.
+## Wohin das alte gehört: auf seinen Bügel; ist die Ντουλάπα zu, gefaltet oben drauf.
 func _slot_xf() -> Transform3D:
-	var xf := (k.source_looks[OLD] as Node3D).global_transform
-	if int(house.state[key]["wardrobe"]) != 1:
-		xf.origin = room.to_global(Vector3(-1.05, 2.31, -3.55))
-	return xf
+	_on_top = int(house.state[key]["wardrobe"]) != 1
+	return Transform3D(room.global_basis, room.to_global(Vector3(-1.05, 2.31, -3.55))) if _on_top else _closet.place_of(OLD).orthonormalized()
 
 
 ## Das neue Oberteil: fliegt gefaltet heran, entfaltet sich über ihr und rutscht über Arme und Kopf.
 func _new_comes(_delta: float) -> void:
 	if _new.worn:
+		# die Farbe läuft weiter bis in die Hosenbeine
+		_pants_mat.set_shader_parameter("edge", scout.global_position.y + lerpf(0.75, 0.0, clampf((_u - T_ON) / 0.3, 0.0, 1.0)))
 		return
 	var pack := _packs[_id] as Node3D
 	var over := _new.on_body()
@@ -561,7 +633,7 @@ func _new_comes(_delta: float) -> void:
 	xf.basis = xf.basis * Basis(Vector3.RIGHT, 0.25 * (1.0 - fall) * sin(o * 9.0) * exp(-o * 3.0))
 	_new.global_transform = xf
 	_folded(_new, 1.0 - _spring_in(clampf(o / 0.34, 0.0, 1.0)), smoothstep(0.55, 1.0, fall))
-	_new.mind_head(0.31)
+	_new.mind_head(0.325)
 	_new.param("flare", 0.12 * sin(clampf(o * 4.0, 0.0, PI)) + 0.16 * sin(fall * PI))
 	if fall >= 1.0:
 		_new.wear()
@@ -599,9 +671,11 @@ func _body(delta: float) -> void:
 				_grab[i] = Vector3(sd * HEM.x, HEM.y, HEM.z)
 		_add("cx", -0.22 * _bump(u, 0.0, 0.42, 0.15) + 0.14 * _bump(u, 0.45, T_ON, 0.2), 90.0, delta)
 		_add("hx", -0.12 * _bump(u, 0.0, 0.42, 0.15), 110.0, delta)
-		_add("nx", -0.2 * _bump(u, 0.05, 0.6, 0.15) + 0.3 * _bump(u, 0.7, T_FALL + 0.15, 0.15) - 0.15 * _bump(u, T_FALL + 0.1, T_ON + 0.1, 0.1), 70.0, delta)
+		_add("nx", -0.2 * _bump(u, 0.05, 0.6, 0.15) + 0.3 * _bump(u, 0.7, T_FALL + 0.02, 0.15) - 0.15 * _bump(u, T_FALL + 0.1, T_ON + 0.1, 0.1), 70.0, delta)
 		_add("land", 0.1 * _bump(u, 0.0, 0.4, 0.14), 120.0, delta)
-		if u > T_THROW:
+		if u > T_FALL - 0.1:
+			look_to(at_scout(Vector3(0, 1.3, -3.0)), 0.1, 0.0)
+		elif u > T_THROW:
 			look_to(_new.global_position, 0.1, 0.8)
 		else:
 			look_to(body_point(Vector3(0, 0.7, -0.6)), 0.1, 1.0)
@@ -664,6 +738,8 @@ func _cloth(delta: float) -> void:
 	for i in 2:
 		if float(_grip[i]) > 0.0:
 			var want: Vector3 = (inv * _palm(i) - _grab[i]).limit_length(0.24)
+			# nie nach hinten in den Körper
+			want.z = minf(want.z, 0.0)
 			_pull[i] = (_pull[i] as Vector3).lerp(want * float(_grip[i]), 1.0 - exp(-40.0 * delta))
 			tee.param("grab%d" % i, Vector4(_grab[i].x, _grab[i].y, _grab[i].z, 0.12))
 		else:
@@ -722,8 +798,8 @@ static func _spring_in(x: float) -> float:
 static func _body_mesh() -> ArrayMesh:
 	# Höhe, seitlich, vorn, hinten, Helligkeit
 	var rows := [
-		[0.6, 0.212, 0.236, 0.194, 0.7], [0.578, 0.222, 0.25, 0.204, 0.8], [0.574, 0.232, 0.262, 0.214, 0.86], [0.584, 0.238, 0.268, 0.22, 0.86],
-		[0.606, 0.238, 0.268, 0.22, 0.86], [0.612, 0.235, 0.265, 0.217, 1.0], [0.67, 0.234, 0.263, 0.213, 1.0], [0.74, 0.233, 0.258, 0.207, 1.0],
+		[0.545, 0.226, 0.246, 0.204, 0.7], [0.519, 0.234, 0.256, 0.212, 0.8], [0.515, 0.242, 0.266, 0.22, 0.86], [0.525, 0.248, 0.271, 0.225, 0.86],
+		[0.547, 0.248, 0.271, 0.225, 0.86], [0.553, 0.245, 0.269, 0.222, 1.0], [0.61, 0.239, 0.266, 0.217, 1.0], [0.67, 0.234, 0.263, 0.213, 1.0], [0.74, 0.233, 0.258, 0.207, 1.0],
 		[0.81, 0.231, 0.25, 0.2, 1.0], [0.87, 0.228, 0.243, 0.195, 1.0], [0.925, 0.224, 0.235, 0.19, 1.0], [0.97, 0.216, 0.225, 0.184, 1.0],
 		[1.012, 0.204, 0.211, 0.178, 1.0], [1.044, 0.193, 0.198, 0.173, 1.0], [1.052, 0.192, 0.197, 0.173, 0.84], [1.08, 0.185, 0.186, 0.17, 0.84],
 		[1.1, 0.176, 0.177, 0.164, 0.84], [1.107, 0.164, 0.165, 0.154, 0.8],
@@ -740,14 +816,15 @@ static func _body_mesh() -> ArrayMesh:
 			var ripple := 1.0 + 0.012 * low * sin(th * 7.0) + 0.008 * low * sin(th * 4.0 + 1.0)
 			var z: float = lerpf(r[3], r[2], smoothstep(-0.7, 0.7, c))
 			verts.append(Vector3(r[1] * sin(th), r[0], -z * c) * Vector3(ripple, 1, ripple))
-			shade.append(Color(r[4], r[4], r[4]))
+			# grün 0: weicht dem Kopf nicht aus (die Kante im Hals steckt in ihm und dichtet ab)
+			shade.append(Color(r[4], 0.0 if r[4] < 0.73 and r[0] > 1.0 else 1.0, r[4]))
 	var norms := PackedVector3Array()
 	var n := rows.size()
 	for i in n:
 		for j in cols:
 			var a := verts[mini(i + 1, n - 1) * cols + j] - verts[maxi(i - 1, 0) * cols + j]
 			var b := verts[i * cols + (j + 1) % (cols - 1)] - verts[i * cols + (j - 1 + cols - 1) % (cols - 1)]
-			norms.append(b.cross(a).normalized())
+			norms.append(a.cross(b).normalized())
 	var plain := Mesh3.grid(verts, norms, n, cols)
 	var arr := plain.surface_get_arrays(0)
 	arr[Mesh.ARRAY_COLOR] = shade
