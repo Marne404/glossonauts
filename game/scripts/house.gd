@@ -19,7 +19,7 @@ const SAVE := "user://house.cfg"
 const POSES := {
 	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand", {"turns": true}], "sofa_sit": [Vector3(-1.3, 0.45, 0.4), 0.0, "sit", {"seat": "sofa", "front": 0.42}],
 		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
-	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], 
+	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], "bedside": [Vector3(1.64, 0, 3.52), 0.65, "stand", {"turns": true}],
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -1.98), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
@@ -697,7 +697,7 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	completed[key][int(mission[key])] = true
 	if n["mood"] in ["cold", "hot", "scared"]:
 		n["mood"] = ""
-	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat"]:
+	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat", "bedside"]:
 		n["mood"] = "joy"
 	_changed(key)
 	save_progress()
@@ -773,7 +773,7 @@ func use(who: int, id: String) -> void:
 		return
 	if k._player_pos(who).distance_to(_place_of(key, what)) > 5.0:
 		return
-	k._reach_fx(who, _place_of(key, what))
+	k._reach_fx(who, _place_of(key, what) + (rooms[key].things[what].get_meta("touch", Vector3.ZERO) if what != "npc" else Vector3.ZERO))
 	if what == "npc" and finished[key]:
 		_begin(key, _next_open(key, int(mission[key])))
 		return
@@ -922,6 +922,9 @@ func _use_freely(who: int, key: String, what: String, uid: int, held: String) ->
 		return
 	match what:
 		"alarm":
+			if fx.has(key) and fx[key].get("ringing") == true:
+				k._tell(who, "Είναι %s η ώρα." % Rooms.HOURS[int(state[key]["alarm"])])
+				return
 			var v := int(state[key]["alarm"]) % 12 + 1
 			_put(key, "alarm", v, who)
 			k._tell(who, "Είναι %s η ώρα." % Rooms.HOURS[v])

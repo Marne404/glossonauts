@@ -32,6 +32,7 @@ const SOUNDS := {
 	"done": [["done.ogg"], -10.0],
 	"nope": [["nope.ogg"], -17.0],
 	"ui": [["ui.ogg"], -12.0],
+	"ring": [["ring.ogg"], -19.0],
 	"emote": [["emote.ogg"], -11.0],
 	"step": [["step_1.ogg", "step_2.ogg", "step_3.ogg", "step_4.ogg", "step_5.ogg", "step_6.ogg"], -23.0],
 }
