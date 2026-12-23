@@ -362,7 +362,7 @@ func set_wear(w: Dictionary) -> void:
 func apply_look() -> void:
 	var skin: Color = SKIN_COLORS[look["skin"] % SKIN_COLORS.size()]
 	var outfit: Color = wear.get("outfit_rgb", OUTFIT_COLORS[look["outfit"] % OUTFIT_COLORS.size()])
-	var pants: Color = PANTS_COLORS[look["pants"] % PANTS_COLORS.size()]
+	var pants: Color = wear.get("pants_rgb", PANTS_COLORS[look["pants"] % PANTS_COLORS.size()])
 	var hat: Color = wear.get("hat_rgb", ACCENT_COLORS[look["hat_color"] % ACCENT_COLORS.size()])
 	var pack: Color = ACCENT_COLORS[look["pack"] % ACCENT_COLORS.size()]
 	_set_color("skin", skin)
@@ -371,8 +371,8 @@ func apply_look() -> void:
 	_set_color("outfit", outfit)
 	_set_color("collar", outfit.darkened(0.12) if outfit.get_luminance() > 0.5 else outfit.lightened(0.18))
 	_set_color("pants", pants)
-	_set_color("sash", ACCENT_COLORS[look["sash"] % ACCENT_COLORS.size()])
-	_set_color("scarf", wear.get("scarf_rgb", ACCENT_COLORS[look["scarf"] % ACCENT_COLORS.size()]))
+	_set_color("sash", wear.get("sash_rgb", ACCENT_COLORS[look["sash"] % ACCENT_COLORS.size()]))
+	_set_color("scarf", wear.get("scarf_rgb", wear.get("pocket_rgb", ACCENT_COLORS[look["scarf"] % ACCENT_COLORS.size()])))
 	_set_color("hat", hat)
 	_set_color("hatband", hat.darkened(0.45) if hat.get_luminance() > 0.25 else hat.lightened(0.5))
 	_set_color("pack", pack)
