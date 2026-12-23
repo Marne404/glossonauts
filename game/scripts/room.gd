@@ -53,8 +53,6 @@ func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
 	_t += delta
-	if key == "bathroom":
-		_steam_tick()
 
 
 # ---------------------------------------------------------------- Hilfen
