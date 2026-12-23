@@ -8,18 +8,20 @@ extends "res://scripts/missions/mission_fx.gd"
 
 const Shower := preload("res://scripts/shower.gd")
 const FaceFx := preload("res://scripts/scout/scout_face_fx.gd")
+const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 
 const AT := Vector3(2.35, 0, 2.35)
 const RAIL := 2.62             # so hoch fliegen die Dinge über die Stange
 const FLY := 0.5
 const PINK := Color(1.0, 0.70, 0.82)
-const CROWN := Vector3(0, 1.575, 0)
+const CROWN := Vector3(0, 1.635, 0)       # oben auf den Haaren
 
 enum {ENTER, WAIT, SOAP, HUM, SHAMPOO, KNEAD, RINSE, OUT, SHAKE, COLD, DRY, CLEAN}
 
 var stage := ENTER
 var s := 0.0                   # Zeit in diesem Abschnitt
 var shower: Shower
+var hair: Node3D               # seine Haare: nass, unter dem Handtuch zerzaust
 var _seen := -1.0              # wann tick() zuletzt lief
 var _holds: Array[Node3D] = [] # an der Figur befestigt, in end() weg
 var _foam := {}                # Name -> {"node", "mat", "now", "goal", "rate"}
@@ -47,6 +49,7 @@ func begin() -> void:
 	shower = room._parts["bath"]
 	shower.lead = true
 	shower.pull(false)
+	hair = ScoutHair.of(scout)
 	_build()
 
 
@@ -56,6 +59,9 @@ func end() -> void:
 		if is_instance_valid(n):
 			n.queue_free()
 	_holds.clear()
+	if is_instance_valid(hair):
+		hair.wetness(0.0)
+		hair.muss(0.0)
 	scout._react = ""
 
 
@@ -93,7 +99,11 @@ func _build() -> void:
 		var a := TAU * i / 10.0
 		var front := maxf(cos(a), 0.0)
 		hat.append([Vector3(sin(a) * 0.245, 1.355 + 0.115 * front * front, -cos(a) * 0.232), 0.088 + 0.014 * sin(i * 3.1), 0.42 + 0.04 * (i * 3 % 10)])
-	hat.append_array([[Vector3(0.015, 1.7, 0.01), 0.085, 0.5], [Vector3(-0.012, 1.775, 0), 0.056, 0.7], [Vector3(0.018, 1.826, -0.01), 0.032, 0.9]])
+	hat.append_array([[Vector3(0.015, 1.7, 0.01), 0.085, 0.5], [Vector3(-0.012, 1.775, 0), 0.056, 0.7], [Vector3(0.018, 1.82, -0.01), 0.032, 0.9]])
+	# (alles liegt auf den Haaren, nicht auf der Haut)
+	for b in hat:
+		var out: Vector3 = b[0] - Scout.HEAD_C
+		b[0] += Vector3(out.x, maxf(out.y, 0.0) * 0.6, out.z).normalized() * 0.05
 	_add_foam("hat", hat, head)
 	# das vergessene Häubchen
 	_tuft = _foam_node([[Vector3.ZERO, 0.058, 0.0], [Vector3(0.05, 0.0, 0.02), 0.042, 0.0], [Vector3(-0.045, -0.003, 0.012), 0.044, 0.0], [Vector3(0.004, 0.055, 0), 0.036, 0.0]], 1.0)[0]
@@ -272,7 +282,7 @@ func _add_foam(name_: String, balls: Array, parent: Node3D) -> void:
 func _make_towel() -> void:
 	var rows := 14
 	var cols := 40
-	var r := 0.318
+	var r := 0.385                 # über den Haaren
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -281,7 +291,7 @@ func _make_towel() -> void:
 		for i in cols + 1:
 			var th := TAU * i / cols
 			var az := absf(angle_difference(th, 0.0))      # 0 = vorn
-			var hem := lerpf(1.40, 1.07, smoothstep(0.62, 1.05, az))
+			var hem := lerpf(1.43, 1.08, smoothstep(0.66, 1.08, az))
 			var arc := r * acos(clampf((hem - 1.29) / r, 0.0, 1.0))
 			var total := arc + maxf(1.29 - hem, 0.0)
 			var d := total * j / rows
@@ -610,7 +620,11 @@ func _shake() -> void:
 	for i in 4:
 		if _once("spray%d" % i, 0.22 + i * 0.2):
 			burst(body_point(Vector3(0, 1.35 - 0.2 * (i % 2), 0), "head" if i % 2 == 0 else "chest"), Color.WHITE, {"mesh": _drop_mesh, "amount": 14, "life": 0.6,
-				"speed": 2.3, "spread": 85.0, "gravity": -6.0, "radius": 0.24, "explosive": 0.75})
+				"speed": 2.4, "spread": 85.0, "gravity": -6.0, "radius": 0.24, "explosive": 0.75})
+			if hair:
+				hair.jolt(Vector3(2.5 if i % 2 else -2.5, 1.0, 0))
+	if hair and _once("damp", 0.6):
+		hair.wetness(0.55)
 	if _tuft_on and _once("fling", 0.42):
 		_tuft_on = false
 		_tuft_v = scout.global_basis.orthonormalized() * Vector3(-1.1, 2.0, -0.9)
@@ -658,6 +672,12 @@ func _dry() -> void:
 			prop.visible = true
 			var b := scout.chest.global_basis.orthonormalized()
 			prop.global_transform = Transform3D(b, (hand_pos(0) + hand_pos(1)) * 0.5 - b * Vector3(0, 0.05, 0))
+	if hair and _once("dry", 0.35):
+		hair.wetness(0.0)
+	if hair and _once("poof", 1.33):
+		# unter dem Handtuch kommt ein Wuschelkopf hervor
+		hair.muss(0.9)
+		hair.jolt(Vector3(0, 2.5, 0))
 	if s > 0.3:
 		_tuft_on = false      # kam das Handtuch vor dem Schütteln, wischt es den letzten Schaum weg
 	for i in 3:
@@ -673,6 +693,8 @@ func _clean() -> void:
 	_towel.visible = false
 	if _once("cheer") and s < 0.5:
 		scout.play_emote("cheer")
+	if hair and _once("neat", 2.1):
+		hair.muss(0.0)
 	# blitzblank: kurze Sterne auf dem Kopf, erst viele, dann ab und zu einer
 	var cam := get_viewport().get_camera_3d()
 	for i in 3:
@@ -684,7 +706,7 @@ func _clean() -> void:
 			var n := int((s + every - i * every / 3.0) / every)
 			var az := sin(n * 2.4 + i * 2.1) * 0.75
 			var face := scout.to_local(cam.global_position)
-			var p := body_point(Scout.head_point(0.5 + 0.35 * sin(n * 1.7 + i), atan2(face.x, -face.z) + az, 0.03)[0], "head")
+			var p := body_point(Scout.head_point(0.5 + 0.35 * sin(n * 1.7 + i), atan2(face.x, -face.z) + az, 0.085)[0], "head")
 			g.global_transform = Transform3D(cam.global_basis * Basis(Vector3(0, 0, 1), u * 0.9), p + (cam.global_position - p).normalized() * 0.03)
 			g.scale = Vector3.ONE * maxf(sin(u * PI), 0.01)
 			if _once("ping%d" % n) and s < 3.0 and i == 0:
@@ -735,10 +757,12 @@ func _foam_tick(delta: float) -> void:
 
 ## Wasser prallt auf dem Kopf ab
 func _water(inside: bool) -> void:
+	if hair and shower.water and inside and _once("wet"):
+		hair.wetness(1.0)
 	var c := body_point(Vector3(0, 1.29, 0), "head")
 	var l := shower.to_local(c)
-	shower.head = Vector4(l.x, l.y, l.z, 0.3)
-	_splash.global_position = c + Vector3(0, 0.28 + 0.22 * float(_foam["hat"]["now"]), 0)
+	shower.head = Vector4(l.x, l.y, l.z, 0.35)
+	_splash.global_position = c + Vector3(0, 0.34 + 0.2 * float(_foam["hat"]["now"]), 0)
 	_splash.emitting = shower.water and inside
 
 
