@@ -60,6 +60,7 @@ var _dip_v := 0.0
 var _lunge := Vector3.ZERO
 var _glow := 0.18
 var _outside := false
+var _dark := 0.0
 var _skin := Color.WHITE
 var _outfit := Color.WHITE
 
@@ -166,11 +167,21 @@ func set_outside(on: bool) -> void:
 		return
 	_outside = on
 	set_look(_skin, _outfit)
+	_shine()
+
+
+## Licht aus (house.gd): 1 = Nacht. Sonst leuchten die eigenen Hände im Dunkeln.
+func set_dark(w: float) -> void:
+	_dark = w
+	_shine()
+
+
+func _shine() -> void:
 	var mats: Array = [_skin_mat, _sleeve_mat]
 	for h in hands:
 		mats.append_array(h["mats"])
 	for m: ShaderMaterial in mats:
-		m.set_shader_parameter("emission", 0.05 if on else _glow)
+		m.set_shader_parameter("emission", lerpf(0.05 if _outside else _glow, 0.03, _dark))
 
 
 ## Mitte der rechten Handfläche in der Welt

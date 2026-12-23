@@ -2257,7 +2257,12 @@ func _reach_fx(who: int, point: Vector3) -> void:
 
 func _show_reach(who: int, point: Vector3) -> void:
 	if who == my_id:
-		player.reach(point, 0.35)
+		# mit der Fernbedienung zeigt und drückt man, statt nach dem Fernseher zu greifen
+		var mine := held_by(my_id)
+		if mine and items[mine]["id"] == "tilekontrol" and house.is_tv(point):
+			player.kick(Vector3(-0.45, 0.75, -1.3))
+		else:
+			player.reach(point, 0.35)
 	elif peers.has(who):
 		peers[who]["reach"] = point
 		peers[who]["reach_time"] = 0.5
@@ -2797,9 +2802,11 @@ func _process(delta: float) -> void:
 	var outside := {}
 	for uid in items:
 		outside[items[uid]["id"]] = true
+	for key in house.npcs:
+		outside[house.npcs[key]["held"]] = true
 	for id in source_looks:
 		if Ing.is_single(id):
-			var out: bool = outside.has(id)
+			var out: bool = outside.has(id) or house.placed(id)
 			(source_looks[id] as Node3D).visible = not out
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
 			if source_grabs.has(id):
@@ -2977,6 +2984,8 @@ func _physics_process(delta: float) -> void:
 ## Wo das Wort steht: bei kleinen Dingen ruhig über ihrer Mitte, bei großen (Türen) am angeschauten Punkt.
 func _label_point(hit: Dictionary) -> Vector3:
 	var body := hit.collider as Node3D
+	if body != null and body.has_meta("label_at"):
+		return body.to_global(body.get_meta("label_at"))
 	if body != null:
 		for c in body.get_children():
 			var cs := c as CollisionShape3D
