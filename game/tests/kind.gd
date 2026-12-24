@@ -142,6 +142,20 @@ func press(c: Control, what: String) -> void:
 		await mouse(MOUSE_BUTTON_LEFT, at)
 
 
+func press_at(at: Vector2) -> void:
+	await wait(think)
+	if mode == "touch":
+		await finger(3, at, true)
+		await finger(3, at, false)
+	else:
+		var m := InputEventMouseMotion.new()
+		m.position = k.get_window().get_final_transform() * at
+		m.global_position = m.position
+		Input.parse_input_event(m)
+		await frame()
+		await mouse(MOUSE_BUTTON_LEFT, at)
+
+
 func finger(i: int, at: Vector2, on: bool) -> void:
 	var e := InputEventScreenTouch.new()
 	e.index = i
@@ -534,7 +548,8 @@ func approach(goal: Dictionary) -> bool:
 	if where.is_empty():
 		note("FEHLT", "%s gibt es gerade nicht" % goal_name(goal), true)
 		return false
-	await go_room(Rooms.room_at(where[0]))
+	if not goal.has("door"):   # (die Zimmertür steht zwischen zwei Räumen)
+		await go_room(Rooms.room_at(where[0]))
 	for attempt in 6:
 		for edge in [false, true]:
 			var pts := _points(goal, edge)
@@ -543,7 +558,7 @@ func approach(goal: Dictionary) -> bool:
 			var found := [Vector3.INF]
 			var shut := {}          # Tür oder Schrank davor
 			var blocks := {}
-			var reach := 2.35 if not edge else 2.8
+			var reach := (2.35 if not edge else 2.8) - (0.12 * attempt + 0.3 if mode == "keys" else 0.0)
 			# schon von hier aus?
 			var good := func(c: Vector3) -> bool:
 				var eye := Vector3(c.x, 1.6, c.z)
@@ -634,9 +649,13 @@ func _key_aim(goal: Dictionary, at: Vector3) -> bool:
 			if n > 1:
 				note("X-TASTE", "%s erst nach %d × X (davor: %s)" % [goal_name(goal), n + 1, tried])
 			return true
-	note("TASTEN", "%s mit der Tastatur nicht wählbar; angeboten: %s" % [goal_name(goal), tried], true)
+	var offers := {}
+	for t in tried:
+		offers[t] = true
+	note("TASTEN", "%s mit der Tastatur nicht wählbar von %s aus (Ziel %s, Drehung daneben %.2f); angeboten: %s" % [goal_name(goal), p.global_position, at, _errors(at).x, offers.keys()], true)
 	# ein Schritt zur Seite oder näher heran hilft vielleicht
-	await go(p.global_position + (at - p.global_position) * Vector3(1, 0, 1) * 0.3, 0.2)
+	var side := Vector3(at.x - p.global_position.x, 0, at.z - p.global_position.z).rotated(Vector3.UP, 0.9 if randf() < 0.5 else -0.9)
+	await go(p.global_position + side * 0.35, 0.2)
 	return false
 
 

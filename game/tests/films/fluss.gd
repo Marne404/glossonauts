@@ -241,24 +241,23 @@ func books() -> void:
 		if at < 0:
 			break
 		var from := order.find(at)
+		var v: Node = k.books.puzzle
 		if b.mode == "keys":
-			for goal in [at, from]:
-				for step in 12:
-					if k.books._cursor == goal:
-						break
-					await b.tap_key(KEY_RIGHT)
-				await b.tap_key(KEY_SPACE)
+			await _to_slot(v, from)
+			await b.tap_key(KEY_SPACE)
+			await _to_slot(v, at)
+			await b.tap_key(KEY_SPACE)
 		else:
-			await b.press(k.books._pieces[at], "Teil")
-			await b.press(k.books._pieces[from], "Teil")
-		if order[at] != at:
+			await b.press_at(v._cam.unproject_position(v.board.to_global(v.Board.slot_pos(from) + Vector3(0, 0.008, 0))))
+			await b.press_at(v._cam.unproject_position(v.board.to_global(v.Board.slot_pos(at) + Vector3(0, 0.008, 0))))
+		if b.h.puzzle["order"][at] != at:
 			b.note("GESCHLUCKT", "Puzzle: Tausch %d/%d kam nicht an" % [at, from], true)
 	b.note("PUZZLE", "gelöst: %s in %.1f s" % [b.h.puzzle["solved"], b.now() - t], true)
 	await b.wait(1.0)
 	b.snap("Puzzle")
 	if b.mode == "touch":
-		for x in k.books._box.find_children("*", "Button", true, false):
-			if (x as Button).text == "Κλείνω":
+		for x in k.books.puzzle.find_children("*", "Button", true, false):
+			if (x as Button).text.begins_with("Κλείνω"):
 				await b.press(x, "Puzzle schließen")
 	else:
 		await b.tap_key(KEY_ESCAPE)
@@ -294,3 +293,12 @@ func wardrobe() -> void:
 		await b.tap_key(KEY_ESCAPE)
 	w = await b.until(func(): return not k.wardrobe.is_open, 2.0)
 	b.note("GARDEROBE", "zu nach %.1f s, Maus gefangen: %s" % [w, Input.mouse_mode == Input.MOUSE_MODE_CAPTURED], w < 0.0)
+
+
+## Mit den Pfeiltasten zu diesem Platz auf dem Puzzle
+func _to_slot(v: Node, slot: int) -> void:
+	for n in 12:
+		if v._cursor == slot:
+			return
+		var dx: int = slot % 4 - v._cursor % 4
+		await b.tap_key(KEY_RIGHT if v._cursor < 0 or dx > 0 else (KEY_LEFT if dx < 0 else (KEY_DOWN if slot > v._cursor else KEY_UP)))
