@@ -299,7 +299,7 @@ func _signs(p: Dictionary, s: Scout, delta: float) -> void:
 	# in der Ferne wächst sie mit, damit man sie auch quer durch den Raum liest
 	var local := cam.to_local(head)
 	var deep := maxf(-local.z, 0.3)
-	var far := clampf(deep / 3.2, 0.5, 2.4)
+	var far := clampf(deep / 3.2, 0.34, 2.4)
 	var line := 0.21 * far
 	var top := local.y + (line * 1.5 if talks else 0.08 * far)
 	var down := clampf(top - 0.92 * deep * tan(deg_to_rad(cam.fov) * 0.5), 0.0, 0.7)
