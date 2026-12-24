@@ -12,7 +12,7 @@ const Items := preload("res://scripts/items.gd")
 ## Physik mag keine Zentimeter: alles zehnmal so groß
 const S := 10.0
 ## Innenwand der Schüssel [Radius, Höhe], darüber eine unsichtbare Wand, damit nichts herausfällt
-const WALL := [[0.0, 0.0], [0.086, 0.004], [0.115, 0.018], [0.136, 0.036], [0.148, 0.062], [0.156, 0.09], [0.16, 0.13], [0.16, 0.4]]
+const WALL := [[0.0, 0.0], [0.086, 0.004], [0.108, 0.018], [0.127, 0.036], [0.138, 0.062], [0.146, 0.09], [0.15, 0.13], [0.15, 0.4]]
 
 var res := Resource.new()
 
@@ -63,12 +63,13 @@ func fruit() -> void:
 		var mesh: Mesh = (one.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 		var pts := PackedVector3Array()
 		for p in (mesh.create_convex_shape(true, true) as ConvexPolygonShape3D).points:
-			pts.append(p * S * Dish.FILL)
+			pts.append(p * S * Dish.FILL * Bahn.PLUMP)
 		var hull := ConvexPolygonShape3D.new()
 		hull.points = pts
 		var body := RigidBody3D.new()
 		body.transform = Transform3D(at.basis.orthonormalized(), at.origin * S * Dish.FILL)
 		body.mass = 1.0
+		body.continuous_cd = true
 		body.linear_damp = 1.5
 		body.angular_damp = 2.5
 		var skin := PhysicsMaterial.new()
@@ -105,8 +106,12 @@ func fruit() -> void:
 		var c := Bahn.scoop(t)
 		var above := maxf(Bahn.DIP - t, 0.0) * 1.1 + maxf(t - Bahn.OUT, 0.0) * 1.3
 		spoon.transform = Transform3D(Bahn.lean(c, Vector3(0, 0, 1)), (c + Vector3(0, above, 0)) * S)
+		for b in bodies:
+			# alles drängt sanft zur Mitte: die Furche des Löffels schließt sich wieder
+			b.apply_central_force(b.position * Vector3(-1, 0, -1) * (22.0 if t < Bahn.OUT else 60.0))
 		await physics_frame
-		t += 1.0 / 240.0
+		# zum Schluss etwas Zeitraffer, damit bei STILL wirklich alles liegt
+		t += 1.0 / 240.0 if t < Bahn.OUT else 1.0 / 440.0
 		if t >= Bahn.DIP + n / Bahn.FPS:
 			n += 1
 			for b in bodies:
@@ -115,6 +120,7 @@ func fruit() -> void:
 				out.append_array([p.x, p.y, p.z, q.x, q.y, q.z, q.w])
 				if not p.is_finite() or p.y < -0.01 or Vector2(p.x, p.z).length() > 0.155:
 					lost += 1
+					print("daneben: Stück ", bodies.find(b), " Bild ", n, " ", p)
 	var top := 0.0
 	var fast := 0.0
 	for b in bodies:
@@ -174,8 +180,9 @@ func yogurt() -> void:
 			var d := at[i] - tip
 			var near := exp(-d.length_squared() / 0.00075) * grip[i]
 			# mitgenommen und zur Seite gedrückt; das Übrige kreist träge mit
-			var want := go * near * 0.85 + d.normalized() * go.length() * near * 0.45
-			want += Vector2(-at[i].y, at[i].x) * go.length() * 1.6
+			# (ein Zug zur Mitte, sonst sammelt sich alles am Rand)
+			var want := go * near * 0.85 + d.normalized() * go.length() * near * 0.3
+			want += Vector2(-at[i].y, at[i].x) * go.length() * 1.6 - at[i] * go.length() * 0.42
 			v[i] = v[i].lerp(want, 1.0 - exp(-dt * (40.0 if want.length() > v[i].length() else 14.0)))
 			var p := at[i] + v[i] * dt
 			p = p.limit_length(0.119)

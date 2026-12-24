@@ -9,8 +9,8 @@ uniform float now = 0.0;       // so viel des Wegs ist geschafft
 uniform float in_it = 0.0;     // steckt der Löffel darin?
 uniform float peak = 0.0;      // der Zipfel, den er beim Herausziehen stehen lässt
 uniform vec3 fresh : source_color = vec3(1.0, 0.992, 0.965);
-uniform vec3 stirred : source_color = vec3(0.945, 0.965, 0.86);
-uniform vec3 shade : source_color = vec3(0.74, 0.79, 0.62);
+uniform vec3 stirred : source_color = vec3(0.965, 0.98, 0.92);
+uniform vec3 shade : source_color = vec3(0.72, 0.79, 0.68);
 
 varying vec3 tone;
 
@@ -53,12 +53,12 @@ vec3 surface(vec2 at) {
 }
 
 void vertex() {
-	const float E = 0.002;
+	const float STEP = 0.002;
 	vec3 s = surface(VERTEX.xz);
-	float hx = surface(VERTEX.xz + vec2(E, 0.0)).x;
-	float hz = surface(VERTEX.xz + vec2(0.0, E)).x;
+	float hx = surface(VERTEX.xz + vec2(STEP, 0.0)).x;
+	float hz = surface(VERTEX.xz + vec2(0.0, STEP)).x;
 	VERTEX.y = s.x;
-	NORMAL = normalize(vec3(s.x - hx, E, s.x - hz));
+	NORMAL = normalize(vec3(s.x - hx, STEP, s.x - hz));
 	tone = mix(mix(fresh, stirred, max(s.y, smoothstep(0.5, 1.0, now))), shade, s.z * mix(0.14, 0.5, s.y));
 }
 

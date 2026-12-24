@@ -142,7 +142,7 @@ func tick(delta: float) -> void:
 			k._mixed(who)
 			if t < 0.0:
 				return
-	if t < Bahn.STILL:
+	if t < Bahn.STILL or _held:
 		_move_food()
 		_sounds()
 	else:
@@ -298,7 +298,7 @@ func _move_food() -> void:
 			elif fruit:
 				var to := Bahn.fruit_at(n, t)
 				mm.set_instance_transform(i, to if w >= 1.0 else Transform3D(
-					Basis(from.basis.get_rotation_quaternion().slerp(to.basis.get_rotation_quaternion(), w)), from.origin.lerp(to.origin, w)))
+					Basis(from.basis.get_rotation_quaternion().slerp(to.basis.get_rotation_quaternion(), w)).scaled(Vector3.ONE * Bahn.plump(t)), from.origin.lerp(to.origin, w)))
 			else:
 				mm.set_instance_transform(i, Bahn.speck_now(n, from, t))
 	if not fruit:
@@ -324,18 +324,18 @@ func _yogurt_on_spoon() -> void:
 	if _blob == null and _held:
 		if _drop == null:
 			_drop = Mesh3.blob(Vector3(0.027, 0.011, 0.018), 2.0, 10, 18)
-		_blob = Items.mesh(k.items[uid]["visual"], _drop, Vector3(SCOOP_X, 0.0085, 0), Color(0.965, 0.975, 0.9))
-		_smear = Items.mesh(k, _drop, Vector3.ZERO, Color(0.965, 0.975, 0.9))
+		_blob = Items.mesh(k.items[uid]["visual"], _drop, Vector3(SCOOP_X, 0.0085, 0), Color(0.975, 0.98, 0.935))
+		_smear = Items.mesh(k, _drop, Vector3.ZERO, Color(0.975, 0.98, 0.935))
 		var right := Vector3.UP.cross(_near)
 		var side := (right * 0.93 + _near * 0.37).normalized()
 		_smear.position = k.bowl_contents.position + side * (RIM.x - 0.004) + Vector3(0, RIM.y + 0.001, 0)
 		_smear.basis = Basis(side, Vector3.UP, side.cross(Vector3.UP)) * Basis(Vector3.BACK, 0.35)
 	var off := smoothstep(WIPE, WIPED, t)
 	if is_instance_valid(_blob):
-		_blob.scale = Vector3(lerpf(1.0, 0.8, off), lerpf(1.0, 0.3, off), lerpf(1.0, 0.85, off))
+		_blob.scale = Vector3(lerpf(1.0, 0.5, off), lerpf(1.0, 0.3, off), lerpf(1.0, 0.6, off))
 	if is_instance_valid(_smear):
 		_smear.visible = off > 0.05
-		_smear.scale = Vector3(0.45, 0.45, 0.75) * maxf(off, 0.05)
+		_smear.scale = Vector3(0.5, 0.5, 0.85) * maxf(off, 0.05)
 
 
 # ---------------------------------------------------------------- Klang

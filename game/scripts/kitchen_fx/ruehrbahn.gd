@@ -18,6 +18,8 @@ const STILL := 1.85
 const START := 0.9
 const TURNS := 2.55
 const FPS := 30.0
+## Gemischt liegt das Obst flacher: die Stücke wachsen beim Rühren unmerklich, damit die Schüssel voll bleibt
+const PLUMP := 1.16
 
 
 ## Wie viel des Wegs ist zur Zeit t geschafft (0..1)? Schwer beim Anfahren, dann zügig, am Ende ruhiger.
@@ -43,7 +45,7 @@ static func scoop(t: float) -> Vector3:
 ## ihm) und schwenkt oben nur halb so weit wie unten. Löffel: Stiel bei +x, offene Seite +y.
 static func lean(centre: Vector3, near: Vector3) -> Basis:
 	var right := Vector3.UP.cross(near)
-	var x := (right * 0.155 + near * 0.05 + Vector3(centre.x, 0.0, centre.z) * -0.5 + Vector3.UP * 0.16).normalized()
+	var x := (right * 0.2 + near * 0.03 + Vector3(centre.x, 0.0, centre.z) * -0.5 + Vector3.UP * 0.15).normalized()
 	var z := x.cross(Vector3.UP).normalized()
 	return Basis(x, z.cross(x), z)
 
@@ -71,7 +73,11 @@ static func fruit_at(i: int, t: float) -> Transform3D:
 	var a := (int(s.x) * count("fruit") + i) * 7
 	var b := (int(s.y) * count("fruit") + i) * 7
 	var q := Quaternion(d[a + 3], d[a + 4], d[a + 5], d[a + 6]).slerp(Quaternion(d[b + 3], d[b + 4], d[b + 5], d[b + 6]), s.z)
-	return Transform3D(Basis(q), Vector3(d[a], d[a + 1], d[a + 2]).lerp(Vector3(d[b], d[b + 1], d[b + 2]), s.z))
+	return Transform3D(Basis(q).scaled(Vector3.ONE * plump(t)), Vector3(d[a], d[a + 1], d[a + 2]).lerp(Vector3(d[b], d[b + 1], d[b + 2]), s.z))
+
+
+static func plump(t: float) -> float:
+	return lerpf(1.0, PLUMP, smoothstep(DIP, OUT, t))
 
 
 ## Krümel i im Joghurt zur Zeit t: Ort und (w) wie weit er sich gedreht hat
