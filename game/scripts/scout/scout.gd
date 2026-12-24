@@ -119,6 +119,17 @@ var _osc_w := 0.0
 var _pelvis_h := HIP_Y
 var _pelvis_ok := false
 var _was_active := false
+## Hüpfer eines Emotes: Höhe und Falltempo (bricht es mittendrin ab, fällt die Figur, statt am Boden zu sein)
+const HOP_FALL := 22.0
+var _air_y := 0.0
+var _air_v := 0.0
+## So weit darf die Hüfte beim Gehen nachgeben, damit ein Fuß stehen bleiben kann (m), und so schnell (m/s)
+const DIP := 0.055
+const DIP_SPEED := 1.3
+## Schultern: Drehung und Drehgeschwindigkeit je Arm (als Quaternion gefedert: Winkel einzeln zu federn lässt den Arm ausschlagen,
+## sobald er waagerecht steht oder nach hinten zeigt)
+var _arm_q: Array = [Quaternion(), Quaternion()]
+var _arm_v: Array = [Vector3.ZERO, Vector3.ZERO]
 var _rig_s := Vector3.ZERO
 var _last_rig_y := 0.0
 var _step_pending: Array[Node3D] = []
@@ -1012,6 +1023,29 @@ func _spring(key: String, target: float, delta: float, k := 140.0, d := 13.0) ->
 	return s.x
 
 
+## Feder für die Drehung der Schulter i
+func _spring_arm(i: int, target: Quaternion, delta: float) -> Quaternion:
+	var q: Quaternion = _arm_q[i]
+	var v: Vector3 = _arm_v[i]
+	var steps := ceili(delta / 0.008)
+	var h := delta / maxf(steps, 1)
+	for n in steps:
+		var e := target * q.inverse()
+		if e.w < 0.0:
+			e = -e
+		var off := Vector3(e.x, e.y, e.z)
+		var s := off.length()
+		if s > 1e-5:
+			off *= 2.0 * atan2(s, e.w) / s
+		v += (off * 130.0 - v * 10.5) * h
+		var a := v.length() * h
+		if a > 1e-6:
+			q = (Quaternion(v.normalized(), a) * q).normalized()
+	_arm_q[i] = q
+	_arm_v[i] = v
+	return q
+
+
 func _kick(key: String, impulse: float) -> void:
 	var s: Vector2 = _springs.get(key, Vector2.ZERO)
 	s.y += impulse
@@ -1314,9 +1348,10 @@ func animate(delta: float) -> void:
 		if w > 0.01 and hg.has("pos") and is_inside_tree():
 			var cs: Node3D = chest.get_node("ChestSpace")
 			var local: Vector3 = cs.global_transform.affine_inverse() * (hg["pos"] as Vector3)
+			w *= _in_reach(i, local)
 			arm[i] = _blend_arm(arm[i], reach(i, local, Vector2(-0.6 if hg.get("open", true) else 0.2, 0.0)), clampf(w, 0.0, 1.0))
 			# out of reach (sink, middle of the table): lean over, the face stays up
-			var far := clampf((Vector2(local.x - (0.205 if i == 1 else -0.205), local.z).length() - 0.36) / 0.35, 0.0, 1.0) * w
+			var far := clampf((Vector2(local.x - (0.205 if i == 1 else -0.205), local.z).length() - 0.36) / 0.35, 0.0, 1.0) * w * smoothstep(0.1, -0.15, local.z)
 			chest_rot.x -= 0.42 * far
 			hip_rot.x -= 0.3 * far
 			head_rot.x += 0.45 * far
@@ -1349,6 +1384,7 @@ func animate(delta: float) -> void:
 			feet_fx[i] += Vector2(hop, -0.45 * toes - 1.6 * minf(hop, 0.25))
 
 	# emotes override arms, legs, head and face (blended in and out)
+	var hop_now := 0.0
 	if _emote != "":
 		_emote_t += delta
 		var dur: float = EMOTES[_emote][1]
@@ -1357,13 +1393,20 @@ func animate(delta: float) -> void:
 		elif standing and on_floor and _emote not in ["wave", "yawn", "sit", "lie"]:
 			var off := ScoutEmotes.pose(self, _emote, _emote_t, dur, arm, leg, face, feet_fx, _emote_st)
 			rig_pos += off["rig"]
-			# a hop takes the feet along (the planted legs would hold the body down)
-			var hop := maxf(off["rig"].y, 0.0)
-			feet_fx[0].x += hop
-			feet_fx[1].x += hop
+			hop_now = maxf(off["rig"].y, 0.0)
 			hip_rot += off["hip"]
 			chest_rot += off["chest"]
 			head_rot += off["head"]
+	# a hop takes the feet along (the planted legs would hold the body down); cut short in the air, the body still falls
+	if hop_now >= _air_y or not standing:
+		_air_v = 0.0
+		_air_y = hop_now if standing else 0.0
+	else:
+		_air_v += HOP_FALL * delta
+		_air_y = maxf(hop_now, _air_y - _air_v * delta)
+	rig_pos.y += _air_y - hop_now
+	feet_fx[0].x += _air_y
+	feet_fx[1].x += _air_y
 	var waving_now := (waving or _wave_t > 0.0) and (standing and on_floor or posed and pose == Pose.SIT)
 	if waving_now:
 		arm[1] = [0.3, 2.7, 0.2]
@@ -1420,14 +1463,12 @@ func animate(delta: float) -> void:
 	for i in 2:
 		var am: Array = _arms[i]
 		var ar: Array = arm[i]
-		var sx: float = _spring("ax%d" % i, ar[0], delta, 140.0, 11.0) + arm_osc[i][0] * ow
-		var sz: float = _spring("az%d" % i, ar[1], delta, 110.0, 8.0) + arm_osc[i][1] * ow
+		var turn := _spring_arm(i, _arm_quat(ar), delta)
 		var ex: float = _spring("ex%d" % i, ar[2], delta, 110.0, 9.0) + arm_osc[i][2] * ow
-		# optional: shoulder twist, wrist pitch and roll
-		var sy: float = _spring("ay%d" % i, ar[3] if ar.size() > 3 else 0.0, delta, 120.0, 11.0)
+		# optional: wrist pitch and roll
 		var wx: float = _spring("wx%d" % i, ar[4] if ar.size() > 4 else 0.0, delta, 160.0, 13.0)
 		var wz: float = _spring("wz%d" % i, ar[5] if ar.size() > 5 else 0.0, delta, 160.0, 13.0)
-		am[0].rotation = Vector3(sx, sy, sz)
+		am[0].basis = Basis(Vector3.RIGHT, arm_osc[i][0] * ow) * Basis(turn) * Basis(Vector3.BACK, arm_osc[i][1] * ow)
 		var wave_z := sin(_t * 11.0) * 0.6 if waving_now and i == 1 else 0.0
 		am[1].rotation = Vector3(ex, 0, _spring("ez%d" % i, wave_z, delta, 160.0, 10.0))
 		am[2].rotation = Vector3(ex * 0.25 + wx, 0, wz)
@@ -1660,12 +1701,29 @@ func _gait_update(gxf: Transform3D, delta: float, gp: Dictionary, feet_fx: Array
 		var k := 1.0 if ft["stance"] else smoothstep(0.55, 1.0, ft["w"])
 		if feet_fx[i].x > 0.0:
 			k *= 0.0
-		h_cons = minf(h_cons, lerpf(h_free + 1.0, hmax, k))
+		if tidy_feet and k > 0.0:
+			# der Fuß ist weiter weg, als das Bein reicht, ohne dass die Hüfte einsackt: er kommt das Stück mit
+			var up := h_free - DIP - al.y
+			var far := sqrt(maxf(reach * reach - up * up, 0.0025))
+			if up < reach and dxz > far:
+				var j := Vector2(jx + extra.x, jz + extra.z)
+				var pull := (Vector2(al.x, al.z) - j) * (far / dxz - 1.0) * k
+				var by := gxf.basis * Vector3(pull.x, 0, pull.y)
+				ankle += by
+				ft["ankle"] = ankle
+				if ft["stance"]:
+					ft["p"] += by
+				hmax = al.y + sqrt(maxf(reach * reach - far * far, 0.0))
+			# der landende Fuß zieht die Hüfte nach und nach herunter, nicht erst beim Aufsetzen
+			h_cons = minf(h_cons, lerpf(h_free, minf(hmax, h_free), k))
+		else:
+			h_cons = minf(h_cons, lerpf(h_free + 1.0, hmax, k))
 	# smooth pelvis motion, but never higher than the legs reach (that would drag the feet)
 	var hs := _spring("pelvis", minf(h_free, h_cons), delta, 700.0, 50.0) if _pelvis_ok else minf(h_free, h_cons)
 	if not _pelvis_ok:
 		_springs["pelvis"] = Vector2(hs, 0.0)
-	_pelvis_h = maxf(minf(hs, h_cons), h_free - 0.16)
+	var now := maxf(minf(hs, h_cons), h_free - 0.16)
+	_pelvis_h = maxf(now, _pelvis_h - DIP_SPEED * delta) if tidy_feet and _pelvis_ok else now
 	_pelvis_ok = true
 	# weight over the planted foot
 	var sway := -0.014 * walk * (1.0 - run) * cos(TAU * (_gait_g - beta * 0.5))
@@ -1900,22 +1958,48 @@ func reach(i: int, target: Vector3, wrist := Vector2.ZERO, elbow_out := false) -
 	var e0 := Vector3(0, -UPPER_ARM - FOREARM * cos(ex), -FOREARM * sin(ex))
 	var td := t.normalized() * e0.length()
 	var base := Basis(Quaternion(e0.normalized(), td.normalized()))
-	# twist around the shoulder-hand line: pick the one with the elbow lowest and slightly outside
+	# twist around the shoulder-hand line: the elbow points sideways (elbow_out: flexing), else low and a little outside
+	var ax := td.normalized()
+	var want := Vector3(sd, 0, 0) if elbow_out else Vector3(sd * 0.6, -1.0, -0.2)
+	want -= ax * want.dot(ax)
+	var elbow := base * Vector3(0, -UPPER_ARM, 0)
+	elbow -= ax * elbow.dot(ax)
 	var best := base
-	var best_v := INF
-	for k in 16:
-		var b := Basis(td.normalized(), TAU * k / 16.0) * base
-		var elbow := b * Vector3(0, -UPPER_ARM, 0)
-		# elbow_out: the elbow points sideways (flexing), else low and a little outside
-		var v := -sd * elbow.x * 2.0 + absf(elbow.z) if elbow_out else elbow.y - sd * elbow.x * 0.6 + elbow.z * 0.2
-		if v < best_v:
-			best_v = v
-			best = b
+	if want.length() > 0.001 and elbow.length() > 0.001:
+		best = Basis(ax, elbow.signed_angle_to(want, ax)) * base
 	var e := best.get_euler()
 	return [e.x, e.z, ex, e.y, wrist.x, wrist.y]
 
 
+## Wie gut die Hand i den Punkt (Brustkoordinaten) überhaupt erreichen kann: 1 vorn und seitlich, 0 hinter dem Rücken
+func _in_reach(i: int, p: Vector3) -> float:
+	var sd := -1.0 if i == 0 else 1.0
+	var t := p - Vector3(SHOULDER.x * sd, SHOULDER.y, SHOULDER.z)
+	var flat := Vector2(t.x, t.z).length()
+	# 0 = vorn, + = außen, − = vor der Brust vorbei zur anderen Seite; fast senkrecht über oder unter der Schulter ist alles möglich
+	var az := atan2(t.x * sd, -t.z)
+	var back := smoothstep(1.9, 2.7, az) if az > 0.0 else smoothstep(1.5, 2.3, -az)
+	return 1.0 - back * smoothstep(0.1, 0.25, flat) * (1.0 - smoothstep(0.6, 0.9, absf(t.y) / maxf(t.length(), 0.01)))
+
+
+## Haltung zwischen a und b: die Schulter dreht auf dem kürzesten Weg, der Rest als Zahlen
 static func _blend_arm(a: Array, b: Array, w: float) -> Array:
+	var out := _blend_numbers(a, b, w)
+	if w > 0.0 and w < 1.0:
+		var e := Basis(_arm_quat(a).slerp(_arm_quat(b), w)).get_euler()
+		while out.size() < 4:
+			out.append(0.0)
+		out[0] = e.x
+		out[1] = e.z
+		out[3] = e.y
+	return out
+
+
+static func _arm_quat(a: Array) -> Quaternion:
+	return Basis.from_euler(Vector3(a[0], a[3] if a.size() > 3 else 0.0, a[1])).get_rotation_quaternion()
+
+
+static func _blend_numbers(a: Array, b: Array, w: float) -> Array:
 	var out := []
 	for n in maxi(a.size(), b.size()):
 		var x: float = a[n] if n < a.size() else 0.0
