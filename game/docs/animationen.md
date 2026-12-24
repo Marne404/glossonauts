@@ -5,6 +5,8 @@
   `mission_fx.gd` erweitert (dort steht jeder Einstiegspunkt: `begin, step_done, act, tick, hands, finish, end` und das Werkzeug
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
+  Schneiden: `kitchen_fx/schneiden.gd` (Tabelle `PLAN`: Stücke, Takt, Lage, Schnittfläche je Zutat; neue Zutat mit `cut` = eine Zeile).
+  Film: `ONLY=angouri,psomi tools/film.sh k_schneiden` (`CAM=close`, `PEER=1`, `CLIENT=2` = Gerät einer Mitspielerin, `TWO=1`, `MESS=1`).
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
 - **Körper der Hausfiguren:** `scripts/npc_motion.gd` (gehen um die Möbel, hinsetzen, hinlegen, aufstehen, umdrehen, grüßen, Schilder; alle Zeiten als
   Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.

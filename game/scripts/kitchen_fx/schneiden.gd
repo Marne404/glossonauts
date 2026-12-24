@@ -136,7 +136,7 @@ func start(who: int, uid: int, at: Vector3) -> void:
 	var it: Dictionary = k.items[uid]
 	if not PLAN.has(it["id"]) or it["cut"] or not is_instance_valid(it["visual"]):
 		return
-	if jobs.any(func(o): return o["uid"] == uid and is_same(o["visual"], it["visual"])):
+	if jobs.any(func(o): return o["uid"] == uid and is_instance_valid(o["visual"]) and is_same(o["visual"], it["visual"])):
 		return
 	if _warm:
 		_warm.queue_free()
@@ -145,26 +145,38 @@ func start(who: int, uid: int, at: Vector3) -> void:
 	var n: int = p["n"]
 	var j := {"who": who, "uid": uid, "id": it["id"], "p": p, "at": at, "visual": it["visual"], "t": 0.0, "next": 0, "mats": [],
 		"end": seconds(it["id"]), "hits": [], "cuts": [], "pieces": [], "hit_at": -1.0}
-	_whole(j)
-	var size: Vector3 = j["size"]
-	var rest: float = p.get("rest", 1.0 / n)
-	var w := size.x * (1.0 - rest) / (n - 1)
 	for i in n - 1:
 		(j["hits"] as Array).append(float(p.get("first", 0.58 if n == 2 else 0.46)) + float(p.get("gap", 0.0)) * i)
+	_build(j)
+	var kn := _take_knife(j)
+	j["knife"] = kn
+	k.holding.guide(who, (kn["node"] as Node3D).get_node("handle"), j["end"], {"grip": _grip})
+	jobs.append(j)
+	set_process(true)
+
+
+## Alles, was am Aussehen des Dings hängt. Kommt mittendrin ein neues Aussehen (vom Host: „gewaschen“), noch einmal.
+func _build(j: Dictionary) -> void:
+	_whole(j)
+	var p: Dictionary = j["p"]
+	var n: int = p["n"]
+	var size: Vector3 = j["size"]
+	var w := size.x * (1.0 - float(p.get("rest", 1.0 / n))) / (n - 1)
+	j["cuts"] = []
+	for i in n - 1:
 		(j["cuts"] as Array).append(size.x * 0.5 - w * (i + 1))
+	j["pieces"] = []
 	_pieces(j, w)
+	for i in int(j["next"]):
+		_open(j, i)
 	# links festhalten: am freien Ende, das bis zuletzt liegen bleibt
 	var hold := Node3D.new()
 	hold.position = _turned(Vector3(-size.x * 0.5 - 0.004, size.y * 0.7, 0.0))
 	(j["visual"] as Node3D).add_child(hold)
 	j["hold"] = hold
 	j["hold_at"] = hold.position
-	k.holding.guide(who, hold, j["end"], {"hand": 0, "at": Vector3.ZERO})
-	var kn := _take_knife(j)
-	j["knife"] = kn
-	k.holding.guide(who, (kn["node"] as Node3D).get_node("handle"), j["end"], {"grip": _grip})
-	jobs.append(j)
-	set_process(true)
+	if not j.has("gone"):
+		k.holding.guide(j["who"], hold, float(j["end"]) - float(j["t"]), {"hand": 0, "at": Vector3.ZERO})
 
 
 ## Vom schräg liegenden Ding (x längs) in die Maße des Brettes
@@ -461,6 +473,14 @@ func _step(j: Dictionary, delta: float) -> bool:
 	var t: float = j["t"]
 	var kn: Dictionary = j["knife"]
 	var it: Dictionary = k.items.get(j["uid"], {})
+	if not it.is_empty() and not it["cut"] and is_instance_valid(it["visual"]) \
+			and (not is_instance_valid(j["visual"]) or not is_same(it["visual"], j["visual"])) and t < float(j["end"]):
+		_done(j)
+		j["mats"] = []
+		j.erase("twin")
+		j.erase("mats2")
+		j["visual"] = it["visual"]
+		_build(j)
 	if it.is_empty() or not is_instance_valid(j["visual"]) or not is_same(it["visual"], j["visual"]) or (j["visual"] as Node).is_queued_for_deletion():
 		# weg (von vorn angefangen) oder der Host war schneller: das Messer geht heim
 		_home(kn, j)
@@ -501,7 +521,6 @@ func _hit(j: Dictionary) -> void:
 	j["next"] = i + 1
 	j["hit_at"] = j["t"]
 	var x: float = j["cuts"][i]
-	var end: bool = i + 1 == (j["hits"] as Array).size()
 	var melon: bool = j["id"] == "karpouzi"
 	var at: Vector3 = (j["visual"] as Node3D).global_transform * _turned(Vector3(x, 0.03, 0.02))
 	k.sfx.play("chop", at, 0.1, 2.0 if melon else -1.5)
@@ -514,17 +533,22 @@ func _hit(j: Dictionary) -> void:
 					# nasser Glanz vom Waschen: er wüsste nicht, was schon abgeschnitten ist
 					(m as MeshInstance3D).material_overlay = null
 	_burst(at, p["flesh"] if i % 2 == 0 or not p.has("rim") else p["rim"], melon)
-	if melon:
+	_open(j, i)
+
+
+## Schnitt i ist getan: das Ganze ist kürzer, sein Stück ist da.
+func _open(j: Dictionary, i: int) -> void:
+	if j["id"] == "karpouzi":
 		_clip(j["mats"], -10.0, 0.0)
 		(j["twin"] as Node3D).visible = true
 		return
 	for q in j["pieces"]:
 		if q["hit"] == i:
 			(q["node"] as Node3D).visible = true
-	if end:
+	if i + 1 == (j["hits"] as Array).size():
 		(j["lay"] as Node3D).visible = false
 	else:
-		_clip(j["mats"], -10.0, x)
+		_clip(j["mats"], -10.0, j["cuts"][i])
 
 
 func _burst(at: Vector3, color: Color, big: bool) -> void:
