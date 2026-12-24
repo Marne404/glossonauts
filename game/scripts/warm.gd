@@ -21,6 +21,8 @@ const MANY: Array[Dictionary] = [{}, {"cull_mode": 2}, {"shading_mode": 0}, {"tr
 	{"shading_mode": 0, "transparency": 1, "billboard_mode": 3, "billboard_keep_scale": true, "vertex_color_use_as_albedo": true}]
 
 const Rooms := preload("res://scripts/rooms.gd")
+const Dish := preload("res://scripts/dish.gd")
+const Ing := preload("res://scripts/ingredients.gd")
 
 static var keep: Array[Material] = []
 
@@ -59,6 +61,19 @@ static func run(house: Node3D, view: SubViewport, cam: Camera3D) -> void:
 					m.set(what, p[what])
 				await _show(house, view, cam, tray, one if list == PLAIN else many, m, key)
 	tray.queue_free()
+	# Gerichte einmal fertig bauen: Ihre Formen werden ausgerechnet und behalten (die Pizza brauchte sonst beim Belegen 0,4 s)
+	for rec: Dictionary in Ing.RECIPES:
+		for turned in [false, true]:
+			var list: Array = (rec["items"] as Array).duplicate()
+			if turned:
+				list.reverse()
+			var done := {}
+			for id in list:
+				done[id] = 1
+			for finished in [false, true]:
+				await _calm(house, view)
+				Dish.build(rec, done, finished).free()
+				await house.get_tree().process_frame
 
 
 static func _show(house: Node3D, view: SubViewport, cam: Camera3D, tray: Node3D, look: GeometryInstance3D, m: Material, key: String) -> void:
