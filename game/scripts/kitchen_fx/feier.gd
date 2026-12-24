@@ -19,7 +19,7 @@ const UI := preload("res://scripts/ui_theme.gd")
 ## So lange nach dem letzten Handgriff kommt die Feier in der Küche (die Hand mit dem Streuer ist dann weg, das Gericht liegt)
 const DISH_AFTER := 0.45
 ## Länger als das wartet kein Auftrag auf seine Figur (s)
-const WAIT_MAX := 8.0
+const WAIT_MAX := 4.5
 ## Drehung des Gerichts, Höhe des Hüpfers
 const TURN := 3.8
 const HOP := 0.13

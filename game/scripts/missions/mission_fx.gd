@@ -61,7 +61,7 @@ func finish() -> void:
 ## (0 = jetzt; der Spielstand gilt längst, wer weiterklickt, wartet nicht). Ohne eigene Angabe: sobald die Figur an ihrem Platz ist
 ## (steht, sitzt, liegt) und kein Handgriff mehr läuft. Eigene Auflösung (Kuckuck, neues Kleid …)? Dann hier überschreiben, z. B.
 ## func party_delay() -> float: return TADA - _s     oder     return 0.0 if _state == "read" else 1.0
-## Nach 8 s kommt die Feier in jedem Fall.
+## Nach 4,5 s kommt die Feier in jedem Fall.
 func party_delay() -> float:
 	return 0.35 - calm_t
 
