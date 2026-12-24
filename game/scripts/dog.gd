@@ -515,13 +515,14 @@ func _do_beg() -> void:
 		_w["sit"] = 1.0
 		_w["rump"] = 0.0
 		return
-	var c := fmod(_mt, 1.5)
-	var n := int(_mt / 1.5)
+	var beat := 1.5 if mood == "beg" else 1.0
+	var c := fmod(_mt, beat)
+	var n := int(_mt / beat)
 	# kurz ducken, dann hoch
 	_w["duck"] = smoothstep(0.02, 0.14, c) * (1.0 - smoothstep(0.14, 0.24, c)) * 0.6
 	if c > 0.15 and _did != n:
 		_did = n
-		hop(0.15 if n % 3 == 0 else 0.09)
+		hop((0.15 if n % 3 == 0 else 0.09) * (1.0 if mood == "beg" else 1.5))
 
 
 func _do_wait() -> void:
