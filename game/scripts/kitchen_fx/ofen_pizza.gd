@@ -11,7 +11,8 @@ const LIFT := 0.004
 const FLAGS := (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT) \
 	| (Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
 
-static var _mesh: ArrayMesh
+## Roh liegt der Käse auf der Salami oder darunter, je nachdem, was zuletzt kam: je Fall ein Mesh, gebacken sehen beide gleich aus
+static var _built := {}
 static var _live: ShaderMaterial
 static var _plate: ShaderMaterial
 
@@ -25,18 +26,18 @@ static func live() -> ShaderMaterial:
 
 
 ## fill(node) legt die rohe Pizza aus dish.gd hinein (nur beim ersten Mal nötig). plate = fertig auf dem Teller, sonst die im Blech.
-static func node(fill: Callable, plate: bool) -> MeshInstance3D:
-	if _mesh == null:
+static func node(fill: Callable, plate: bool, cheese_last := false) -> MeshInstance3D:
+	if not _built.has(cheese_last):
 		var raw := Node3D.new()
 		fill.call(raw)
-		_mesh = _build(raw)
+		_built[cheese_last] = _build(raw, 0.005 if cheese_last else 0.0)
 		raw.free()
 	if plate and _plate == null:
 		_plate = ShaderMaterial.new()
 		_plate.shader = SHADER
 		_plate.set_shader_parameter("bake", 1.0)
 	var mi := MeshInstance3D.new()
-	mi.mesh = _mesh
+	mi.mesh = _built[cheese_last]
 	mi.material_override = _plate if plate else live()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -112,7 +113,8 @@ class Morph:
 		return out
 
 
-static func _build(raw: Node3D) -> ArrayMesh:
+## rise = so viel liegt die Salami roh tiefer als gebacken
+static func _build(raw: Node3D, rise: float) -> ArrayMesh:
 	var m := Morph.new()
 	var crust: Mesh = Shapes.mesh("pizza_raw")
 	var sauce: Mesh = Shapes.mesh("sauce")
@@ -147,7 +149,7 @@ static func _build(raw: Node3D) -> ArrayMesh:
 			var i := pieces
 			pieces += 1
 			if i < 8:
-				m.add(mi.mesh, xf, col, _salami.bind(xf.origin, i))
+				m.add(mi.mesh, xf, col, _salami.bind(xf.origin, i, rise))
 			else:
 				m.add(mi.mesh, xf, col, func(at: Vector3, c: Color) -> Array:
 					var o := xf.origin
@@ -202,12 +204,12 @@ static func _cheese(m: Morph, top: float, cheese: float) -> void:
 
 
 ## Salami wölbt sich am Rand hoch und wird dort dunkel und knusprig.
-static func _salami(at: Vector3, c: Color, o: Vector3, i: int) -> Array:
+static func _salami(at: Vector3, c: Color, o: Vector3, i: int, rise: float) -> Array:
 	var d := at - o
 	var r := Vector2(d.x, d.z).length() / 0.0235
 	var a := atan2(d.z, d.x)
 	var curl := (0.0062 + 0.002 * sin(i * 2.3)) * r * r * (1.0 + 0.3 * sin(a * 2.0 + i * 1.7))
-	return [o + Vector3(d.x * 0.9, d.y + LIFT - 0.0012 + curl, d.z * 0.9), c.darkened(0.12 + 0.3 * r * r), 0.34 + 0.12 * absf(sin(i * 3.1)), 0.7]
+	return [o + Vector3(d.x * 0.9, d.y + rise + LIFT - 0.0012 + curl, d.z * 0.9), c.darkened(0.12 + 0.3 * r * r), 0.34 + 0.12 * absf(sin(i * 3.1)), 0.7]
 
 
 ## Dunkle Blasen am Rand; roh stecken sie im Teig.

@@ -5,6 +5,8 @@
   `mission_fx.gd` erweitert (dort steht jeder Einstiegspunkt: `begin, step_done, act, tick, hands, finish, end` und das Werkzeug
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
+  Festes hineingeben: `kitchen_fx/hineingeben.gd` (kippen, Stück für Stück fallen, liegen bleiben; je Zutat eine Zeile in `LOOK`). Die Stücke kommen
+  aus `Dish.loose()`: neue Zutat im Gericht → in `dish.gd` danach `_tag(p, "id")`. Prüfen: `tools/film.sh k_hineingeben`, `tools/test.sh hineingeben_test`.
   Schneiden: `kitchen_fx/schneiden.gd` (Tabelle `PLAN`: Stücke, Takt, Lage, Schnittfläche je Zutat; neue Zutat mit `cut` = eine Zeile).
   Film: `ONLY=angouri,psomi tools/film.sh k_schneiden` (`CAM=close`, `PEER=1`, `CLIENT=2` = Gerät einer Mitspielerin, `TWO=1`, `MESS=1`).
   Streuen und Schütten aus dem Glas: `kitchen_fx/streuen.gd` (läuft auf jedem Gerät selbst, der Host zählt nur `ARRIVE` und `GONE`). Wo Körner und
@@ -34,6 +36,9 @@
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Apfelbaum und Äpfel im Korb:** `missions/garden_tree.gd` (`house.tree`), läuft bei jedem Auftrag; Filme: `CASE=fast|empty|peer|state|walk tools/film.sh garden_fruit`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
+- **Puzzle:** `puzzle_board.gd` = die zwölf Teile auf dem Tisch (zeigt den Stand aus `house.gd` auf jedem Gerät, fliegt, wendet, rahmt),
+  `puzzle_view.gd` = Nahansicht (Kamera, Maus, Finger, Tasten, Knöpfe), `books.gd` öffnet sie. Film: `PART=play|touch|keys|wild|peer|far tools/film.sh k_puzzle`,
+  Test: `puzzle_test`. Neues Bild: Foto 4:3 nach `assets/puzzle/`, Zeile in `rooms.gd` (`PUZZLES`).
 - **Türen:** `kitchen_fx/tueren.gd` bewegt Kühlschrank, Schubladen, Schränke und Zimmertüren (Federn, je Art eine Zeile in `MOVES`); Zustand weiter über
   `world.set_door`. Das Blatt hält vor Figuren an, wer klickt, macht weich Platz; Schlösser und das Winken frisch aufgeschlossener Türen stehen auch dort.
   **Wort am Fadenkreuz und Schein auf dem Angeschauten:** `kitchen_fx/wort.gd`. Film `PART=fridge,rooms,key… tools/film.sh k_tueren`, Prüfung `tools/test.sh tueren_test`.

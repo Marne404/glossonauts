@@ -34,6 +34,7 @@ const Books := preload("res://scripts/books.gd")
 const MenuView := preload("res://scripts/menu_view.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const PutFx := preload("res://scripts/kitchen_fx/hineingeben.gd")
 const Geben := preload("res://scripts/kitchen_fx/geben.gd")
 const DoorsFx := preload("res://scripts/kitchen_fx/tueren.gd")
 const AimWord := preload("res://scripts/kitchen_fx/wort.gd")
@@ -111,6 +112,8 @@ var _house_dirty := false
 var _card := ""
 var _house_steps := {}
 var bowl_contents: Node3D
+## Festes fällt Stück für Stück ins Gefäß (kitchen_fx/hineingeben.gd)
+var put_fx: PutFx
 ## Türen, Schubladen, Kühlschrank (kitchen_fx/tueren.gd) und das Wort zum Angeschauten (kitchen_fx/wort.gd)
 var doors_fx: Node
 var aim_word: CanvasLayer
@@ -187,6 +190,9 @@ func _ready() -> void:
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
 	pantry.add_child(bowl_contents)
+	put_fx = PutFx.new()
+	put_fx.k = self
+	add_child(put_fx)
 	aim_word = AimWord.new()
 	aim_word.k = self
 	add_child(aim_word)
@@ -237,9 +243,11 @@ func _ready() -> void:
 	books = Books.new()
 	add_child(books)
 	books.closed.connect(_recapture)
+	books.puzzle.k = self
+	books.puzzle.swap.connect(func(a: int, b: int, piece: int): request("puzzle", [a, b, piece]))
+	books.puzzle.pick.connect(func(i: int): request("puzzle_pick", i))
+	books.puzzle.holding.connect(func(piece: int): if online_role != "": request("puzzle_hold", piece))
 	books.sound.connect(func(id: String, gain: float): sfx.play(id, Vector3.INF, 0.08, gain))
-	books.swap.connect(func(a: int, b: int): request("puzzle", [a, b]))
-	books.pick.connect(func(i: int): request("puzzle_pick", i))
 	hud.hide_pick.connect(func(): request("hide", house.hide_game.is_empty()))
 	touch = TouchControls.new()
 	add_child(touch)
@@ -943,7 +951,6 @@ func house_changed(key: String) -> void:
 			_house_steps[key] = n
 	show_hide()
 	books.show_puzzle(house.puzzle)
-	house.rooms["living"].set_puzzle_picture(books.picture(house.puzzle))
 
 
 func show_hide() -> void:
@@ -1094,8 +1101,11 @@ func perform(who: int, action: String, value: Variant) -> void:
 			if who == my_id and typeof(value) == TYPE_BOOL:
 				house.set_hide(value)
 		"puzzle":
-			if value is Array and value.size() == 2:
-				house.puzzle_swap(who, int(value[0]), int(value[1]))
+			if value is Array and value.size() in [2, 3]:
+				house.puzzle_swap(who, int(value[0]), int(value[1]), int(value[2]) if value.size() == 3 else -1)
+		"puzzle_hold":
+			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+				_event_all("puzzle_hold", Vector3.ZERO, "%d:%d" % [who, int(value)])
 		"puzzle_pick":
 			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
 				house.puzzle_pick(int(value))
@@ -1113,6 +1123,7 @@ func _set_recipe(i: int) -> void:
 	feier.stop_dish()
 	recipe_i = i
 	_round += 1
+	put_fx.cancel()
 	serving.cancel()
 	done.clear()
 	steps.clear()
@@ -1832,18 +1843,12 @@ func _put_into(who: int, uid: int, vuid: int) -> void:
 	node.global_position = _hand_anchor(who) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
 	it["busy"] = true
 	it["to_bowl"] = true
-	_reach_fx(who, at + Vector3(0, 0.2, 0))
-	if Ing.style(id) != "":
-		_pour(uid, id, at, arrive)
+	if Ing.style(id) == "":
+		# Die Hand kippt es hinein, dann ist sie frei; das erste Stück, das ankommt, zählt (_added)
+		_event_all("put", at, "%d|%d|%d|%s" % [who, uid, vuid, id])
 		return
-	# Die Hand lässt los (man kann schon das Nächste holen), das Ding fliegt allein ins Gefäß
-	it["holder"] = 0
-	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, at + Vector3(0, 0.03, 0), 0.5, 0.3)
-	# Im Gefäß wird das Ding zu den Stücken des Gerichts (dish.gd)
-	tw.tween_callback(func():
-		_remove_item(uid)
-		arrive.call())
+	_reach_fx(who, at + Vector3(0, 0.2, 0))
+	_pour(uid, id, at, arrive)
 
 
 ## Flasche, Streuer oder Glas: über das Gefäß halten, kippen und gießen bzw. schütteln, dann zurückstellen.
@@ -2055,7 +2060,8 @@ func _added(who: int, id: String) -> void:
 	if si < 0 or done.has(id):
 		return
 	done[id] = who
-	_refresh_bowl()
+	if not put_fx.falling(null, id):
+		_refresh_bowl()
 	if not _mark(si, who, id):
 		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), _hint())
 
@@ -2069,9 +2075,10 @@ func _added_to_vessel(who: int, vuid: int, id: String) -> void:
 	if si < 0 or v["in"].has(id):
 		return
 	v["in"][id] = who
-	_restyle(v)
-	_squash(v)
-	sfx.play("plop", (v["node"] as Node3D).global_position)
+	if not put_fx.falling(v["node"], id):
+		_restyle(v)
+		_squash(v)
+		sfx.play("plop", (v["node"] as Node3D).global_position)
 	if not _mark(si, who, id):
 		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), _hint())
 
@@ -2265,6 +2272,7 @@ func _ask_reset() -> void:
 
 
 func reset() -> void:
+	put_fx.cancel()
 	feier.stop_dish()
 	feier.next()
 	_round += 1
@@ -2319,6 +2327,10 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			geben.event(what, extra)
 		"chop":
 			_chop_fx(at, extra)
+		"put":
+			var e := extra.split("|")
+			if e.size() == 4 and Ing.ITEMS.has(e[3]):
+				put_fx.start(int(e[0]), int(e[1]), int(e[2]), e[3])
 		"oven":
 			ofen.slide_sound(at)
 		"throw":
@@ -2349,6 +2361,7 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 					holding.open_door(int(p[1]), int(p[0]))
 				doors_fx.rattle(int(p[0]), int(p[1]))
 		"mix":
+			put_fx.hurry()
 			mixing.begin(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
 		"serve":
 			serving.begin(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
@@ -2369,6 +2382,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 		"found":
 			sfx.play("done", Vector3.INF, 0.0)
 			feier.confetti(at + Vector3(0, 0.1, 0), 36, 0.7)
+		"puzzle_hold":
+			house.puzzle_held(extra)
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -2401,7 +2416,7 @@ func _show_reach(who: int, point: Vector3) -> void:
 			player.kick(Vector3(-0.45, 0.75, -1.3))
 		else:
 			player.reach(point, 0.35)
-	elif peers.has(who):
+	elif peers.has(who) and not books.puzzle.visible:   # ganz nah am Puzzle würde der Arm alles verdecken, dort zeigt es der farbige Rand
 		peers[who]["reach"] = point
 		peers[who]["reach_time"] = 0.5
 
@@ -2453,7 +2468,8 @@ func _restyle(it: Dictionary) -> void:
 	var id: String = it["id"]
 	# Lage und Größe in der Hand bleiben (sonst ist es ein Bild lang größer)
 	var was: Transform3D = (it["visual"] as Node3D).transform
-	it["visual"].queue_free()
+	var old: Node3D = it["visual"]
+	old.queue_free()
 	var visual := Items.visual(id, it["cut"])
 	visual.transform = was
 	it["visual"] = visual
@@ -2466,11 +2482,12 @@ func _restyle(it: Dictionary) -> void:
 	elif it["washed"]:
 		word += " · " + Ing.washed_word(id)
 	if Ing.is_vessel(id):
-		var inside: Node3D = herd.food(it) if id == "tigani" else Dish.in_vessel(id, it["in"], it["cooked"])
+		var inside: Node3D = herd.food(it) if id == "tigani" else Dish.in_vessel(id, put_fx.shown(it["node"], it["in"]), it["cooked"])
 		inside.name = "inside"   # so findet es anrichten.gd
 		if id != "tigani":
 			inside.position.y = 0.004
 		visual.add_child(inside)
+	aim_word.rebuilt(old, visual)
 	(it["node"] as Node).set_meta("label", word)
 	if wash_fx != null:
 		wash_fx.dress(it)
@@ -2511,10 +2528,11 @@ func _refresh_bowl() -> void:
 	if done.size() < (rec["items"] as Array).size():
 		mixing.cancel()
 	bowl_contents.rotation.y = serving.yaw
-	bowl_contents.add_child(Dish.build(rec, done, _dish_finished()))
-	if done.size() > _done_count and not serving.active():
+	var shown := put_fx.shown(null, done)
+	bowl_contents.add_child(Dish.build(rec, shown, _dish_finished()))
+	if shown.size() > _done_count and not put_fx.quiet and not serving.active():
 		# etwas ist dazugekommen: das Gericht federt kurz und es plumpst (Gestreutes ist leicht und liegt schon)
-		var style := Ing.style(done.keys()[-1])
+		var style := Ing.style(shown.keys()[-1])
 		var soft: float = {"shake": 0.0, "scoop": 0.25}.get(style, 1.0)
 		bowl_contents.scale = Vector3.ONE.lerp(Vector3(1.12, 0.78, 1.12), soft)
 		var tw := bowl_contents.create_tween()
@@ -2522,7 +2540,7 @@ func _refresh_bowl() -> void:
 		if soft > 0.0:
 			sfx.play("plop", World.BOWL_POS)
 		_bits(World.BOWL_POS + Vector3(0, 0.08, 0), UIIcons.SUN, 9, 1.3)
-	_done_count = done.size()
+	_done_count = shown.size()
 
 
 # ---------------------------------------------------------------- Mitspielende
@@ -2761,6 +2779,7 @@ func _set_mode(on: bool) -> void:
 	if on:
 		_round += 1
 		serving.cancel()
+		put_fx.cancel()
 		done.clear()
 		steps.clear()
 		for uid in items:
@@ -3063,6 +3082,9 @@ func _physics_process(delta: float) -> void:
 	if kind == "sink" and not wash_fx.jobs.is_empty():
 		# das Wort stünde mitten auf dem, was gerade gewaschen wird
 		word = ""
+	if books.puzzle.visible:
+		# die Kamera fliegt noch vom Puzzle zurück
+		word = ""
 	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "use"]
 		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))
@@ -3169,8 +3191,8 @@ func _apply_snapshot(s: Dictionary) -> void:
 				if pair is Array and pair.size() == 2 and Ing.ITEMS.has(str(pair[0])):
 					inside[str(pair[0])] = int(pair[1])
 		var changed: bool = it["cut"] != bool(e[2]) or it["washed"] != bool(flags & 1) or it["cooked"] != bool(flags & 2) \
-			or it["in"] != inside
-		if inside.size() > it["in"].size():
+			or put_fx.differs(it["node"], it["in"], inside)
+		if inside.size() > it["in"].size() and not put_fx.falling(it["node"]):
 			sfx.play("plop", it["node"].global_position)
 		it["cut"] = bool(e[2])
 		it["washed"] = bool(flags & 1)
@@ -3203,7 +3225,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 			elif it.get("net_at") == pos and node.global_position.distance_squared_to(pos) < 0.000001 \
 					and absf(node.global_basis.get_rotation_quaternion().dot(Quaternion.from_euler(rot))) > 0.99999:
 				pass   # liegt still: nichts zu tun (in der Klasse kommen zehn Stände je Sekunde)
-			else:
+			elif not it.get("put", false):
 				it["net_at"] = pos
 				var tw := node.create_tween().set_parallel()
 				tw.tween_property(node, "global_position", pos, SYNC_INTERVAL)
