@@ -200,7 +200,7 @@ func _post(x: float, z: float, who: Array) -> void:
 ## Hauswand zum Garten: In der Sonne brennt das Weiß im Browser aus (man sieht weder Leisten noch Schatten). Die Flächen nach
 ## draußen bekommen deshalb ein ruhigeres Weiß; innen bleibt die Wand, wie sie ist.
 func _calm_outside(mi: MeshInstance3D) -> void:
-	if not World.is_web_look():
+	if not is_web_look():
 		return
 	var out := ArrayMesh.new()
 	var turn := mi.global_basis
