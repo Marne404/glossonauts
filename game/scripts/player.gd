@@ -37,7 +37,11 @@ const PAD_DEADZONE := 0.2
 var hands: Array[Dictionary] = []
 var hand_goal := Vector3.INF   # Weltpunkt, nach dem die rechte Hand greift
 var hand_time := 0.0
-var _wave := 0.0               # winken (Emote)
+## Nicken und Verbeugen (Emotes, geben.gd): kommt zum Blick dazu, ändert ihn aber nicht
+var nod := 0.0:
+	set(v):
+		nod = v
+		camera.rotation.x = pitch + nod
 ## Hält die rechte Hand gerade etwas? (setzt kitchen.gd)
 var holding := false
 ## Folgt eine Hand gerade einem Ding in der Welt? (dann zieht holding.gd sie nach den Tweens noch einmal nach)
@@ -195,11 +199,6 @@ func reach(point: Vector3, seconds := 0.45) -> void:
 	hand_time = seconds
 
 
-## Die rechte Hand winkt (Emotes)
-func wave(seconds := 1.1) -> void:
-	_wave = seconds
-
-
 ## Kleiner Stoß für das Gehaltene (Ankommen, Abbremsen), in Blickrichtung (x rechts, y hoch, z zurück)
 func kick(v: Vector3) -> void:
 	_lag_v += v
@@ -216,9 +215,8 @@ func _process(delta: float) -> void:
 	if look != Vector2.ZERO:
 		rotate_y(-look.x)
 		pitch = clampf(pitch - look.y, -1.2, 1.2)
-		camera.rotation.x = pitch
+		camera.rotation.x = pitch + nod
 	hand_time -= delta
-	_wave -= delta
 	# leichtes Atmen und Mitschwingen beim Gehen
 	_t += delta
 	var walk := clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
@@ -329,11 +327,6 @@ func pose(goals: Array, delta: float) -> void:
 			bend = g["bend"]
 			secs = g.get("secs", 0.13 if g.get("fast", false) else 0.17)
 			touching = true
-		elif h == 1 and _wave > 0.0:
-			key = "wave"
-			goal = Transform3D(Basis.from_euler(Vector3(1.35, 0.0, 0.1 + sin(_t * 13.0) * 0.38)), Vector3(0.2 * _narrow(), -0.1, -0.48))
-			bend = 0.1
-			secs = 0.2
 		elif h == 1 and hand_time > 0.0 and not holding:
 			key = "reach"
 			var to := camera.to_local(hand_goal)
@@ -364,10 +357,10 @@ func pose(goals: Array, delta: float) -> void:
 			(hand["arm"] as Node3D).visible = on
 			(hand["sleeve"] as Node3D).visible = on
 		if on:
-			_draw_hand(h, cur, bend, delta)
+			_draw_hand(h, cur, bend, delta, g.get("thumb", false))
 
 
-func _draw_hand(h: int, cur: Transform3D, bend: float, delta: float) -> void:
+func _draw_hand(h: int, cur: Transform3D, bend: float, delta: float, thumb_up := false) -> void:
 	var hand: Dictionary = hands[h]
 	(hand["node"] as Node3D).transform = cur
 	var wrist := cur * Vector3(0, 0, -0.004)
@@ -387,6 +380,8 @@ func _draw_hand(h: int, cur: Transform3D, bend: float, delta: float) -> void:
 		# Daumen: offen abgespreizt, zu = den Fingern gegenüber
 		var shut := clampf((c - 0.2) / 1.6, 0.0, 1.0)
 		(hand["thumb"] as Node3D).rotation = Vector3(lerpf(-0.25, -1.05, shut) + 0.4 * clampf(1.0 - c * 5.0, 0.0, 1.0), lerpf(0.65, -0.25, shut), 0.0)
+	if thumb_up:
+		(hand["thumb"] as Node3D).rotation = Vector3(0.0, 1.5, 0.0)
 
 
 ## Nach dem Nachziehen (holding.refresh): die neuen Lagen noch in diesem Bild zeigen.
@@ -419,7 +414,7 @@ func _key_look(delta: float) -> void:
 		var d := aim_point - camera.global_position
 		goal = clampf(atan2(d.y, Vector2(d.x, d.z).length()), -1.1, 0.7)
 	pitch = lerpf(pitch, goal, 1.0 - exp(-7.0 * delta))
-	camera.rotation.x = pitch
+	camera.rotation.x = pitch + nod
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -429,7 +424,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			key_mode = false
 		rotate_y(-rel.x * MOUSE_SENS)
 		pitch = clampf(pitch - rel.y * MOUSE_SENS, -1.2, 1.2)
-		camera.rotation.x = pitch
+		camera.rotation.x = pitch + nod
 	elif event.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 

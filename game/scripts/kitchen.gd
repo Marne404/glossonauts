@@ -32,6 +32,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const Geben := preload("res://scripts/kitchen_fx/geben.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -63,6 +64,8 @@ var world: Node3D
 var player
 ## Dinge in den Händen (holding.gd): wo sie sind und wo die Hände sitzen
 var holding
+## Zwischen den Spielern (kitchen_fx/geben.gd): geben, Tauziehen, Emotes, wie die anderen Figuren gehen und schauen
+var geben
 var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
@@ -74,7 +77,8 @@ var house: Node3D
 var books: CanvasLayer
 var key_aim := KeyAim.new()
 var _key_hit := {}
-## Tauziehen: {} oder {"uid", "taker", "holder", "v" (−1 = bleibt, 1 = weg), "t", "last": {wer: ms}}
+## Tauziehen: {} oder {"uid", "taker", "holder", "v" (−1 = bleibt, 1 = weg), "t", "last": {wer: ms},
+## "n": [Züge des Ziehenden, des Haltenden]}
 var tug := {}
 ## Fortschritt nicht speichern (Tests ohne Bildschirm)
 var no_save := DisplayServer.get_name() == "headless" or OS.has_feature("webdev")
@@ -120,7 +124,6 @@ var _sync_time := 0.0
 ## Worauf das Wort gerade zeigt (damit es beim Wechsel kurz aufspringt und sonst ruhig stehen bleibt)
 var _hover_obj: Object = null
 var _hover_tween: Tween
-var _tug_time := 0.0
 ## „Von vorn“ muss man zweimal drücken (ms des ersten Drückens)
 var _reset_asked := -100000
 ## Wie viele Zutaten zuletzt im Gericht waren (für Klang und Hüpfer, wenn eine dazukommt)
@@ -157,6 +160,8 @@ func _ready() -> void:
 	add_child(player)
 	holding = Holding.new()
 	holding.k = self
+	geben = Geben.new()
+	geben.k = self
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
 	player.stepped.connect(func(): sfx.play("step", Vector3.INF, 0.14))
@@ -520,6 +525,8 @@ func _on_message(from: int, data: Dictionary) -> void:
 					pos = Rooms.clamp_to_room(pos, Rooms.room_at(pos))
 				peers[from]["pos"] = pos
 				peers[from]["yaw"] = float(p[3])
+				# wohin er schaut (hoch, runter): nur fürs Auge
+				peers[from]["pitch"] = clampf(float(data.get("n", 0.0)), -1.3, 1.3)
 		elif data.has("a") and peers.has(from):
 			perform(from, str(data["a"]), data.get("v"))
 	elif online_role == "client" and from == 1:
@@ -557,7 +564,7 @@ func _on_message(from: int, data: Dictionary) -> void:
 					_apply_peer_look(id)
 			_refresh_steps()
 		elif data.has("emote") and data["emote"] is Array and data["emote"].size() == 2:
-			_show_emote(int(data["emote"][0]), str(data["emote"][1]))
+			_show_emote(int(data["emote"][0]), str(data["emote"][1]), int(data.get("to", 0)))
 		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 5:
 			_pour_fx(str(data["fx"][0]), _vec(data["fx"], 1), clampf(float(data["fx"][4]), 0.02, 1.0))
 		elif data.has("ev") and data["ev"] is Array and data["ev"].size() == 5:
@@ -596,6 +603,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_recapture()
 		elif key.physical_keycode == KEY_SPACE:
 			player.key_mode = true
+			if _tugging():
+				return
 			_key_hit = _find_key_hit()
 			if not _key_hit.is_empty():
 				_interact(_key_hit)
@@ -638,6 +647,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.close_emotes()
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
+	if _tugging():
+		return
 	var hit: Dictionary = player.look_hit()
 	if hit.is_empty():
 		return
@@ -649,7 +660,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Touch: Tippen = Linksklick auf das, was in der Bildschirmmitte anvisiert ist.
 func _touch_interact() -> void:
-	if _blocked():
+	if _blocked() or _tugging():
 		return
 	var hit: Dictionary = player.look_hit()
 	if not hit.is_empty():
@@ -658,14 +669,14 @@ func _touch_interact() -> void:
 
 ## Q / Werfen-Knopf: das Gehaltene in Blickrichtung werfen.
 func _throw_now() -> void:
-	if _blocked() or not held_by(my_id):
+	if _blocked() or _tugging() or not held_by(my_id):
 		return
 	var aim: Vector3 = -player.camera.global_basis.z
 	request("throw", [_r(aim.x), _r(aim.y), _r(aim.z)])
 
 
 func _touch_put_down() -> void:
-	if _blocked():
+	if _blocked() or _tugging():
 		return
 	var hit: Dictionary = player.look_hit()
 	if not hit.is_empty():
@@ -698,12 +709,18 @@ func _blocked() -> bool:
 	return hud.menu.visible or wardrobe.visible or books.visible
 
 
+## Mitten im Tauziehen zieht jeder Druck, egal wohin man gerade schaut.
+func _tugging() -> bool:
+	if tug.is_empty() or not my_id in [tug["taker"], tug["holder"]]:
+		return false
+	request("pull")
+	return true
+
+
 func _interact(hit: Dictionary) -> void:
 	var body: Object = hit.collider
 	var kind := str(body.get_meta("kind", ""))
-	if not tug.is_empty() and my_id in [tug["taker"], tug["holder"]]:
-		# mitten im Tauziehen: jeder Druck zieht
-		request("pull")
+	if _tugging():
 		return
 	if kind == "door":
 		holding.open_door(my_id, int(body.get_meta("door")))
@@ -2199,6 +2216,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 	match what:
 		"nope":
 			sfx.play("nope")
+		"give", "tugwin":
+			geben.event(what, extra)
 		"chop":
 			_chop_fx(at, extra)
 		"throw":
@@ -2406,8 +2425,6 @@ func _peer(id: int) -> Dictionary:
 		var look := _look_of(id)
 		var scout := Scout.new(look)
 		add_child(scout)
-		var name_tag := World.label(scout, People.word(look["name"]), Vector3(0, 2.05, 0), 0.0022)
-		name_tag.name = "NameTag"
 		# zum Anklicken: geben, nehmen, Hallo sagen (blockiert niemanden beim Gehen)
 		var body := StaticBody3D.new()
 		body.collision_layer = PEER_LAYER
@@ -2426,6 +2443,7 @@ func _peer(id: int) -> Dictionary:
 		scout.add_child(body)
 		peers[id] = {"pos": Vector3(0, 0, 2.2), "yaw": 0.0, "scout": scout, "reach": Vector3.ZERO, "reach_time": 0.0,
 			"body": body}
+		geben.add_person(id, People.word(look["name"]))
 		scout.position = peers[id]["pos"]
 	return peers[id]
 
@@ -2524,7 +2542,6 @@ func _with_player(who: int, target: int) -> void:
 	var theirs := held_by(target)
 	var me := _name_i(who)
 	var them := _name_i(target)
-	_reach_fx(who, _player_pos(target) + Vector3(0, 1.0, 0))
 	if mine == 0 and theirs != 0:
 		var it: Dictionary = items[theirs]
 		if it["busy"]:
@@ -2536,7 +2553,7 @@ func _with_player(who: int, target: int) -> void:
 			_nope(who, "Περίμενε λίγο!")
 			return
 		# nicht einfach weg: beide ziehen daran, wer schneller drückt, bekommt es
-		tug = {"uid": theirs, "taker": who, "holder": target, "v": 0.0, "t": 0.0, "last": {}}
+		tug = {"uid": theirs, "taker": who, "holder": target, "v": 0.0, "t": 0.0, "last": {}, "n": [0, 0]}
 		var what: String = Ing.ITEMS[it["id"]]["acc"]
 		_tell(who, "Τράβα!", "%s κρατάει γερά %s." % [People.cap(People.nom(them)), what])
 		_tell(target, "Τράβα!", "%s σου τραβάει %s!" % [People.cap(People.nom(me)), what])
@@ -2545,15 +2562,17 @@ func _with_player(who: int, target: int) -> void:
 		var it: Dictionary = items[mine]
 		if it["busy"]:
 			return
+		_event_all("give", _player_pos(target), "%d|%d|%d" % [who, target, mine])
 		_hold(target, mine)
 		var what: String = Ing.ITEMS[it["id"]]["acc"]
 		_tell(who, "Δίνω %s %s." % [what, People.to(them)])
 		_tell(target, "%s σου δίνει %s." % [People.cap(People.nom(me)), what])
 	elif mine == 0 and theirs == 0:
-		_emote_all(who, "wave")
+		_emote_all(who, "wave", target)
 		_tell(who, "Γεια σου, %s!" % People.voc(them))
 		_tell(target, "%s σου λέει γεια!" % People.cap(People.nom(me)))
 	else:
+		_reach_fx(who, _player_pos(target) + Vector3(0, 1.0, 0))
 		_nope(who, "%s κρατάει ήδη κάτι." % People.cap(People.nom(them)))
 
 
@@ -2565,6 +2584,7 @@ func _pull(who: int) -> void:
 	if now - int(tug["last"].get(who, -1000)) < 90:
 		return
 	tug["last"][who] = now
+	tug["n"][0 if who == tug["taker"] else 1] += 1
 	tug["v"] = clampf(float(tug["v"]) + (PULL if who == tug["taker"] else -PULL), -1.0, 1.0)
 
 
@@ -2586,23 +2606,26 @@ func _tug_tick(delta: float) -> void:
 	tug = {}
 	var what: String = Ing.ITEMS[items[uid]["id"]]["acc"]
 	if v > 0.0 and not far:
+		_event_all("tugwin", _player_pos(taker), "%d|%d|%d" % [taker, holder, uid])
 		_hold(taker, uid)
 		_tell(taker, "Παίρνω %s από %s!" % [what, People.acc(_name_i(holder))])
 		_tell(holder, "%s σου πήρε %s!" % [People.cap(People.nom(_name_i(taker))), what])
 	else:
+		_event_all("tugwin", _player_pos(holder), "%d|%d|%d" % [holder, taker, uid])
 		items[uid]["got_ms"] = Time.get_ticks_msec()
 		_tell(holder, "Μπράβο! Κρατάς ακόμα %s!" % what)
 		_tell(taker, "%s κρατάει ακόμα %s." % [People.cap(People.nom(_name_i(holder))), what])
 
 
-func _emote_all(who: int, id: String) -> void:
-	_show_emote(who, id)
+## to: wen er damit meint (0 = alle); dessen Figur schaut her und nickt
+func _emote_all(who: int, id: String, to := 0) -> void:
+	_show_emote(who, id, to)
 	if online_role == "host":
-		net.send({"emote": [who, id]})
+		net.send({"emote": [who, id], "to": to})
 
 
 ## Emote sichtbar machen: die Figur bewegt sich, über dem Kopf steht der Satz.
-func _show_emote(who: int, id: String) -> void:
+func _show_emote(who: int, id: String, to := 0) -> void:
 	var phrase := ""
 	for e in EMOTES:
 		if e[0] == id:
@@ -2611,24 +2634,11 @@ func _show_emote(who: int, id: String) -> void:
 		return
 	sfx.play("emote", _player_pos(who) + Vector3(0, 1.5, 0))
 	if who == my_id:
-		player.wave()
 		hud.say(phrase)
-		return
-	if not peers.has(who):
-		return
-	var scout: Scout = peers[who]["scout"]
-	scout.play_emote(id)
-	var old = peers[who].get("bubble")
-	if old and is_instance_valid(old):
-		old.queue_free()
-	var bubble := World.label(scout, phrase, Vector3(0, 2.32, 0), 0.0028)
-	bubble.modulate = UIIcons.SUN_LIGHT
-	peers[who]["bubble"] = bubble
-	var tw := bubble.create_tween()
-	tw.tween_interval(2.0)
-	tw.tween_property(bubble, "modulate:a", 0.0, 0.5)
-	tw.tween_callback(bubble.queue_free)
-
+	if who == my_id or peers.has(who):
+		geben.emote(who, id, phrase)
+		if to != 0 and _present(to):
+			geben.greeted(to, who)
 
 
 # ---------------------------------------------------------------- Wettkampf
@@ -2781,14 +2791,10 @@ func _process(delta: float) -> void:
 		if not hud.menu.visible:
 			hud.say(People.cap(Rooms.ROOMS[house.here]["gr"]))
 	for id in peers:
-		var p: Dictionary = peers[id]
-		var scout: Scout = p["scout"]
-		var before := scout.position
-		scout.position = before.lerp(p["pos"] + p.get("step", Vector3.ZERO), 1.0 - exp(-10.0 * delta))
-		scout.rotation.y = lerp_angle(scout.rotation.y, p["yaw"], 1.0 - exp(-10.0 * delta))
-		scout.speed = before.distance_to(scout.position) / maxf(delta, 0.001)
+		var scout: Scout = peers[id]["scout"]
 		scout.visible = house.sees(scout.position)
-		p["reach_time"] -= delta
+		peers[id]["reach_time"] -= delta
+	geben.people(delta)
 
 	held_label.visible = false
 	var mine := held_by(my_id)
@@ -2834,17 +2840,10 @@ func _process(delta: float) -> void:
 			sfx.play("put", it["node"].global_position)
 		it["was_loose"] = loose
 		holding.move(uid, it, delta)
+		geben.item(uid, it)
 		it["was_held"] = held
 		it["shown_holder"] = it["holder"]
 		if held:
-			if not tug.is_empty() and tug["uid"] == uid:
-				# Tauziehen: das Ding hängt zitternd zwischen beiden Händen
-				var node: RigidBody3D = it["node"]
-				var other: Vector3 = holding.hold_xf(tug["taker"], holding._grip(it)).origin
-				_tug_time += delta
-				node.global_position = node.global_position.lerp(other, clampf(0.45 + float(tug["v"]) * 0.45, 0.0, 1.0)) \
-					+ Vector3(sin(_tug_time * 31.0), cos(_tug_time * 27.0), sin(_tug_time * 23.0)) * 0.012
-				holding.guide(tug["taker"], node, 0.1, {"grip": it["grip"], "pose": "over"})
 			if it["holder"] == my_id:
 				my_held = it["id"]
 		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) \
@@ -3005,7 +3004,8 @@ func _sync(delta: float) -> void:
 	_sync_time += delta
 	if _sync_time < SYNC_INTERVAL:
 		return
-	_sync_time = 0.0
+	# im Takt bleiben (nicht auf das nächste Bild aufrunden): so gehen die Figuren bei den anderen gleichmäßig
+	_sync_time = minf(_sync_time - SYNC_INTERVAL, SYNC_INTERVAL)
 	if online_role == "host" and _house_dirty and not peers.is_empty():
 		_house_dirty = false
 		net.send({"h": house.block()})
@@ -3014,7 +3014,8 @@ func _sync(delta: float) -> void:
 	if online_role == "host":
 		data = {"s": _snapshot()}
 	else:
-		data = {"pose": [_r(player.position.x), _r(player.position.y), _r(player.position.z), _r(player.rotation.y)]}
+		data = {"pose": [_r(player.position.x), _r(player.position.y), _r(player.position.z), _r(player.rotation.y)],
+			"n": snappedf(player.pitch, 0.05)}
 	var text := JSON.stringify(data)
 	if text != _last_sent or _ping_time > 25.0:
 		if online_role == "client" or not peers.is_empty():
@@ -3042,14 +3043,16 @@ func _snapshot() -> Dictionary:
 			entry.append(int(float(it["cook"]) * 10.0))
 			entry.append((it["in"] as Dictionary).keys().map(func(id): return [id, it["in"][id]]))
 		list.append(entry)
-	var people := [[my_id, _r(player.position.x), _r(player.position.y), _r(player.position.z), _r(player.rotation.y)]]
+	var people := [[my_id, _r(player.position.x), _r(player.position.y), _r(player.position.z), _r(player.rotation.y), snappedf(player.pitch, 0.05)]]
 	for id in peers:
 		var p: Dictionary = peers[id]
-		people.append([id, _r(p["pos"].x), _r(p["pos"].y), _r(p["pos"].z), _r(p["yaw"])])
+		# weitergegeben wird der schon geglättete Weg: zweimal im 0,1-Takt abgetastet würde er sonst ruckeln
+		people.append([id, _r(p["at"].x), _r(p["at"].y), _r(p["at"].z), _r(wrapf(p["at_yaw"], -PI, PI)), snappedf(p["at_pitch"], 0.05)])
 	var done_list := []
 	for id in done:
 		done_list.append([id, done[id]])
 	return {"v": VERSION, "tg": [tug["uid"], tug["taker"], tug["holder"], snappedf(tug["v"], 0.05)] if not tug.is_empty() else [],
+		"tn": tug["n"] if not tug.is_empty() else [],
 		"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done_list, "p": people, "r": recipe_i,
 		"c": competitive, "st": steps.keys().map(func(key): return [key, steps[key]]),
 		"rk": rack.map(func(v): return 1 if v == 0 else 0)}
@@ -3071,7 +3074,9 @@ func _apply_snapshot(s: Dictionary) -> void:
 				rack_from = i
 			rack[i] = 0 if there else -1
 	var tg = s.get("tg", [])
-	tug = {"uid": int(tg[0]), "taker": int(tg[1]), "holder": int(tg[2]), "v": float(tg[3]), "t": 0.0} if tg is Array and tg.size() == 4 else {}
+	tug = {"uid": int(tg[0]), "taker": int(tg[1]), "holder": int(tg[2]), "v": float(tg[3]), "t": 0.0, "n": [0, 0]} if tg is Array and tg.size() == 4 else {}
+	if not tug.is_empty() and s.get("tn") is Array and s["tn"].size() == 2:
+		tug["n"] = [int(s["tn"][0]), int(s["tn"][1])]
 	var seen := {}
 	for e in s["i"]:
 		var uid := int(e[0])
@@ -3130,6 +3135,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 			var p := _peer(id)
 			p["pos"] = _vec(e, 1)
 			p["yaw"] = float(e[4])
+			p["pitch"] = float(e[5]) if e.size() > 5 else 0.0
 	for id in peers.keys():
 		if not present.has(id):
 			_remove_peer(id)
