@@ -578,7 +578,8 @@ func approach(goal: Dictionary) -> bool:
 					var b: Object = hit.collider
 					if str(b.get_meta("kind", "")) == "door" and not goal.has("door"):
 						var i := int(b.get_meta("door", -1))
-						if not k.world.doors[i]["is_open"] and not k.world.doors[i].has("switch") and not k.world.doors[i].has("room"):
+						if not k.world.doors[i]["is_open"] and not k.world.doors[i].has("switch") and not k.world.doors[i].has("room") \
+								and not (Ing.is_vessel(str(goal.get("take", ""))) and k.world.doors[i]["type"] == "drawer"):   # Pfannen liegen nie in Schubladen
 							shut[i] = int(shut.get(i, 0)) + 1
 					elif str(b.get_meta("id", "")) == "wardrobe" and int(h.state["bedroom"]["wardrobe"]) == 0:
 						shut["wardrobe"] = 1
