@@ -34,6 +34,8 @@ const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
 const Geben := preload("res://scripts/kitchen_fx/geben.gd")
+const DoorsFx := preload("res://scripts/kitchen_fx/tueren.gd")
+const AimWord := preload("res://scripts/kitchen_fx/wort.gd")
 const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
@@ -94,7 +96,9 @@ var _house_dirty := false
 var _card := ""
 var _house_steps := {}
 var bowl_contents: Node3D
-var hover_label: Label3D
+## Türen, Schubladen, Kühlschrank (kitchen_fx/tueren.gd) und das Wort zum Angeschauten (kitchen_fx/wort.gd)
+var doors_fx: Node
+var aim_word: CanvasLayer
 var held_label: Label3D
 
 ## uid -> {"node": RigidBody3D, "id": String, "cut": bool, "holder": int, "busy": bool, "visual": Node3D}
@@ -129,9 +133,8 @@ var room_code := ""
 ## Mitspielende (ohne mich): id -> {"pos", "yaw", "scout", "reach", "reach_time"}
 var peers := {}
 var _sync_time := 0.0
-## Worauf das Wort gerade zeigt (damit es beim Wechsel kurz aufspringt und sonst ruhig stehen bleibt)
+## Das angeschaute Ding, sofern es ein Wort hat (auch tv.gd fragt danach)
 var _hover_obj: Object = null
-var _hover_tween: Tween
 ## „Von vorn“ muss man zweimal drücken (ms des ersten Drückens)
 var _reset_asked := -100000
 ## Wie viele Zutaten zuletzt im Gericht waren (für Klang und Hüpfer, wenn eine dazukommt)
@@ -156,10 +159,9 @@ func _ready() -> void:
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
 	pantry.add_child(bowl_contents)
-	hover_label = World.label(self, "", Vector3.ZERO, 0.00085)
-	hover_label.no_depth_test = true
-	# immer gleich groß auf dem Bildschirm, egal wie weit das Ding weg ist
-	hover_label.fixed_size = true
+	aim_word = AimWord.new()
+	aim_word.k = self
+	add_child(aim_word)
 	held_label = World.label(self, "", Vector3.ZERO, 0.0009)
 	held_label.no_depth_test = true
 
@@ -226,6 +228,10 @@ func _ready() -> void:
 	house = House.new()
 	house.k = self
 	add_child(house)
+	doors_fx = DoorsFx.new()
+	add_child(doors_fx)
+	doors_fx.setup(self)
+	doors_fx.stock(source_looks)
 	_set_recipe(0)
 	house_changed("")
 	if Net.relay_url() == "":
@@ -924,6 +930,8 @@ func _goes_into(target: int) -> bool:
 
 ## Tür, Schublade, Ofenklappe oder Wasserhahn bewegt sich (bei allen: Host und Mitspielende).
 func _on_door_moved(i: int, open: bool) -> void:
+	if doors_fx != null and doors_fx.moves(i):
+		return   # klingt, wenn sich das Blatt wirklich löst und ankommt
 	var d: Dictionary = world.doors[i]
 	var at: Vector3 = (d["nodes"][0]["node"] as Node3D).global_position
 	if d["name"] == "η βρύση" or d["type"] == "knob":
@@ -953,8 +961,13 @@ func perform(who: int, action: String, value: Variant) -> void:
 		"door":
 			if typeof(value) in [TYPE_INT, TYPE_FLOAT] and int(value) >= 0 and int(value) < world.doors.size():
 				var i := int(value)
-				if not world.doors[i]["is_open"] and not house.may_open(who, i):
-					return
+				if not world.doors[i]["is_open"]:
+					if not house.may_open(who, i):
+						if who != my_id:
+							holding.open_door(who, i)
+						_event_all("rattle", _player_pos(who), "%d|%d" % [i, who])
+						return
+					doors_fx.pick_side(who, i)
 				world.set_door(i, not world.doors[i]["is_open"])
 				if world.doors[i].has("switch"):
 					_switch_by[world.doors[i]["switch"]] = who
@@ -2348,6 +2361,12 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			_drops(at, 10, 0.7)
 		"shake":
 			_drops(at, 16, 1.3)
+		"rattle":
+			var p := extra.split("|")
+			if p.size() == 2 and int(p[0]) >= 0 and int(p[0]) < world.doors.size() and (online_role != "client" or int(p[1]) != my_id):
+				if online_role == "client":
+					holding.open_door(int(p[1]), int(p[0]))
+				doors_fx.rattle(int(p[0]), int(p[1]))
 		"serve":
 			serving.begin(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
 		"act":
@@ -3094,38 +3113,8 @@ func _physics_process(delta: float) -> void:
 	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "use"]
 		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))
-	hover_label.visible = word != ""
-	if word == "":
-		_hover_obj = null
-		return
-	var at := _label_point(hit)
-	if hit.collider != _hover_obj or hover_label.text != word:
-		# neues Ding: Wort springt kurz auf
-		_hover_obj = hit.collider
-		hover_label.text = word
-		hover_label.position = at
-		if _hover_tween and _hover_tween.is_valid():
-			_hover_tween.kill()
-		hover_label.scale = Vector3.ONE * 0.7
-		_hover_tween = hover_label.create_tween()
-		_hover_tween.tween_property(hover_label, "scale", Vector3.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	else:
-		hover_label.position = hover_label.position.lerp(at, 1.0 - exp(-18.0 * delta))
-
-
-## Wo das Wort steht: bei kleinen Dingen ruhig über ihrer Mitte, bei großen (Türen) am angeschauten Punkt.
-func _label_point(hit: Dictionary) -> Vector3:
-	var body := hit.collider as Node3D
-	if body != null and body.has_meta("label_at"):
-		return body.to_global(body.get_meta("label_at"))
-	if body != null:
-		for c in body.get_children():
-			var cs := c as CollisionShape3D
-			if cs != null and cs.shape is BoxShape3D:
-				var size: Vector3 = (cs.shape as BoxShape3D).size * cs.global_basis.get_scale()
-				if maxf(size.x, size.z) < 0.6 and size.y < 0.6:
-					return cs.global_position + Vector3(0, size.y * 0.5 + 0.07, 0)
-	return hit.position + Vector3(0, 0.12, 0)
+	_hover_obj = hit.collider if word != "" else null
+	aim_word.aim(word, hit)
 
 
 # ---------------------------------------------------------------- Abgleich
@@ -3186,7 +3175,7 @@ func _snapshot() -> Dictionary:
 		done_list.append([id, done[id]])
 	return {"v": VERSION, "tg": [tug["uid"], tug["taker"], tug["holder"], snappedf(tug["v"], 0.05)] if not tug.is_empty() else [],
 		"tn": tug["n"] if not tug.is_empty() else [],
-		"d": world.doors.map(func(d): return d["is_open"]), "i": list, "done": done_list, "p": people, "r": recipe_i,
+		"d": world.doors.map(func(d): return d["is_open"]), "ds": doors_fx.sides(), "i": list, "done": done_list, "p": people, "r": recipe_i,
 		"c": competitive, "st": steps.keys().map(func(key): return [key, steps[key]]),
 		"rk": rack.map(func(v): return 1 if v == 0 else 0)}
 
@@ -3195,6 +3184,8 @@ func _apply_snapshot(s: Dictionary) -> void:
 	var r := int(s.get("r", 0))
 	if r != recipe_i and r >= 0 and r < Ing.RECIPES.size():
 		_set_recipe(r)
+	if s.get("ds") is Array:
+		doors_fx.set_sides(s["ds"])
 	for i in mini(s["d"].size(), world.doors.size()):
 		if world.doors[i]["is_open"] != s["d"][i]:
 			world.set_door(i, s["d"][i])

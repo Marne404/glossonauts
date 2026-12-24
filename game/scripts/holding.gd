@@ -70,7 +70,8 @@ func open_door(who: int, i: int) -> void:
 	var d: Dictionary = k.world.doors[i]
 	var free := 0 if k.held_by(who) else 1
 	var spot := _handle(d, k._player_pos(who))
-	guide(who, spot[0], 0.4 if d["type"] != "knob" else 0.32, {"hand": free, "at": spot[1]})
+	guide(who, spot[0], k.doors_fx.hold(i) if k.doors_fx.moves(i) else (0.4 if d["type"] != "knob" else 0.32), {"hand": free, "at": spot[1]})
+	k.doors_fx.touched(who, i)
 
 
 ## Werfen: ausholen und ausschwingen (bei allen).
@@ -397,6 +398,9 @@ func _path(t: float) -> Vector3:
 
 ## Griff einer Tür: [Node, Punkt darin]. `eye` = wo der Spieler steht (Zimmertüren haben auf beiden Seiten einen).
 func _handle(d: Dictionary, eye: Vector3) -> Array:
+	var own: Array = k.doors_fx.grip(k.world.doors.find(d), eye)
+	if not own.is_empty():
+		return own
 	var node: Node3D = d["nodes"][0]["node"]
 	match str(d["type"]):
 		"drawer":
@@ -410,15 +414,4 @@ func _handle(d: Dictionary, eye: Vector3) -> Array:
 	for c in node.get_children():
 		if c is MeshInstance3D and (c as MeshInstance3D).mesh is SphereMesh:
 			return [node, c.position + Vector3(0, 0, 0.02)]
-	# Kühlschrank und Zimmertüren: am freien Rand des Türblatts, auf der Seite, auf der man steht
-	for c in node.get_children():
-		if c is StaticBody3D:
-			for s in c.get_children():
-				if s is CollisionShape3D and s.shape is BoxShape3D:
-					var box: Vector3 = (s.shape as BoxShape3D).size
-					var mid: Vector3 = c.transform * s.position
-					var fridge: bool = d["name"] == "το ψυγείο"
-					var front := 1.0 if fridge else signf(node.to_local(eye).z - mid.z)
-					var y := clampf(node.to_local(Vector3(0, 1.32 if fridge else 1.1, 0)).y, mid.y - box.y * 0.2, mid.y + box.y * (0.41 if fridge else 0.3))
-					return [node, Vector3(mid.x + signf(mid.x) * (box.x * 0.5 - (0.22 if fridge else 0.1)), y, mid.z + front * (box.z * 0.5 + (0.06 if fridge else 0.02)))]
 	return [node, Vector3.ZERO]

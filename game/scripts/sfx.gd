@@ -120,7 +120,7 @@ func toggle() -> bool:
 
 
 ## at = Ort in der Küche (Vector3.INF: überall gleich laut, z. B. Oberfläche und Erfolg).
-func play(sound: String, at := Vector3.INF, pitch_var := 0.06, gain_db := 0.0) -> void:
+func play(sound: String, at := Vector3.INF, pitch_var := 0.06, gain_db := 0.0, pitch := 1.0) -> void:
 	if sound == "scoop":
 		for wait: float in SCOOP:
 			if wait <= 0.0:
@@ -144,7 +144,7 @@ func play(sound: String, at := Vector3.INF, pitch_var := 0.06, gain_db := 0.0) -
 	_next = (_next + 1) % VOICES
 	p.stream = list[pick]
 	p.volume_db = db
-	p.pitch_scale = 1.0 + _rng.randf_range(-pitch_var, pitch_var)
+	p.pitch_scale = pitch + _rng.randf_range(-pitch_var, pitch_var)
 	p.play()
 
 
