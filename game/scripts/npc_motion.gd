@@ -18,6 +18,7 @@ const HURRY_FROM := 2.6
 const ACCEL := 3.4
 const BRAKE := 2.6
 const TURN := 5.5
+const CURVE_SLOW := 0.12
 ## Dauer der Bewegungen (s)
 const SIT_DOWN := 1.05
 const GET_UP := 0.9
@@ -51,6 +52,7 @@ const TRAY_Y := 0.17
 const STEP_PACE := 0.95
 const STEP_LIFT := 0.13
 const STEP_RAMP := 0.26
+const STEP_SHIFT := 0.14
 
 const PEL := 0
 const YAW := 3
@@ -270,6 +272,11 @@ func _take_seat(p: Array) -> void:
 			_spot["lie"] = o["lie"]
 	if _spot.get("built", "") != seat:
 		_tracks = _build_tracks(_spot)
+		for name in _tracks:
+			var t: Array = _tracks[name]
+			for i in range(1, t.size()):
+				t[i][1] = (t[i][1] as PackedFloat32Array).duplicate()
+				_same_way(t[i][1], t[i - 1][1])
 
 
 func _start(what: String) -> void:
@@ -282,6 +289,7 @@ func _start(what: String) -> void:
 	if what == "sit_down":
 		_from.fill(0.0)
 	else:
+		_same_way(_cur, first)
 		for i in SIZE:
 			_from[i] = _cur[i] - first[i]
 
@@ -450,6 +458,29 @@ func _build_tracks(s: Dictionary) -> Dictionary:
 		[1.2 * k, sit],
 	]
 	return out
+
+
+## Dieselbe Armhaltung lässt sich mit verschiedenen Winkeln schreiben: die nehmen, die am nächsten an ref liegen, sonst dreht der
+## Arm beim Überblenden eine ganze Runde.
+static func _same_way(p: PackedFloat32Array, ref: PackedFloat32Array) -> void:
+	for a in [ARM, ARM + 6]:
+		var best := INF
+		var pick := []
+		for flip in [false, true]:
+			var e := [p[a], p[a + 1], p[a + 3]]
+			if flip:
+				e = [PI - e[0], e[1] + PI, e[2] + PI]
+			var d := 0.0
+			for j in 3:
+				var r: float = ref[a + [0, 1, 3][j]]
+				e[j] = r + angle_difference(r, e[j])
+				d += absf(e[j] - r)
+			if d < best:
+				best = d
+				pick = e
+		p[a] = pick[0]
+		p[a + 1] = pick[1]
+		p[a + 3] = pick[2]
 
 
 ## Kurve durch die Haltungen (Catmull-Rom mit ungleichen Zeiten, am Anfang und Ende in Ruhe).
@@ -769,6 +800,8 @@ func _walk(delta: float) -> bool:
 	scout.sprint = haste >= 1.5
 	if scout.mood == Scout.Mood.TIRED:
 		top *= 0.85
+	# enge Kurven langsamer: sonst kommen die Beine nicht mit und der Körper sackt ein
+	top /= 1.0 + CURVE_SLOW * absf(_yaw_v)
 	var near_step := ground_local(_on_path(minf(_at + 0.45, total))) != ground_local(_on_path(maxf(_at - 0.35, 0.0)))
 	if near_step:
 		top = minf(top, STEP_PACE)
@@ -785,9 +818,11 @@ func _walk(delta: float) -> bool:
 	var body_y := up
 	if near_step:
 		# die Höhe folgt dem Weg: so viel von der Umgebung liegt schon oben
+		# hinunter geht der Körper schon, bevor der Fuß unten ist, hinauf erst, wenn er oben steht
 		body_y = 0.0
+		var ahead_by := STEP_SHIFT if ground_local(_on_path(minf(_at + 0.45, total))) < ground_local(_on_path(maxf(_at - 0.35, 0.0))) else -STEP_SHIFT
 		for i in 12:
-			body_y += ground_local(_on_path(clampf(_at + lerpf(-STEP_RAMP, STEP_RAMP, i / 11.0), 0.0, total))) / 12.0
+			body_y += ground_local(_on_path(clampf(_at + ahead_by + lerpf(-STEP_RAMP, STEP_RAMP, i / 11.0), 0.0, total))) / 12.0
 	node.position.y = lerpf(node.position.y, body_y, 1.0 - exp(-18.0 * delta))
 	scout.step_lift = move_toward(scout.step_lift, STEP_LIFT if near_step else 0.0, delta * 1.5)
 	scout.speed = _v
