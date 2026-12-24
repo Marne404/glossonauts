@@ -5,6 +5,8 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const FlowerBed := preload("res://scripts/flower_bed.gd")
+const Shower := preload("res://scripts/shower.gd")
 const AlarmClock := preload("res://scripts/alarm_clock.gd")
 const TapWater := preload("res://scripts/tap_water.gd")
 const HO := "res://assets/house/"
@@ -533,8 +535,14 @@ func _bedroom() -> void:
 		mi.mesh = p["mesh"]
 		bed.add_child(mi)
 		if box.size.x > 1.0 and box.size.x < 1.5:
+			# dieselbe Farbe wie das Kissen, das man bringt
+			var slip := (p["mesh"] as Mesh).surface_get_material(0).duplicate() as BaseMaterial3D
+			slip.uv1_offset.x = -0.26
+			mi.material_override = slip
 			pillows.append(mi)
 		elif box.size.x > 3.05:
+			# der umgeschlagene Rand zeigt das helle Futter der Decke (wie band_color in duvet.gdshader und lining in bedding.gdshader)
+			mi.material_override = Items.mat(Color(0.8, 0.93, 0.96))
 			cover.append(mi)
 		elif box.size.x > 2.9:
 			# die Matratze: mit Decke das Modell, ohne Decke weiß bezogen
@@ -702,32 +710,20 @@ func _bathroom() -> void:
 		_block(Vector3(0.5, 0.3, 0.62), Vector3(-2.5, 0.15, 1.6))
 	_bb("beach/flip_flops", Vector3(0.55, 0, 2.55), 0.5, 0.3)
 	# Dusche mit Vorhang
-	var shower := _deco(KF + "shower.glb", SHOWER_AT, 0.0, 2.3)
-	for d in shower.find_children("door*", "", true, false):
-		(d as Node3D).visible = false
+	# (die Wand mit der Brause steht hinten, zum Zimmer hin ist sie offen)
+	var shower := _deco(KF + "shower.glb", SHOWER_AT, PI, 2.3)
+	Shower.cabin(shower)
 	_surfaces(shower)
 	_block(Vector3(1.2, 2.3, 1.2), SHOWER_AT + Vector3(0, 1.15, 0))
 	thing("shower", Vector3(1.24, 2.2, 1.24), SHOWER_AT + Vector3(0, 1.15, 0))
 	spots["shower"] = SHOWER_AT + Vector3(0, 1.2, 0)
-	var curtain := Node3D.new()
-	curtain.position = SHOWER_AT
-	add_child(curtain)
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_texture = _curtain_texture()
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cloth.roughness = 0.9
-	for side in 2:
-		var c := MeshInstance3D.new()
-		c.mesh = _wavy(1.26, 2.05)
-		c.material_override = cloth
-		c.position = Vector3(-0.63, 0.12, 0) if side == 0 else Vector3(0, 0.12, -0.65)
-		c.rotation.y = PI / 2.0 if side == 0 else 0.0
-		curtain.add_child(c)
-	_parts["curtain"] = curtain
+	# Vorhang, Wasser und Dampf (shower.gd)
+	var bath := Shower.new()
+	bath.position = SHOWER_AT
+	add_child(bath)
+	_parts["bath"] = bath
 	for s in [[Vector3(0.03, 0.03, 1.3), Vector3(-0.63, 2.19, 0)], [Vector3(1.3, 0.03, 0.03), Vector3(0, 2.19, -0.65)]]:
 		Items.box(self, s[0], SHOWER_AT + s[1], METAL.lightened(0.3))
-	_parts["steam"] = _steam(SHOWER_AT + Vector3(0, 2.1, 0), 0.5, 22)
-	_parts["rain"] = _rain(SHOWER_AT + Vector3(0, 2.0, 0))
 	var mat := _deco(HO + "bathmat.glb", Vector3(1.15, 0.004, 1.9), PI / 2.0, 0.95)
 	_surfaces(mat)
 	if _bb("office/plant_tall", Vector3(-2.6, 0, 0.6), 0.6, 1.0) == null:
@@ -735,83 +731,6 @@ func _bathroom() -> void:
 	_block(Vector3(0.4, 0.9, 0.4), Vector3(-2.6, 0.45, 0.6))
 	_picture(F + "pictureframe_small_C.gltf", Vector3(-1.2, 1.5, 2.93), PI, 0.5, "gata")
 
-
-## Vorhang: gewellter Stoff, Breite w, Höhe h, Unterkante bei y = 0.
-func _wavy(w: float, h: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := 42
-	for i in n:
-		for j in [[i, 0.0], [i + 1, 0.0], [i + 1, 1.0], [i, 0.0], [i + 1, 1.0], [i, 1.0]]:
-			var u: float = float(j[0]) / n
-			var x := (u - 0.5) * w
-			st.set_uv(Vector2(u, 1.0 - j[1]))
-			st.set_normal(Vector3(-cos(u * TAU * 7.0) * 0.75, 0, 1).normalized())
-			st.add_vertex(Vector3(x, j[1] * h, sin(u * TAU * 7.0) * 0.028))
-	return st.commit()
-
-
-func _curtain_texture() -> ImageTexture:
-	var img := Image.create(64, 64, true, Image.FORMAT_RGBA8)
-	for y in 64:
-		for x in 64:
-			var c := Color(0.98, 0.98, 0.99)
-			var p := Vector2(x % 16 - 7.5, (y + (8 if (x / 16) % 2 == 1 else 0)) % 16 - 7.5)
-			if p.length() < 4.2:
-				c = Color("58a6e0")
-			img.set_pixel(x, y, c)
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-
-func _steam(at: Vector3, radius: float, count: int) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	var m := SphereMesh.new()
-	m.radius = 0.07
-	m.height = 0.14
-	m.radial_segments = 8
-	m.rings = 4
-	var sm := Items.mat(Color(1, 1, 1, 0.2))
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.material = sm
-	p.mesh = m
-	p.amount = count
-	p.lifetime = 1.8
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = radius
-	p.direction = Vector3.UP
-	p.spread = 20.0
-	p.initial_velocity_min = 0.1
-	p.initial_velocity_max = 0.3
-	p.gravity = Vector3(0, 0.15, 0)
-	p.scale_amount_min = 0.5
-	p.scale_amount_max = 1.6
-	p.position = at
-	p.emitting = false
-	add_child(p)
-	return p
-
-
-func _rain(at: Vector3) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	var m := BoxMesh.new()
-	m.size = Vector3(0.006, 0.06, 0.006)
-	var wm := Items.mat(Color(0.7, 0.88, 1.0, 0.7))
-	m.material = wm
-	p.mesh = m
-	p.amount = 50
-	p.lifetime = 0.55
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(0.22, 0.02, 0.22)
-	p.direction = Vector3.DOWN
-	p.spread = 3.0
-	p.initial_velocity_min = 2.4
-	p.initial_velocity_max = 2.9
-	p.gravity = Vector3(0, -4, 0)
-	p.position = at
-	p.emitting = false
-	add_child(p)
-	return p
 
 
 # ---------------------------------------------------------------- Ο κήπος
@@ -877,6 +796,19 @@ func _garden() -> void:
 	Items.gloss(spout, 0.3)
 	add_child(spout)
 	Items.disc(self, 0.42, 0.04, hose + Vector3(0, 0.02, 0.25), Color(0.42, 0.44, 0.48))
+	# Handrad vorn am Pfosten: dreht sich, wenn Wasser kommt (missions/garden_can.gd)
+	var wheel := Node3D.new()
+	wheel.position = hose + Vector3(0, 0.9, 0.225)
+	add_child(wheel)
+	var ring: Array = []
+	for i in 25:
+		ring.append(Vector3(cos(TAU * i / 24.0), sin(TAU * i / 24.0), 0) * 0.068)
+	var red := Color(0.86, 0.22, 0.17)
+	Items.mesh(wheel, Mesh3.tube(ring, 0.014, 8, [], 1.0, false), Vector3.ZERO, red)
+	for i in 3:
+		Items.mesh(wheel, Mesh3.blob(Vector3(0.066, 0.009, 0.009), 3.0, 6, 10), Vector3.ZERO, red).rotation.z = PI * i / 3.0
+	Items.mesh(wheel, Mesh3.blob(Vector3(0.02, 0.02, 0.05), 3.0, 6, 12), Vector3(0, 0, -0.025), Color(0.5, 0.55, 0.62))
+	_parts["hose_wheel"] = wheel
 	_block(Vector3(0.6, 1.2, 0.5), hose + Vector3(0, 0.6, 0.0))
 	thing("hose", Vector3(0.5, 1.4, 0.6), hose + Vector3(0, 0.75, 0.1))
 	spots["hose"] = hose + Vector3(0, 1.15, 0.3)
@@ -910,8 +842,9 @@ func _garden() -> void:
 		_block(Vector3(2.4, up, 1.25), at + Vector3(0, up * 0.5, 0))
 		thing(b[1], Vector3(2.4, 0.6 if b[1] == "flowers" else 0.3, 1.25), at + Vector3(0, 0.3 if b[1] == "flowers" else 0.15, 0))
 		spots[b[1]] = at + Vector3(0, 0.45, 0)
-	_parts["flowers_mats"] = {}
-	_parts["flowers"] = _plants(FLOWERS_AT, web, 3, _parts["flowers_mats"])
+	_parts["flowers"] = FlowerBed.new()
+	add_child(_parts["flowers"])
+	(_parts["flowers"] as FlowerBed).setup(_plants(FLOWERS_AT, web, 3, {}), Color(1, 1, 1) * (0.9 if web else 1.0))
 	_parts["grown"] = _plants(SOIL_AT, web, 9, {})
 	# Keimlinge: kommen nach dem Gießen als Erstes aus der Erde und bleiben als Blätter am Fuß der Blumen
 	var sprouts: Array = []
@@ -1043,7 +976,7 @@ func _bush() -> String:
 	return Items.pick("rpg/bush", KK + "Bush_1_E_Color1.gltf")
 
 
-## Eine Reihe Blumen im Beet (abwechselnd Tulpen und Margeriten); welken und wachsen über scale und Neigung.
+## Eine Reihe Blumen im Beet (abwechselnd Tulpen und Margeriten); wachsen über scale, welken: flower_bed.gd.
 ## mats sammelt die gemeinsamen Materialien (zum Umfärben beim Welken).
 func _plants(at: Vector3, web: bool, rseed: int, mats: Dictionary) -> Array:
 	var rng := RandomNumberGenerator.new()
@@ -1055,7 +988,8 @@ func _plants(at: Vector3, web: bool, rseed: int, mats: Dictionary) -> Array:
 		if new:
 			h = _bb("nature/flower_tulip_red" if i % 2 else "nature/flower_daisy_a",
 				at + Vector3(-0.92 + i * 0.263, 0.15, 0.24 if i % 2 else -0.2) + Vector3(rng.randf_range(-0.04, 0.04), 0, rng.randf_range(-0.05, 0.05)),
-				rng.randf_range(-0.5, 0.5), 0.52 if i % 2 else 0.44, false)
+				# die Margeriten schauen abwechselnd nach vorn und nach hinten: von jeder Seite sieht man offene Blüten
+				rng.randf_range(-0.5, 0.5) + (PI if i % 4 == 0 else 0.0), 0.52 if i % 2 else 0.44, false)
 		else:
 			h = _deco(N + ("Flower_3_Group" if i % 2 else "Flower_4_Group") + ".gltf",
 				at + Vector3(-0.9 + i * 0.36, 0.14, rng.randf_range(-0.2, 0.2)), rng.randf() * TAU, rng.randf_range(0.6, 0.75))
@@ -1139,31 +1073,11 @@ func show_state(what: String, v: int, instant := false) -> void:
 				water.snap(v == 1)
 			water.on = v == 1
 		"bathroom/shower":
-			(_parts["steam"] as CPUParticles3D).emitting = v == 1
-			(_parts["rain"] as CPUParticles3D).emitting = v == 1
+			(_parts["bath"] as Shower).set_water(v == 1)
 		"bathroom/curtain":
-			(_parts["curtain"] as Node3D).visible = v == 1
+			(_parts["bath"] as Shower).set_closed(v == 1, instant)
 		"garden/flowers":
-			var n := 0
-			for f in _parts["flowers"]:
-				# welk: zusammengesunken und zur Seite geneigt, jede etwas anders
-				var up := Vector3.ONE if v == 1 else Vector3(0.85, 0.72, 0.85)
-				var lean := 0.0 if v == 1 else 0.95 + 0.2 * (n % 3)
-				if instant:
-					(f as Node3D).scale = up
-					(f as Node3D).rotation.x = lean
-				else:
-					_ease("fl%d" % n, f, "scale", up, 1.2)
-					_ease("fr%d" % n, f, "rotation:x", lean, 1.2)
-				n += 1
-			var mats: Dictionary = _parts["flowers_mats"]
-			var fresh := Color(1, 1, 1) * (0.9 if is_web_look() else 1.0)
-			for m in mats.values():
-				var to := fresh if v == 1 else Color(0.5, 0.38, 0.27)
-				if instant:
-					(m as BaseMaterial3D).albedo_color = to
-				else:
-					_ease("fm%d" % (m as Object).get_instance_id(), m, "albedo_color", to, 1.2)
+			(_parts["flowers"] as FlowerBed).show_all(v == 1, instant)
 			_soil_look("flowers_earth", v == 1, sec)
 		"garden/soil":
 			for s in _parts["seeds"]:
