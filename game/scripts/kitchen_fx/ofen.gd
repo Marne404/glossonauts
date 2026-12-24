@@ -377,7 +377,8 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 			(m as GeometryInstance3D).layers = 1 | LAYER
 	# Garzustand: Mitspielende bekommen ihn in Zehnteln, gezeigt wird er stufenlos
 	var goal := 1.0 if it["cooked"] else float(it["cook"])
-	if goal < bake - 0.15 or (it["in"] as Dictionary).is_empty():
+	if goal < bake - 0.15 or goal > bake + 0.3 or (it["in"] as Dictionary).is_empty():
+		# von vorn, oder man ist eben erst dazugekommen
 		bake = goal
 	else:
 		bake = move_toward(bake, goal, delta * 1.6 / float(k.cook_seconds["oven"]))
