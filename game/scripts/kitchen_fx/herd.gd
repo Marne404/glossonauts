@@ -199,6 +199,12 @@ func _show_pan(it: Dictionary, delta: float) -> void:
 	visual.position.y = absf(sin(a)) * RIM
 
 
+## Beim Anrichten führt anrichten.gd den Inhalt weiter: hier nicht mehr anfassen.
+func let_go() -> void:
+	_food = null
+	_lid = null
+
+
 func _show_food(it: Dictionary, cooking: bool) -> void:
 	if not is_instance_valid(_food):
 		return
