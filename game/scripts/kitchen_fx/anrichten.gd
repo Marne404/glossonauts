@@ -130,6 +130,8 @@ func begin(who: int, uid: int) -> void:
 	_oil = null
 	_on = true
 	var inside: Node3D = (_it["visual"] as Node3D).get_node_or_null("inside")
+	if _it["id"] == "tigani":
+		k.herd.let_go()
 	if _name == "fries":
 		_fill_sticks(inside)
 	elif inside != null:
