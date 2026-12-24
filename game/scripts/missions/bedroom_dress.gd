@@ -4,19 +4,14 @@ extends "res://scripts/missions/mission_fx.gd"
 ## Stoffwölkchen deckt den Wechsel zu, sie dreht sich heraus, schaut an sich herunter, macht eine Pirouette und den Daumen hoch.
 ## Der Schlafanzug fliegt gefaltet in den Schrank zurück.
 ##
-## Was sie trägt, hängt nicht zugleich im Schrank (_worn). house.gd zieht sie an, sobald der Schritt gilt; npc["worn"] steht dann schon
+## Was sie trägt, hängt nicht zugleich im Schrank (closet.gd). house.gd zieht sie an, sobald der Schritt gilt; npc["worn"] steht dann schon
 ## auf dem neuen Wert, deshalb bleibt sie bis zum Wechsel in der Wolke im Schlafanzug. end() stellt den echten Stand her.
 
 const Rooms := preload("res://scripts/rooms.gd")
-const WARD := Vector3(-1.05, 0, -3.62)
-const IDS := ["roucha_kokkina", "roucha_prasina", "roucha_kitrina"]
-## Stange im mittleren Fach, Abstand der Bügel, Größe der Kleider darin, Brett für den Schlafanzug
-const RAIL := Vector3(-1.05, 1.585, -3.58)
-const PITCH := 0.262
-const SMALL := 0.655
-const HOOK := 1.21
-const SHELF := Vector3(-1.05, 0.353, -3.56)
-const DOOR := 1.9
+const Closet := preload("res://scripts/missions/closet.gd")
+const WARD := Closet.WARD
+const IDS := Closet.IDS
+const SHELF := Closet.SHELF
 
 ## Zeiten des Umziehens (s ab dem Losfliegen)
 const HOLD := 0.42          # so weit, bis der Host sagt: angezogen
@@ -30,19 +25,7 @@ const THUMBS := 4.35
 const FREE := 6.3
 const PUFFS := 32
 
-static var _made := {}
-
-var _hung := {}             # id -> {"arm" (Bügel mit Kleid), "cloth", "a", "v", "size"}
-var _case: Node3D
-var _keep := {}             # id -> Platz von Ding und Klickfläche vorher
-var _worn := 0
-var _door := [0.0, 0.0]
-var _door_v := [0.0, 0.0]
-var _door_is := -1
-var _door_t := 9.0
-var _draft := false
-var _hint := 0.6
-var _hint_i := 0
+var _closet: Closet         # Schrank mit Kleiderstange (closet.gd)
 var _pick := 0
 
 var _yaw := 0.0
@@ -73,129 +56,13 @@ var _star: Mesh
 func begin() -> void:
 	quiet()
 	_yaw = npc["node"].rotation.y
-	_worn = int(house.state[key]["wear"])
-	_door_is = int(house.state[key]["wardrobe"])
-	for i in 2:
-		_door[i] = absf(_leaf(i).rotation.y)
-	_build_case()
+	_closet = Closet.new()
+	add_child(_closet)
+	_closet.setup(house, k, room, key, int(house.state[key]["wear"]))
 	_build_show()
-	_places()
 
 
 # ---------------------------------------------------------------- Bauen
-
-func _build_case() -> void:
-	_case = Node3D.new()
-	add_child(_case)
-	# helle Rückwand: davor leuchten die Farben
-	Items.box(_case, Vector3(0.8, 0.6, 0.012), Vector3(RAIL.x, 1.335, -3.845), Color(0.95, 0.96, 1.0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var rail := Items.mesh(_case, Mesh3.tube([Vector3(-0.41, 0, 0), Vector3(0, 0, 0), Vector3(0.41, 0, 0)], 0.013, 10), RAIL, Color(0.8, 0.84, 0.88))
-	rail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for i in IDS.size():
-		var id: String = IDS[i]
-		var arm := Node3D.new()
-		_case.add_child(arm)
-		arm.position = RAIL + Vector3((i - 1) * PITCH, 0, 0)
-		var turn := Node3D.new()
-		turn.rotation.y = PI - 0.42
-		turn.scale = Vector3.ONE * SMALL
-		arm.add_child(turn)
-		_hanger(turn)
-		var cloth := _cloth(id)
-		cloth.position.y = -0.16
-		turn.add_child(cloth)
-		for m in arm.find_children("*", "GeometryInstance3D", true, false):
-			(m as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_hung[id] = {"arm": arm, "cloth": cloth, "a": 0.0, "v": 0.0, "size": 1.0, "pop": 0.0}
-
-
-## Bügel: Haken und ein Bogen über die Schultern. Ursprung = Stange.
-func _hanger(parent: Node3D) -> void:
-	var c := Color(0.99, 0.97, 0.92)
-	var hook := []
-	for j in 9:
-		var a := lerpf(-0.6, PI, j / 8.0)
-		hook.append(Vector3(cos(a) * 0.03, sin(a) * 0.03 + 0.0, 0))
-	hook.append(Vector3(-0.03, -0.03, 0))
-	hook.append(Vector3(0, -0.07, 0))
-	hook.append(Vector3(0, -0.15, 0))
-	Items.mesh(parent, Mesh3.tube(hook, 0.009, 6), Vector3.ZERO, Color(0.8, 0.84, 0.88))
-	Items.mesh(parent, Mesh3.tube([Vector3(-0.2, -0.235, 0), Vector3(-0.1, -0.175, 0), Vector3(0, -0.145, 0), Vector3(0.1, -0.175, 0), Vector3(0.2, -0.235, 0)], 0.02, 8), Vector3.ZERO, c)
-
-
-## Ein Kleid; die Formen entstehen nur beim ersten Mal (danach fängt der Auftrag ohne Ruckeln an)
-static func _cloth(id: String) -> Node3D:
-	if not _made.has(id):
-		var first := _outfit(Ing.ITEMS[id]["color"])
-		var list := []
-		for m in first.find_children("*", "MeshInstance3D", true, false):
-			var mi := m as MeshInstance3D
-			if mi.mesh == null:
-				continue
-			var xf := mi.transform
-			var up := mi.get_parent()
-			while up != first:
-				xf = (up as Node3D).transform * xf
-				up = up.get_parent()
-			list.append([mi.mesh, mi.material_override, xf])
-		_made[id] = list
-		first.free()
-	var n := Node3D.new()
-	for part in _made[id]:
-		var mi := MeshInstance3D.new()
-		mi.mesh = part[0]
-		mi.material_override = part[1]
-		mi.transform = part[2]
-		n.add_child(mi)
-	return n
-
-
-## Das Kleid, wie sie es nachher trägt (dieselben Formen wie an der Figur, flacher). Ursprung = Halsausschnitt, vorn = −z, volle Größe.
-static func _outfit(c: Color) -> Node3D:
-	var n := Node3D.new()
-	var flat := Node3D.new()
-	flat.scale = Vector3(1, 1, 0.62)
-	flat.position.y = -1.05
-	n.add_child(flat)
-	var prof := [Vector2(0.0, 0.64), Vector2(0.17, 0.642)]
-	for i in 19:
-		var y := lerpf(0.645, 1.047, i / 18.0)
-		prof.append(Vector2(Scout.torso_r(y), y))
-	prof.append(Vector2(0.0, 1.048))
-	Items.mesh(flat, Mesh3.lathe(prof, 28, Scout.TORSO_DZ), Vector3.ZERO, c)
-	var collar := []
-	for i in 21:
-		collar.append(Scout.torso_point(1.03, TAU * i / 20.0, 0.004)[0])
-	var trim := c.darkened(0.12) if c.get_luminance() > 0.5 else c.lightened(0.18)
-	Items.mesh(flat, Mesh3.tube(collar, 0.022, 8, [], 1.0, false), Vector3.ZERO, trim)
-	for side: int in [-1, 1]:
-		var cp: Array = Scout.torso_point(1.0, 0.2 * side, 0.014)
-		var f := Scout._frame(cp[0], cp[1]).rotated_local(Vector3(0, 0, 1), -0.55 * side)
-		Items.mesh(flat, Mesh3.blob(Vector3(0.05, 0.075, 0.01), 2.6, 6, 12, f.translated_local(Vector3(0, -0.035, 0))), Vector3.ZERO, trim)
-		# Ärmel und Hosenbeine
-		var sleeve := Items.mesh(flat, Mesh3.lathe([Vector2(0.0, -0.13), Vector2(0.072, -0.136), Vector2(0.09, -0.128), Vector2(0.088, -0.09), Vector2(0.086, -0.04), Vector2(0.078, 0.03), Vector2(0.05, 0.078),
-			Vector2(0.0, 0.085)], 16), Vector3(0.2 * side, 0.955, 0), c)
-		sleeve.rotation.z = 0.16 * side
-		Items.mesh(flat, Mesh3.lathe([Vector2(0.0, 0.335), Vector2(0.088, 0.336), Vector2(0.1, 0.35), Vector2(0.104, 0.5), Vector2(0.1, 0.68)], 16), Vector3(0.1 * side, 0, 0), c.darkened(0.12))
-		var strap := []
-		for q in [Vector2(0.42, 0.97), Vector2(0.55, 1.02), Vector2(1.2, 1.045)]:
-			strap.append(Scout.torso_point(q.y, q.x * side, 0.03)[0])
-		Items.mesh(flat, Mesh3.tube(strap, 0.014, 6), Vector3.ZERO, c.lightened(0.16))
-	# Latz und Rock liegen vorn darauf
-	var verts := PackedVector3Array()
-	var norms := PackedVector3Array()
-	var rows := [[0.97, 0.45], [0.9, 0.55], [0.82, 0.62], [0.74, 1.15], [0.665, 1.2], [0.6, 1.15], [0.52, 1.05]]
-	for row in rows:
-		for j in 9:
-			var th: float = lerpf(-row[1], row[1], j / 8.0)
-			var p: Vector3 = Scout.torso_point(row[0], th, 0.026)[0] if row[0] >= 0.7 else Vector3(0.24 * sin(th), row[0], -0.24 * cos(th) * (Scout.TORSO_DZ + 0.04))
-			verts.append(p)
-			norms.append(Vector3(p.x, 0, p.z).normalized())
-	var bib := Items.mesh(flat, Mesh3.grid(verts, norms, rows.size(), 9), Vector3.ZERO, c.lightened(0.16))
-	(bib.material_override as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
-	Items.bake(n)
-	return n
-
 
 func _build_show() -> void:
 	_cloud = MultiMeshInstance3D.new()
@@ -246,127 +113,13 @@ func _build_show() -> void:
 		band.material_override = _ribbon_mat
 		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for id in IDS:
-		_dresses[id] = _cloth(id)
+		_dresses[id] = Closet.cloth(id)
 		_dresses[id].visible = false
 		add_child(_dresses[id])
 	_pyjama = Items.visual("pitzames", false)
 	_pyjama.visible = false
 	add_child(_pyjama)
-	_star = _star_mesh(0.04)
-
-
-## Kleiner Stern, der immer zur Kamera zeigt
-static func _star_mesh(r: float) -> Mesh:
-	var m := ScoutFaceFx.flat(ScoutFaceFx.star_pts(r, r * 0.45, 5), 0.0) as ArrayMesh
-	var sm := Items.mat(Color("ffd96b"))
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	sm.billboard_keep_scale = true
-	sm.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.surface_set_material(0, sm)
-	return m
-
-
-# ---------------------------------------------------------------- Schrank
-
-func _leaf(i: int) -> Node3D:
-	return room._parts["leaves"][i]
-
-
-func _leaf_dir(i: int) -> float:
-	return -1.0 if str(_leaf(i).name).contains("Left") else 1.0
-
-
-## Kleider hängen, der Schlafanzug liegt unten; was sie anhat, ist nicht da. Gemerkt wird, wie es vorher war.
-func _places() -> void:
-	for id in IDS + ["pitzames"]:
-		var look: Node3D = k.source_looks[id]
-		var body: StaticBody3D = k.sources[id]
-		var shape := body.get_children().filter(func(c): return c is CollisionShape3D)[0] as CollisionShape3D
-		if not _keep.has(id):
-			_keep[id] = [look.position, body.position, (shape.shape as BoxShape3D).size]
-		var gone: bool = id == Rooms.WEAR[_worn]
-		if id == "pitzames":
-			look.position = SHELF
-			body.position = SHELF + Vector3(0, 0.06, 0)
-			(shape.shape as BoxShape3D).size = Vector3(0.4, 0.16, 0.36)
-			_show_kids(look, not gone)
-		else:
-			_show_kids(look, false)
-			body.position = RAIL + Vector3((IDS.find(id) - 1) * PITCH, -0.3, 0.06)
-			(shape.shape as BoxShape3D).size = Vector3(PITCH - 0.01, 0.5, 0.26)
-		if gone:
-			# nicht nur unsichtbar: auch nicht anzuklicken
-			body.position.y = -30.0
-
-
-func _show_kids(n: Node3D, on: bool) -> void:
-	for c in n.get_children():
-		if c is Node3D:
-			(c as Node3D).visible = on
-
-
-func _wardrobe_tick(delta: float) -> void:
-	var v := int(house.state[key]["wardrobe"])
-	if v != _door_is:
-		_door_is = v
-		_door_t = 0.0
-		for i in 2:
-			var tw = room._tw.get("leaf%d" % i)
-			if tw != null and (tw as Tween).is_valid():
-				(tw as Tween).kill()
-			_door[i] = absf(_leaf(i).rotation.y)
-			_door_v[i] = 0.0
-	_door_t += delta
-	if _door_t < 2.5:
-		# schwere Türen: kommen langsam in Fahrt, schwingen etwas über und pendeln aus; zu: schlagen leicht an
-		for i in 2:
-			if _door_t < i * 0.07:
-				continue
-			for n in 3:
-				var h := delta / 3.0
-				_door_v[i] += ((DOOR * v - _door[i]) * (46.0 if v == 1 else 60.0) - _door_v[i] * (6.6 if v == 1 else 9.0)) * h
-				_door[i] += _door_v[i] * h
-				if _door[i] < 0.0:
-					_door[i] = 0.0
-					_door_v[i] *= -0.22
-			_leaf(i).rotation.y = _door[i] * _leaf_dir(i)
-		if v == 1 and _door_t > 0.24 and not _draft:
-			_draft = true
-			# der Luftzug lässt die Kleider schaukeln
-			for i in IDS.size():
-				_hung[IDS[i]]["v"] += [2.6, -1.9, 2.3][i]
-			burst(room.to_global(RAIL + Vector3(0, -0.2, 0.25)), Color.WHITE, {"mesh": _star, "amount": 7, "life": 0.9, "speed": 0.7, "spread": 80.0, "gravity": -0.6, "radius": 0.28})
-	if v == 0:
-		_draft = false
-	# sanfter Hinweis: eins nach dem anderen schaukelt und wird kurz größer
-	if v == 1 and _s < 0.0 and house._current_step(key) == 1 and _door_t > 1.3:
-		_hint -= delta
-		if _hint <= 0.0:
-			_hint = 0.85
-			_hint_i = (_hint_i + 1) % IDS.size()
-			_hung[IDS[_hint_i]]["v"] += 1.5 if _hint_i % 2 else -1.5
-			_hung[IDS[_hint_i]]["pop"] = 1.0
-	for i in IDS.size():
-		var id: String = IDS[i]
-		var h: Dictionary = _hung[id]
-		var there: bool = (k.source_looks[id] as Node3D).visible and id != Rooms.WEAR[_worn] and not (_s >= 0.0 and id == _id)
-		var goal := 1.0 if there else 0.0
-		if h["size"] != goal:
-			if h["size"] == 1.0 and not there:
-				h["v"] += 3.4
-			h["size"] = move_toward(h["size"], goal, delta * 8.0)
-			(h["cloth"] as Node3D).visible = h["size"] > 0.02
-			(h["cloth"] as Node3D).scale = Vector3(lerpf(0.6, 1.0, h["size"]), maxf(h["size"], 0.02), lerpf(0.6, 1.0, h["size"]))
-		# Pendel am Haken
-		h["v"] += (-h["a"] * 46.0 - h["v"] * 2.3) * delta
-		h["a"] = clampf(h["a"] + h["v"] * delta, -0.5, 0.5)
-		h["pop"] = maxf(h["pop"] - delta * 1.8, 0.0)
-		var arm := h["arm"] as Node3D
-		arm.rotation = Vector3(0, h["a"] * 0.5, h["a"] * 0.55)
-		arm.position.z = RAIL.z + 0.05 * sin(h["pop"] * PI)
-		arm.scale = Vector3.ONE * (1.0 + 0.09 * sin(h["pop"] * PI))
-	_case.visible = _door[0] > 0.01 or _door[1] > 0.01
+	_star = Closet.star_mesh(0.04)
 
 
 func _once(what: String, when: bool) -> bool:
@@ -394,15 +147,14 @@ func tick(delta: float) -> void:
 	for i in 2:
 		_hw[i] = 0.0
 		_open[i] = false
-	_wardrobe_tick(delta)
+	_closet.tick(delta, _id if _s >= 0.0 else "", _s < 0.0 and house._current_step(key) == 1)
 	if _s < 0.0:
 		_watch()
 	if _s >= 0.0:
 		_change(delta)
 	elif house.finished[key]:
 		_s = FREE
-		_worn = int(house.state[key]["wear"])
-		_places()
+		_closet.wearing(int(house.state[key]["wear"]))
 	elif settled() and posture() == "stand":
 		_wait(delta)
 	else:
@@ -451,7 +203,7 @@ func _cancel() -> void:
 func _wear(v: int) -> void:
 	npc["worn"] = -1
 	house._dress(v)
-	_worn = v
+	_closet.worn = v
 
 
 # ---------------------------------------------------------------- Ελένη wartet
@@ -509,13 +261,13 @@ func _wait(delta: float) -> void:
 			_reach(i, Vector3(0.2, 0.97 + 0.03 * sin(_wish_t * 10.0 + i * 1.6), lerpf(-0.24, -0.38, near)), 1.0, true)
 		face_for({"eyes": "sclera", "mouth": "grin", "brow_r": 0.7, "blush": 0.4, "lid": 0.0}, 0.1)
 		return
-	if step >= 1 and _door_is == 1:
+	if step >= 1 and _closet.is_open():
 		# welches nur? Finger am Kinn, der Blick wandert von Kleid zu Kleid, dann zu dir
 		_turn(half, delta)
 		var c := fmod(_wish_t, 5.4)
 		_pick = int(c / 1.1)
 		if _pick < 3:
-			look_to((_hung[IDS[_pick]]["arm"] as Node3D).global_position - Vector3(0, 0.25, 0), 0.2)
+			look_to((_closet.hung[IDS[_pick]]["arm"] as Node3D).global_position - Vector3(0, 0.25, 0), 0.2)
 			face_for({"eyes": "sclera", "mouth": "o" if fmod(c, 1.1) < 0.35 else "smile", "brow_r": 0.5, "lid": 0.0}, 0.1)
 		else:
 			if you != Vector3.INF:
@@ -579,10 +331,10 @@ func _change(delta: float) -> void:
 		_dress.visible = false
 		house.fx_hides.erase(_id)
 		_wear(_v)
-		_places()
+		_closet.wearing(_v)
 		# der Schlafanzug wartet noch, bis er im Fach gelandet ist
-		if _door_is == 1:
-			_show_kids(k.source_looks["pitzames"], false)
+		if _closet.is_open():
+			Closet.show_kids(k.source_looks["pitzames"], false)
 			_said["pyjama"] = true
 			# nicht dicht am Gesicht dessen vorbei, der davorsteht
 			var way := (SHELF - (npc["node"] as Node3D).position) * Vector3(1, 0, 1)
@@ -642,7 +394,7 @@ func _pyjama_tick() -> void:
 	_pyjama.visible = u > 0.0 and u < 1.0
 	if u >= 1.0:
 		_said.erase("pyjama")
-		_show_kids(k.source_looks["pitzames"], true)
+		Closet.show_kids(k.source_looks["pitzames"], true)
 		k.sfx.play("put", room.to_global(SHELF))
 		return
 	if _pyjama.visible:
@@ -820,29 +572,9 @@ func party_delay() -> float:
 func end() -> void:
 	if _id != "":
 		house.fx_hides.erase(_id)
-	for id in _keep:
-		var body: StaticBody3D = k.sources[id]
-		(k.source_looks[id] as Node3D).position = _keep[id][0]
-		body.position = _keep[id][1]
-		for c in body.get_children():
-			if c is CollisionShape3D:
-				((c as CollisionShape3D).shape as BoxShape3D).size = _keep[id][2]
-		_show_kids(k.source_looks[id], true)
-	if _case.visible and (room as Node3D).visible:
-		# der Schrank steht offen: die Kleider schrumpfen vom Bügel, die gefalteten wachsen auf den Brettern
-		remove_child(_case)
-		room.add_child(_case)
-		var tw := _case.create_tween().set_parallel()
-		for id in IDS:
-			tw.tween_property(_hung[id]["arm"], "scale", Vector3.ONE * 0.01, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-		tw.chain().tween_callback(_case.queue_free)
-		for id in _keep:
-			var look := k.source_looks[id] as Node3D
-			look.scale = Vector3.ONE * 0.01
-			look.create_tween().tween_property(look, "scale", Vector3.ONE, 0.3).set_delay(0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_closet.put_back()
 	_wear(int(house.state[key]["wear"]))
 	for i in 2:
-		room._ease("leaf%d" % i, _leaf(i), "rotation:y", DOOR * _leaf_dir(i) * int(house.state[key]["wardrobe"]), 0.4)
 		scout.hand_goal[i] = {}
 	scout._hat_pivot.scale = Vector3.ONE
 	scout.on_floor = true
