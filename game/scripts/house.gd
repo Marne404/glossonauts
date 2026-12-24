@@ -390,6 +390,7 @@ func tick(delta: float) -> void:
 
 ## Licht zwischen Tag (_dim = 1) und Nacht (0). Die Sonne geht erst aus, dann kommt (draußen) der Mond.
 func _night() -> void:
+	_window.shine(1.0 - _dim)
 	var day := smoothstep(0.0, 1.0, _dim)
 	_env.ambient_light_energy = lerpf(NIGHT["ambient"], _day["ambient"], day)
 	_env.ambient_light_color = (NIGHT["ambient_color"] as Color).lerp(_day["ambient_color"], day)

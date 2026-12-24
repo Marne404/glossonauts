@@ -422,7 +422,7 @@ func _living() -> void:
 	spots["radio"] = rad + Vector3(-0.05, 0.8, 0)
 	# Lichtschalter neben der Küchentür
 	_switch("light", Vector3(0.75, 1.25, -3.97), 0.0)
-	_moonlight(Vector3(-2.0, 2.0, 3.97), Vector3(1.35, 0.0, 0.75))
+	_moonlight(Vector3(-2.0, 2.0, 3.97), Vector3(1.35, 0.0, 0.75), false)
 	# Fenster zum Garten
 	thing("window", Vector3(1.7, 1.7, 0.3), Vector3(-2.0, 2.0, 4.1))
 	spots["window"] = Vector3(-2.0, 1.9, 4.0)
@@ -466,7 +466,8 @@ func _switch(id: String, at: Vector3, yaw: float) -> void:
 
 ## Mondschein, wenn das Licht aus ist (_lights): Schimmer auf der Scheibe, ein Fenster aus Licht auf dem Boden und ein Lichtkegel
 ## ohne Schatten, der von dort die Umrisse zeigt. window = Mitte der Scheibe (Wand in +z), floor_at = Fleck am Boden.
-func _moonlight(window: Vector3, floor_at: Vector3) -> void:
+## glass = false: Die Scheibe schimmert selbst (Gartenfenster, house_window.gd).
+func _moonlight(window: Vector3, floor_at: Vector3, glass := true) -> void:
 	var spot := SpotLight3D.new()
 	spot.position = window + Vector3(0, 0.5, -0.1)
 	spot.light_color = Color(0.55, 0.72, 1.0)
@@ -497,6 +498,8 @@ func _moonlight(window: Vector3, floor_at: Vector3) -> void:
 	var panes: Array = []
 	for xf: Transform3D in [Transform3D(Basis(Vector3(1.5, 0, 0), Vector3(0, 1.5, 0), Vector3(0, 0, 1)), window + Vector3(0, 0, -0.02)),
 			Transform3D(Basis(Vector3(1.2, 0, 0), away * 1.9, Vector3.UP), Vector3(floor_at.x, 0.008, floor_at.z))]:
+		if not glass and xf.origin.y > 1.0:
+			continue
 		var q := MeshInstance3D.new()
 		q.mesh = QuadMesh.new()
 		q.transform = xf
