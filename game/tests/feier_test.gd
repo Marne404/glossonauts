@@ -103,6 +103,26 @@ func _init() -> void:
 	k._set_mode(false)
 	await wait(5.5)
 
+	# --- bei der Klasse kommt die Nachricht vor dem Stand an, manchmal deutlich
+	k._set_recipe(3)
+	k.online_role = "client"
+	k._on_message(1, {"party": true})
+	await wait(1.0)
+	check("Klasse: ohne Stand noch keine Feier", not k.hud.celebrating())
+	for id in k.recipe()["items"]:
+		k.done[id] = 1
+	for key in Ing.all_keys(k.recipe()):
+		k.steps[key] = 1
+	k._refresh_bowl()
+	k._refresh_steps()
+	await wait(0.4)
+	check("Klasse: mit dem Stand geht es los", k.hud.celebrating() and k.feier._ware != null)
+	k._on_message(1, {"room_party": ["living", 99, ""]})
+	check("unsinnige Nachricht ändert nichts", k.feier._wait.is_empty())
+	k.online_role = ""
+	await wait(5.5)
+	check("Gericht steht danach still", at_rest())
+
 	# --- Auftrag: erst ankommen, dann feiern
 	k.player.global_position = Rooms.center("living") + Vector3(0.8, 0, 0.8)
 	await wait(0.4)

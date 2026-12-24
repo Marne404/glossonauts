@@ -499,7 +499,7 @@ func _curve(points: Array) -> Curve:
 
 
 func _build_glints() -> CPUParticles3D:
-	var p := _emitter(_soft(true, Color("fff0b0"), 0.085), 9, 0.8, 0.21, World.BOWL_POS + Vector3(0, 0.06, 0))
+	var p := _emitter(_soft(true, Color("fff0b0"), 0.115), 9, 0.8, 0.21, World.BOWL_POS + Vector3(0, 0.06, 0))
 	p.emission_ring_height = 0.14
 	p.gravity = Vector3.ZERO
 	p.initial_velocity_min = 0.02
