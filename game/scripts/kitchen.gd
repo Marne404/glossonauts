@@ -32,6 +32,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const Ofen := preload("res://scripts/kitchen_fx/ofen.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -63,6 +64,8 @@ var world: Node3D
 var player
 ## Dinge in den Händen (holding.gd): wo sie sind und wo die Hände sitzen
 var holding
+## Backofen: Klappe, Licht, Backen, Küchenuhr (kitchen_fx/ofen.gd)
+var ofen
 var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
@@ -142,6 +145,9 @@ func _ready() -> void:
 	add_child(pantry)
 	world.door_moved.connect(_on_door_moved)
 	_build_sources()
+	ofen = Ofen.new()
+	ofen.k = self
+	pantry.add_child(ofen)
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
 	pantry.add_child(bowl_contents)
@@ -899,6 +905,8 @@ func _goes_into(target: int) -> bool:
 func _on_door_moved(i: int, open: bool) -> void:
 	var d: Dictionary = world.doors[i]
 	var at: Vector3 = (d["nodes"][0]["node"] as Node3D).global_position
+	if ofen.door_moved(i, open):
+		return
 	if d["name"] == "η βρύση" or d["type"] == "knob":
 		sfx.play("tap", at)
 	elif d["type"] == "drawer":
@@ -1293,6 +1301,9 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		_tell(who, "Βάζω %s %s." % [Ing.ITEMS[it["id"]]["acc"], "στο μάτι" if station == "hob" else "στον φούρνο"])
 	else:
 		_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
+	if station == "oven" and rest["pos"] == World.OVEN_SPOT:
+		ofen.slide_in(who, uid, World.OVEN_SPOT)
+		return
 	_set_down(uid, rest, 0.4, 0.1)
 
 
@@ -2201,6 +2212,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("nope")
 		"chop":
 			_chop_fx(at, extra)
+		"oven":
+			ofen.slide_sound(at)
 		"throw":
 			sfx.play("throw", at)
 			if extra != "":
@@ -2811,6 +2824,7 @@ func _process(delta: float) -> void:
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
 			if source_grabs.has(id):
 				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
+	ofen.tick(delta)
 	var my_held := ""
 	var sizzle := Vector3.INF
 	for uid in items:
@@ -2891,7 +2905,9 @@ func _cook_fx(it: Dictionary) -> void:
 	var node: Node3D = it["node"]
 	var cooking: bool = it["cooking"]
 	var steam = it.get("steam")
-	if cooking and (steam == null or not is_instance_valid(steam)):
+	var station := World.station_at(node.global_position)
+	# (im Ofen: ofen.gd)
+	if cooking and station != "oven" and (steam == null or not is_instance_valid(steam)):
 		var p := CPUParticles3D.new()
 		var m := SphereMesh.new()
 		m.radius = 0.022
@@ -2929,12 +2945,11 @@ func _cook_fx(it: Dictionary) -> void:
 		(wait as Label3D).fixed_size = true
 		(wait as Label3D).modulate = UIIcons.SUN_LIGHT
 		it["wait"] = wait
-	var station := World.station_at(node.global_position)
 	var left := ceili((1.0 - float(it["cook"])) * float(cook_seconds.get(station, 6.0)))
 	(wait as Label3D).text = "Περίμενε… %d" % maxi(left, 1)
-	# im Ofen steht das Blech hinter der Klappe: die Zahl steht dann vorn über dem Herd
+	# im Ofen steht das Blech hinter der Scheibe: die Zahl steht dann vorn unter dem Fenster
 	(wait as Label3D).position = node.global_position + Vector3(0, 0.3, 0) if station != "oven" \
-		else World.STOVE_POS + Vector3(0, 0.46, 0.56)
+		else World.STOVE_POS + Vector3(0, 0.08, 0.56)
 
 
 ## Nur das angeschaute Ding zeigt sein Wort (nur Griechisch).

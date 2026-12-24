@@ -9,6 +9,7 @@ extends RefCounted
 
 const Items := preload("res://scripts/items.gd")
 const Shapes := preload("res://scripts/shapes.gd")
+const OvenPizza := preload("res://scripts/kitchen_fx/ofen_pizza.gd")
 
 const HERB := Color(0.27, 0.45, 0.16)
 const SALT := Color(0.98, 0.98, 0.98)
@@ -31,7 +32,10 @@ static func build(rec: Dictionary, done: Dictionary, finished: bool) -> Node3D:
 		"toast":
 			_toast(root, done, finished)
 		"pizza":
-			_pizza(root, done, finished)
+			if finished and _pizza_full(done):
+				root.add_child(OvenPizza.node(_pizza.bind(done, false), true))
+			else:
+				_pizza(root, done, finished)
 		"fruit":
 			_fruit(full, done)
 		"fries":
@@ -51,6 +55,11 @@ static func in_vessel(vessel: String, inside: Dictionary, cooked: bool) -> Node3
 		var pizza := Node3D.new()
 		pizza.position.y = 0.002
 		root.add_child(pizza)
+		if _pizza_full(inside):
+			# fertig belegt: ein Mesh, das im Ofen stufenlos backt (kitchen_fx/ofen.gd)
+			pizza.add_child(OvenPizza.node(_pizza.bind(inside, false), false))
+			OvenPizza.live().set_shader_parameter("bake", 1.0 if cooked else 0.0)
+			return root
 		_pizza(pizza, inside, cooked)
 		return Items.bake(root)
 	if inside.has("ladi"):
@@ -127,6 +136,10 @@ static func _toast(p: Node3D, done: Dictionary, finished: bool) -> void:
 	if finished:
 		# Deckel drauf: ein wenig verdreht, damit man die Füllung sieht
 		_at(p, _shape("bread_toasted", 0.165), Vector3(-0.006, y, -0.006), Vector3(0.025, -0.13, 0.02))
+
+
+static func _pizza_full(done: Dictionary) -> bool:
+	return done.has_all(["zymi", "saltsa", "tyri", "salami", "elies"])
 
 
 static func _pizza(p: Node3D, done: Dictionary, finished: bool) -> void:

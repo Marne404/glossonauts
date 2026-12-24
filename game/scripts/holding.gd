@@ -111,6 +111,7 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 				it["m"] = ground
 			it["hand"] = who
 			it["landed"] = false
+			it["oven"] = k.ofen.holds(node)
 		scale = _scale(who, g)
 		var goal := hold_xf(who, g)
 		if it["grab"] < 1.0:
@@ -119,15 +120,24 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 			var shoulder := _shoulder(who)
 			var meet := shoulder + (from.origin - shoulder).limit_length(ARM if _own(who) else ARM_SCOUT)
 			var t := float(it["grab_t"]) / TOUCH
-			if t < 1.0:
+			if t < 1.0 and it["oven"]:
+				goal = from
+				scale = it.get("vs", 1.0)
+			elif t < 1.0:
 				goal = Transform3D(from.basis, from.origin.lerp(meet, t * t * t))
 				scale = it.get("vs", 1.0)
 			else:
 				it["grab"] = clampf((float(it["grab_t"]) - TOUCH) / BRING, 0.0, 1.0)
 				var b: float = it["grab"]
 				var e := b * b * (3.0 - 2.0 * b)
-				goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), e)),
-					meet.lerp(goal.origin, e) + Vector3(0, sin(e * PI) * 0.045, 0))
+				if it["oven"]:
+					# aus dem Ofen: erst gerade heraus, dann hoch
+					it["grab"] = clampf((float(it["grab_t"]) - TOUCH) / k.Ofen.OUT, 0.0, 1.0)
+					b = it["grab"]
+					goal = k.ofen.pull(from, goal, b)
+				else:
+					goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), e)),
+						meet.lerp(goal.origin, e) + Vector3(0, sin(e * PI) * 0.045, 0))
 				it["m"] = maxf(float(it["m"]), smoothstep(0.0, 0.8, b))
 				if b > 0.8 and not it["landed"]:
 					# kommt an: gibt mit seinem Gewicht kurz nach
@@ -391,7 +401,7 @@ func _handle(d: Dictionary, eye: Vector3) -> Array:
 		"drawer":
 			return [node, Vector3(0, 0, 0.52)]
 		"flap":
-			return [node, Vector3(0, 0.45, 0.08)]
+			return [node, Vector3(0, k.Ofen.RAIL_Y + 0.01, 0.08)]
 		"knob":
 			return [node, Vector3(0, 0, 0.045)]
 	if d["name"] == "η βρύση":
