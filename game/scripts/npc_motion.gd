@@ -1001,14 +1001,14 @@ func _keep_in_view(delta: float) -> void:
 	var tag_top := local.y + 0.08 * small - edge
 	var wish_top := local.y + (WISH_UP + _wish_h) * small - edge
 	var ease_in := 1.0 - exp(-9.0 * delta) if delta > 0.0 else 1.0
-	_down = lerpf(_down, clampf(tag_top if _wish_h == 0.0 or wish_top > SIGN_DOWN + 0.1 else wish_top, 0.0, SIGN_DOWN), ease_in)
+	_down = lerpf(_down, clampf(tag_top if _wish_h == 0.0 or wish_top > SIGN_DOWN + 0.03 else wish_top, 0.0, SIGN_DOWN), ease_in)
 	at -= cam.global_basis.y * _down
 	_seen.x = move_toward(_seen.x, 0.0 if tag_top > SIGN_DOWN + 0.1 else 1.0, delta * 6.0)
-	_seen.y = move_toward(_seen.y, 0.0 if wish_top > SIGN_DOWN + 0.1 else 1.0, delta * 6.0)
-	tag.scale = Vector3.ONE * lerpf(small, 1.0, 0.4 if small < 1.0 else 0.0)
+	_seen.y = move_toward(_seen.y, 0.0 if wish_top > SIGN_DOWN + 0.03 else 1.0, delta * 6.0)
+	tag.scale = Vector3.ONE * lerpf(small, 1.0, 0.25 if small < 1.0 else 0.0) * smoothstep(0.35, 0.8, deep) + Vector3.ONE * 0.001
 	tag.modulate.a = _seen.x
 	tag.outline_modulate.a = _seen.x
-	wish.scale = Vector3.ONE * small
+	wish.scale = Vector3.ONE * small * smoothstep(0.35, 0.8, deep) + Vector3.ONE * 0.001
 	wish.modulate.a = _seen.y
 	wish.outline_modulate.a = _seen.y
 	tag.global_position = at

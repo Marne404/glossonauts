@@ -193,7 +193,7 @@ func _shine() -> void:
 	for h in hands:
 		mats.append_array(h["mats"])
 	for m: ShaderMaterial in mats:
-		m.set_shader_parameter("emission", lerpf(lerpf(0.05, 0.3, _shade) if _outside else _glow, 0.03, _dark))
+		m.set_shader_parameter("emission", lerpf(lerpf(0.05, 0.75, _shade) if _outside else _glow, 0.03, _dark))
 
 
 ## Steht man im Garten gerade unter dem Baum oder im Schatten des Hauses? Fünfmal je Sekunde ein Strahl zur Sonne.
