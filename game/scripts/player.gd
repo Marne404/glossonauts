@@ -64,6 +64,8 @@ var _dip_v := 0.0
 var _lunge := Vector3.ZERO
 ## Vorbeugen (im Raum des Spielers): zum Umrühren ein Stück über den Tisch (kitchen_fx/umruehren.gd)
 var lean := Vector3.ZERO
+## Führt gerade jemand das Vorbeugen (jedes Bild neu setzen)? Sonst richtet sich der Blick von selbst weich auf.
+var leaning := false
 var _glow := 0.18
 var _outside := false
 var _dark := 0.0
@@ -219,6 +221,9 @@ func _process(delta: float) -> void:
 		pitch = clampf(pitch - look.y, -1.2, 1.2)
 		camera.rotation.x = pitch + nod
 	hand_time -= delta
+	if not leaning:
+		lean = lean.move_toward(Vector3.ZERO, delta * 0.9)
+	leaning = false
 	# leichtes Atmen und Mitschwingen beim Gehen
 	_t += delta
 	var walk := clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
