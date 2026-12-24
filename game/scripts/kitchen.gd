@@ -3165,7 +3165,11 @@ func _apply_snapshot(s: Dictionary) -> void:
 			elif is_new:
 				node.global_position = pos
 				node.global_rotation = rot
+			elif it.get("net_at") == pos and node.global_position.distance_squared_to(pos) < 0.000001 \
+					and absf(node.global_basis.get_rotation_quaternion().dot(Quaternion.from_euler(rot))) > 0.99999:
+				pass   # liegt still: nichts zu tun (in der Klasse kommen zehn Stände je Sekunde)
 			else:
+				it["net_at"] = pos
 				var tw := node.create_tween().set_parallel()
 				tw.tween_property(node, "global_position", pos, SYNC_INTERVAL)
 				tw.tween_property(node, "quaternion", Quaternion.from_euler(rot), SYNC_INTERVAL)
