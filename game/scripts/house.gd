@@ -835,6 +835,7 @@ func _unlock() -> String:
 		if unlocked.has(r["from"]) and n >= int(r["need"]):
 			unlocked[key] = true
 			got = key
+			k._house_dirty = true
 			save_progress()
 	return got
 
@@ -852,6 +853,7 @@ func may_open(who: int, index: int) -> bool:
 		return true
 	if open_all or (k.online_role == "host" and who == k.my_id):
 		unlocked[into] = true
+		k._house_dirty = true
 		save_progress()
 		return true
 	k._nope(who, "Η πόρτα είναι κλειδωμένη.", Rooms.ROOMS[into]["locked"])
@@ -871,9 +873,17 @@ func _changed(key: String) -> void:
 
 # ---------------------------------------------------------------- Benutzen (nur Host)
 
+## Klick auf das Ding id im Raum key als Wunsch: bei Schaltern gleich dazu, wie es danach sein soll („living/window=1“).
+func wish(key: String, id: String) -> String:
+	if Rooms.THINGS.has(id) and Rooms.THINGS[id].has("on") and state.has(key) and state[key].has(id):
+		return "%s/%s=%d" % [key, id, 0 if int(state[key][id]) > 0 else 1]
+	return "%s/%s" % [key, id]
+
+
 ## who klickt auf das Ding id im Raum key.
 func use(who: int, id: String) -> void:
-	var parts := id.split("/")
+	var want := id.get_slice("=", 1) if id.contains("=") else ""
+	var parts := id.get_slice("=", 0).split("/")
 	if parts.size() != 2:
 		return
 	var key := parts[0]
@@ -900,6 +910,8 @@ func use(who: int, id: String) -> void:
 		return
 	if _use_for_mission(who, key, what, uid, held):
 		return
+	if want != "" and state[key].has(what) and (int(state[key][what]) > 0) == (int(want) > 0):
+		return   # jemand hat im selben Moment gedrückt: es ist schon so, wie es sein soll
 	_use_freely(who, key, what, uid, held)
 
 
@@ -1431,7 +1443,7 @@ func apply_block(b: Dictionary) -> void:
 			for what in state[key]:
 				if st.has(what) and int(st[what]) != int(state[key][what]):
 					state[key][what] = int(st[what])
-					_show(key, what)
+					_show(key, what, not _synced)
 		var m = b.get("m", {}).get(key)
 		if m is Array and m.size() == 4:
 			mission[key] = clampi(int(m[0]), 0, Rooms.missions(key).size() - 1)

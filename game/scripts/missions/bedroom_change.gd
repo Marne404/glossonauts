@@ -266,6 +266,9 @@ func hands(delta: float) -> bool:
 			_undo()
 		else:
 			_change(delta)
+			if _sure and _u > 1.3:
+				# das Gereichte ist längst weggeräumt: nimmt jemand es wieder aus dem Schrank und legt es hin, sieht man es
+				house.fx_hides.erase(_id)
 	elif settled():
 		_before(delta)
 	_cloth(delta)

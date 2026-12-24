@@ -49,7 +49,7 @@ const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 const WashFx := preload("res://scripts/kitchen_fx/waschen.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
-const VERSION := 3
+const VERSION := 4
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
@@ -158,6 +158,12 @@ var _reset_asked := -100000
 ## Wie viele Zutaten zuletzt im Gericht waren (für Klang und Hüpfer, wenn eine dazukommt)
 var _done_count := 0
 var _ping_time := 0.0
+## Host: wer mit einer anderen Ausgabe des Spiels angeklopft hat (gehört nicht zur Klasse)
+var _refused := {}
+## Zählt mit, wie oft das Gericht neu begonnen hat: was da noch in der Luft ist, gehört nicht mehr dazu
+var _round := 0
+## Schüler: noch kein Stand angekommen. Der erste gilt sofort, ohne dass alle Türen aufschwingen
+var _fresh := true
 var _last_sent := ""
 
 
@@ -506,9 +512,11 @@ func _on_joined(id: int) -> void:
 	if online_role == "client":
 		_clear_items()
 	my_id = id
+	_refused.clear()
 	looks.clear()
 	_load_my_look()
 	if online_role == "client":
+		_fresh = true
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
 		net.send({"hello": true, "look": my_look, "v": VERSION}, 1)
 	hud.set_host(online_role != "client")
@@ -526,10 +534,12 @@ func _on_net_failed(reason: String) -> void:
 		if online_role == "host":
 			_drop_items_of(id)
 		_remove_peer(id)
-	if online_role == "client":
-		_clear_items()
+	var was_guest := online_role == "client"
 	online_role = ""
 	my_id = 1
+	if was_guest:
+		# allein geht es in einer frischen Küche weiter, nicht mit den Resten der Klasse (Teller fehlen, Häkchen von anderen)
+		reset()
 	looks.clear()
 	competitive = false
 	tug = {}
@@ -547,6 +557,7 @@ func _on_net_failed(reason: String) -> void:
 
 
 func _on_peer_left(id: int) -> void:
+	_refused.erase(id)
 	_drop_items_of(id)
 	_remove_peer(id)
 	# das Aussehen bleibt gespeichert: sein Name steht weiter an den Zutaten, die er hineingelegt hat
@@ -558,7 +569,11 @@ func _on_message(from: int, data: Dictionary) -> void:
 		if data.has("hello"):
 			if int(data.get("v", 1)) != VERSION:
 				# alte Seite noch offen: würde andere Türen sehen
-				net.send({"say": ["Άνοιξε ξανά τη σελίδα!", "Έχεις μια παλιά έκδοση του παιχνιδιού."]}, from)
+				_refused[from] = true
+				_refuse(from)
+				if data.has("v"):
+					# sie vergleicht die Ausgabe selbst und geht mit einer Meldung zurück ins Menü
+					net.send({"s": {"v": VERSION}}, from)
 				return
 			_house_dirty = true
 			looks[from] = People.clean(data.get("look"), from)
@@ -586,6 +601,9 @@ func _on_message(from: int, data: Dictionary) -> void:
 				peers[from]["pitch"] = clampf(float(data.get("n", 0.0)), -1.3, 1.3)
 		elif data.has("a") and peers.has(from):
 			perform(from, str(data["a"]), data.get("v"))
+		elif data.has("a") and _refused.has(from):
+			# ganz alte Seiten bleiben einfach stehen: bei jedem Klick noch einmal sagen, was zu tun ist
+			_refuse(from)
 	elif online_role == "client" and from == 1:
 		if data.has("s"):
 			if int(data["s"].get("v", 1)) != VERSION:
@@ -624,6 +642,10 @@ func _on_message(from: int, data: Dictionary) -> void:
 			_show_emote(int(data["emote"][0]), str(data["emote"][1]), int(data.get("to", 0)))
 		elif data.has("ev") and data["ev"] is Array and data["ev"].size() == 5:
 			_event(str(data["ev"][0]), _vec(data["ev"], 1), str(data["ev"][4]))
+
+
+func _refuse(who: int) -> void:
+	net.send({"say": ["Άνοιξε ξανά τη σελίδα!", "Έχεις μια παλιά έκδοση του παιχνιδιού."]}, who)
 
 
 # ---------------------------------------------------------------- Eingabe
@@ -783,7 +805,9 @@ func _interact(hit: Dictionary) -> void:
 		player.reach(hit.position)
 	match kind:
 		"door":
-			request("door", body.get_meta("door"))
+			# mit dem gewünschten Ergebnis: Klicken zwei zugleich (oder einer noch einmal, bevor die Antwort da ist), geht sie nicht gleich wieder zu
+			var i := int(body.get_meta("door"))
+			request("door", [i, not world.doors[i]["is_open"]])
 		"source":
 			request("take", str(body.get_meta("id")) + ("@rack" if body.has_meta("rack") else ""))
 		"loose":
@@ -810,7 +834,7 @@ func _interact(hit: Dictionary) -> void:
 					books.open_puzzle(house.puzzle)
 					_free_mouse()
 				var id:
-					request("use", "%s/%s" % [body.get_meta("room", ""), id])
+					request("use", house.wish(str(body.get_meta("room", "")), id))
 
 
 func _free_mouse() -> void:
@@ -1004,8 +1028,12 @@ func perform(who: int, action: String, value: Variant) -> void:
 	var uid := held_by(who)
 	match action:
 		"door":
-			if typeof(value) in [TYPE_INT, TYPE_FLOAT] and int(value) >= 0 and int(value) < world.doors.size():
-				var i := int(value)
+			# Nummer (umschalten) oder [Nummer, offen?]
+			var wish: Array = value if value is Array and value.size() == 2 else [value, null]
+			if typeof(wish[0]) in [TYPE_INT, TYPE_FLOAT] and int(wish[0]) >= 0 and int(wish[0]) < world.doors.size():
+				var i := int(wish[0])
+				if typeof(wish[1]) == TYPE_BOOL and wish[1] == world.doors[i]["is_open"]:
+					return   # schon geschehen, jemand war schneller
 				if not world.doors[i]["is_open"]:
 					if not house.may_open(who, i):
 						if who != my_id:
@@ -1096,6 +1124,7 @@ func recipe() -> Dictionary:
 func _set_recipe(i: int) -> void:
 	feier.stop_dish()
 	recipe_i = i
+	_round += 1
 	put_fx.cancel()
 	serving.cancel()
 	done.clear()
@@ -1808,7 +1837,10 @@ func _put_into(who: int, uid: int, vuid: int) -> void:
 	var at: Vector3 = World.BOWL_POS
 	if vuid != 0:
 		at = (items[vuid]["node"] as Node3D).global_position + Vector3(0, 0.05, 0)
+	var turn := _round
 	var arrive := func():
+		if turn != _round:
+			return
 		if vuid == 0:
 			_added(who, id)
 		else:
@@ -2249,6 +2281,7 @@ func reset() -> void:
 	put_fx.cancel()
 	feier.stop_dish()
 	feier.next()
+	_round += 1
 	serving.cancel()
 	_clear_items()
 	rack.fill(0)
@@ -2754,8 +2787,9 @@ func _set_mode(on: bool) -> void:
 	competitive = on
 	feier.next()
 	if on:
-		put_fx.cancel()
+		_round += 1
 		serving.cancel()
+		put_fx.cancel()
 		done.clear()
 		steps.clear()
 		for uid in items:
@@ -3117,7 +3151,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		doors_fx.set_sides(s["ds"])
 	for i in mini(s["d"].size(), world.doors.size()):
 		if world.doors[i]["is_open"] != s["d"][i]:
-			world.set_door(i, s["d"][i])
+			world.set_door(i, s["d"][i], _fresh)
 	# Teller im Gestell: fehlt seit eben einer, kommt der neue Teller in einer Hand von dort
 	var rack_from := -1
 	if s.get("rk") is Array:
@@ -3176,7 +3210,11 @@ func _apply_snapshot(s: Dictionary) -> void:
 			elif is_new:
 				node.global_position = pos
 				node.global_rotation = rot
+			elif it.get("net_at") == pos and node.global_position.distance_squared_to(pos) < 0.000001 \
+					and absf(node.global_basis.get_rotation_quaternion().dot(Quaternion.from_euler(rot))) > 0.99999:
+				pass   # liegt still: nichts zu tun (in der Klasse kommen zehn Stände je Sekunde)
 			elif not it.get("put", false):
+				it["net_at"] = pos
 				var tw := node.create_tween().set_parallel()
 				tw.tween_property(node, "global_position", pos, SYNC_INTERVAL)
 				tw.tween_property(node, "quaternion", Quaternion.from_euler(rot), SYNC_INTERVAL)
@@ -3211,6 +3249,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		steps = now_steps
 		_refresh_bowl()
 		_refresh_steps()
+	_fresh = false
 
 
 func _vec(a: Array, from: int) -> Vector3:
