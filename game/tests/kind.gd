@@ -603,6 +603,12 @@ func approach(goal: Dictionary) -> bool:
 						await click({"use": "bedroom/wardrobe"}, "Schrank", func(): return int(h.state["bedroom"]["wardrobe"]) == 1)
 					await wait(0.35)
 					break
+				var over := _open_drawer(pts[0], goal)
+				if over >= 0:
+					note("schließt", "die Schublade davor (%s)" % goal_name(goal))
+					await click({"door": over}, "Schublade zu", func(): return not k.world.doors[over]["is_open"])
+					await wait(0.5)
+					break
 				if edge:
 					note("UNERREICHBAR", "%s – davor: %s" % [goal_name(goal), blocks], true)
 					return false
@@ -628,6 +634,16 @@ func approach(goal: Dictionary) -> bool:
 			note("DANEBEN", "%s angepeilt, getroffen: %s" % [goal_name(goal), other], attempt > 1)
 			break
 	return false
+
+
+## Offene Schublade über dem Fach, in das man schauen will (-1 = keine)
+func _open_drawer(at: Vector3, goal: Dictionary) -> int:
+	for i in k.world.doors.size():
+		var d: Dictionary = k.world.doors[i]
+		var n: Vector3 = (d["nodes"][0]["node"] as Node3D).global_position
+		if d["type"] == "drawer" and d["is_open"] and goal.get("door", -1) != i and absf(n.x - at.x) < 0.6 and at.y < n.y and at.z < -2.8:
+			return i
+	return -1
 
 
 ## Ohne Maus: hindrehen, dann mit X weiterschalten, bis das Richtige gewählt ist

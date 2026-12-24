@@ -812,10 +812,10 @@ func _interact(hit: Dictionary) -> void:
 		# Doppelklick (machen viele Kinder überall): der zweite schließt nicht gleich wieder, was der erste geöffnet hat
 		var now := Time.get_ticks_msec()
 		var again: bool = body == _switched and now - _switched_ms < DOUBLE_CLICK
-		_switched = body
-		_switched_ms = now
 		if again:
 			return
+		_switched = body
+		_switched_ms = now
 	if kind == "door":
 		holding.open_door(my_id, int(body.get_meta("door")))
 	elif kind in ["source", "loose", "cutboard", "bowl", "player", "sink", "station", "use"]:
