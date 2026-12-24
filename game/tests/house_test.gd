@@ -226,6 +226,36 @@ func _init() -> void:
 	await wait(1.0)
 	check("ohne Auftrag liegt das Kissen auf dem Sofa", h.steps["living"].is_empty() and k.items.values().any(func(it): return it["id"] == "maxilari" and it["holder"] == 0))
 
+	# --- Auf Sofa, Bett und Beeten Abgelegtes bekommt man wieder (dort liegt der Klickbereich des Möbels darüber)
+	for c in [["living", "tilekontrol", "sofa", Vector3(0.5, 0.05, -0.2)], ["bedroom", "roucha_kokkina", "bed", Vector3(0.2, 0.3, 0.0)],
+			["garden", "potistiri", "flowers", Vector3(0.2, 0.0, 0.2)], ["garden", "potistiri", "soil", Vector3(-0.3, 0.0, 0.0)]]:
+		await hold("")
+		k.request("mission", [c[0], 3 if c[0] == "living" else 2])
+		k.player.global_position = Rooms.center(c[0])
+		await wait(0.4)
+		await hold(c[1])
+		await wait(0.2)
+		stand_at(c[0], c[2])
+		var on: Vector3 = h._place_of(c[0], c[2]) + c[3]
+		k.request("place", [on.x, on.y, on.z])
+		await wait(0.9)
+		var lies: Node3D = null
+		for it in k.items.values():
+			if it["id"] == c[1]:
+				lies = it["node"]
+		var got := false
+		for a in 8:
+			# von der Seite, an die man herankommt
+			k.player.global_position = Rooms.clamp_to_room(lies.global_position + Vector3(0, 0, 1.6).rotated(Vector3.UP, a * PI / 4.0), c[0], 0.4) * Vector3(1, 0, 1)
+			var d: Vector3 = lies.global_position + Vector3(0, 0.06, 0) - (k.player.global_position + Vector3(0, 1.6, 0))
+			k.player.rotation.y = atan2(-d.x, -d.z)
+			k.player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+			k.player.camera.rotation.x = k.player.pitch
+			await physics_frame
+			var hit: Dictionary = k.player.look_hit()
+			got = got or (not hit.is_empty() and hit.collider == lies)
+		check("%s auf %s: wieder zu greifen" % [c[1], c[2]], got)
+
 	# --- Zu früh und falsch
 	await hold("")
 	k.request("mission", ["bathroom", 0])

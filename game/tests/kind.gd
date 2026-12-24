@@ -30,6 +30,7 @@ var _shape := CapsuleShape3D.new()
 var _seen := {}
 var _shot_n := 0
 var _stuck_n := 0
+var _press_ms := 0
 # Wächter
 var _pos := Vector3.INF
 var _yaw := 0.0
@@ -706,6 +707,9 @@ func click(goal: Dictionary, what: String, done: Callable, right := false, patie
 
 
 func _press(right: bool) -> void:
+	while DisplayServer.get_name() == "headless" and Time.get_ticks_msec() - _press_ms < 320 and not twice:
+		await frame()   # (ohne Bild läuft das Spiel schneller als die Uhr: sonst gälte alles als Doppelklick)
+	_press_ms = Time.get_ticks_msec()
 	match mode:
 		"touch":
 			await _lift_finger()
@@ -915,7 +919,7 @@ func _busy(room: String) -> bool:
 
 
 func _nearest(room: String, things: Array) -> String:
-	return things[0]
+	return "npc" if mode == "keys" and things.has("npc") else str(things[0])
 
 
 ## Nach dem Lob: die Figur anklicken, damit der nächste Auftrag kommt (so sagt es die Karte)
