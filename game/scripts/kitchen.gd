@@ -231,9 +231,11 @@ func _ready() -> void:
 	books = Books.new()
 	add_child(books)
 	books.closed.connect(_recapture)
+	books.puzzle.k = self
+	books.puzzle.swap.connect(func(a: int, b: int, piece: int): request("puzzle", [a, b, piece]))
+	books.puzzle.pick.connect(func(i: int): request("puzzle_pick", i))
+	books.puzzle.holding.connect(func(piece: int): if online_role != "": request("puzzle_hold", piece))
 	books.sound.connect(func(id: String, gain: float): sfx.play(id, Vector3.INF, 0.08, gain))
-	books.swap.connect(func(a: int, b: int): request("puzzle", [a, b]))
-	books.pick.connect(func(i: int): request("puzzle_pick", i))
 	hud.hide_pick.connect(func(): request("hide", house.hide_game.is_empty()))
 	touch = TouchControls.new()
 	add_child(touch)
@@ -919,7 +921,6 @@ func house_changed(key: String) -> void:
 			_house_steps[key] = n
 	show_hide()
 	books.show_puzzle(house.puzzle)
-	house.rooms["living"].set_puzzle_picture(books.picture(house.puzzle))
 
 
 func show_hide() -> void:
@@ -1066,8 +1067,11 @@ func perform(who: int, action: String, value: Variant) -> void:
 			if who == my_id and typeof(value) == TYPE_BOOL:
 				house.set_hide(value)
 		"puzzle":
-			if value is Array and value.size() == 2:
-				house.puzzle_swap(who, int(value[0]), int(value[1]))
+			if value is Array and value.size() in [2, 3]:
+				house.puzzle_swap(who, int(value[0]), int(value[1]), int(value[2]) if value.size() == 3 else -1)
+		"puzzle_hold":
+			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+				_event_all("puzzle_hold", Vector3.ZERO, "%d:%d" % [who, int(value)])
 		"puzzle_pick":
 			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
 				house.puzzle_pick(int(value))
@@ -2336,6 +2340,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 		"found":
 			sfx.play("done", Vector3.INF, 0.0)
 			feier.confetti(at + Vector3(0, 0.1, 0), 36, 0.7)
+		"puzzle_hold":
+			house.puzzle_held(extra)
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -2368,7 +2374,7 @@ func _show_reach(who: int, point: Vector3) -> void:
 			player.kick(Vector3(-0.45, 0.75, -1.3))
 		else:
 			player.reach(point, 0.35)
-	elif peers.has(who):
+	elif peers.has(who) and not books.puzzle.visible:   # ganz nah am Puzzle würde der Arm alles verdecken, dort zeigt es der farbige Rand
 		peers[who]["reach"] = point
 		peers[who]["reach_time"] = 0.5
 
@@ -3027,6 +3033,9 @@ func _physics_process(delta: float) -> void:
 		word = ""
 	if kind == "sink" and not wash_fx.jobs.is_empty():
 		# das Wort stünde mitten auf dem, was gerade gewaschen wird
+		word = ""
+	if books.puzzle.visible:
+		# die Kamera fliegt noch vom Puzzle zurück
 		word = ""
 	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "use"]
 		or (kind == "station" and held_by(my_id) != 0))
