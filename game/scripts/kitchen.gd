@@ -48,7 +48,7 @@ const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 const WashFx := preload("res://scripts/kitchen_fx/waschen.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
-const VERSION := 3
+const VERSION := 4
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
@@ -155,6 +155,12 @@ var _reset_asked := -100000
 ## Wie viele Zutaten zuletzt im Gericht waren (für Klang und Hüpfer, wenn eine dazukommt)
 var _done_count := 0
 var _ping_time := 0.0
+## Host: wer mit einer anderen Ausgabe des Spiels angeklopft hat (gehört nicht zur Klasse)
+var _refused := {}
+## Zählt mit, wie oft das Gericht neu begonnen hat: was da noch in der Luft ist, gehört nicht mehr dazu
+var _round := 0
+## Schüler: noch kein Stand angekommen. Der erste gilt sofort, ohne dass alle Türen aufschwingen
+var _fresh := true
 var _last_sent := ""
 
 
@@ -496,6 +502,7 @@ func join_online(code: String) -> void:
 
 func _on_joined(id: int) -> void:
 	my_id = id
+	_refused.clear()
 	looks.clear()
 	_load_my_look()
 	if online_role == "client":
@@ -538,6 +545,7 @@ func _on_net_failed(reason: String) -> void:
 
 
 func _on_peer_left(id: int) -> void:
+	_refused.erase(id)
 	_drop_items_of(id)
 	_remove_peer(id)
 	# das Aussehen bleibt gespeichert: sein Name steht weiter an den Zutaten, die er hineingelegt hat
@@ -549,7 +557,11 @@ func _on_message(from: int, data: Dictionary) -> void:
 		if data.has("hello"):
 			if int(data.get("v", 1)) != VERSION:
 				# alte Seite noch offen: würde andere Türen sehen
-				net.send({"say": ["Άνοιξε ξανά τη σελίδα!", "Έχεις μια παλιά έκδοση του παιχνιδιού."]}, from)
+				_refused[from] = true
+				_refuse(from)
+				if data.has("v"):
+					# sie vergleicht die Ausgabe selbst und geht mit einer Meldung zurück ins Menü
+					net.send({"s": {"v": VERSION}}, from)
 				return
 			_house_dirty = true
 			looks[from] = People.clean(data.get("look"), from)
@@ -577,6 +589,9 @@ func _on_message(from: int, data: Dictionary) -> void:
 				peers[from]["pitch"] = clampf(float(data.get("n", 0.0)), -1.3, 1.3)
 		elif data.has("a") and peers.has(from):
 			perform(from, str(data["a"]), data.get("v"))
+		elif data.has("a") and _refused.has(from):
+			# ganz alte Seiten bleiben einfach stehen: bei jedem Klick noch einmal sagen, was zu tun ist
+			_refuse(from)
 	elif online_role == "client" and from == 1:
 		if data.has("s"):
 			if int(data["s"].get("v", 1)) != VERSION:
@@ -615,6 +630,10 @@ func _on_message(from: int, data: Dictionary) -> void:
 			_show_emote(int(data["emote"][0]), str(data["emote"][1]), int(data.get("to", 0)))
 		elif data.has("ev") and data["ev"] is Array and data["ev"].size() == 5:
 			_event(str(data["ev"][0]), _vec(data["ev"], 1), str(data["ev"][4]))
+
+
+func _refuse(who: int) -> void:
+	net.send({"say": ["Άνοιξε ξανά τη σελίδα!", "Έχεις μια παλιά έκδοση του παιχνιδιού."]}, who)
 
 
 # ---------------------------------------------------------------- Eingabe
