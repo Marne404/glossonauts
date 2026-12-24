@@ -137,6 +137,22 @@ func wild() -> void:
 	f.mark("von vorn")
 	k.reset()
 	await f.wait(2.0)
+	# eine andere geht mitten im Hinstellen und noch einmal, während sie die heiße Pfanne hält
+	for held in [false, true]:
+		k._peer(7)
+		k.peers[7]["pos"] = Vector3(3.4, 0, -2.6)
+		k.perform(7, "take", "tigani")
+		await f.wait(0.8)
+		k.perform(7, "place", [spot.x, spot.y, spot.z])
+		await f.wait(0.15 if not held else 0.8)
+		if held:
+			k.perform(7, "pick", k.items.keys()[-1])
+			await f.wait(0.3)
+		f.mark("Mitspielerin geht, " + ("haelt sie" if held else "stellt gerade hin"))
+		k._on_peer_left(7)
+		await f.wait(1.5)
+		k.reset()
+		await f.wait(0.3)
 
 
 func client() -> void:

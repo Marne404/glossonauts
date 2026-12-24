@@ -5,6 +5,7 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const Shower := preload("res://scripts/shower.gd")
 const AlarmClock := preload("res://scripts/alarm_clock.gd")
 const TapWater := preload("res://scripts/tap_water.gd")
 const HO := "res://assets/house/"
@@ -702,32 +703,20 @@ func _bathroom() -> void:
 		_block(Vector3(0.5, 0.3, 0.62), Vector3(-2.5, 0.15, 1.6))
 	_bb("beach/flip_flops", Vector3(0.55, 0, 2.55), 0.5, 0.3)
 	# Dusche mit Vorhang
-	var shower := _deco(KF + "shower.glb", SHOWER_AT, 0.0, 2.3)
-	for d in shower.find_children("door*", "", true, false):
-		(d as Node3D).visible = false
+	# (die Wand mit der Brause steht hinten, zum Zimmer hin ist sie offen)
+	var shower := _deco(KF + "shower.glb", SHOWER_AT, PI, 2.3)
+	Shower.cabin(shower)
 	_surfaces(shower)
 	_block(Vector3(1.2, 2.3, 1.2), SHOWER_AT + Vector3(0, 1.15, 0))
 	thing("shower", Vector3(1.24, 2.2, 1.24), SHOWER_AT + Vector3(0, 1.15, 0))
 	spots["shower"] = SHOWER_AT + Vector3(0, 1.2, 0)
-	var curtain := Node3D.new()
-	curtain.position = SHOWER_AT
-	add_child(curtain)
-	var cloth := StandardMaterial3D.new()
-	cloth.albedo_texture = _curtain_texture()
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cloth.roughness = 0.9
-	for side in 2:
-		var c := MeshInstance3D.new()
-		c.mesh = _wavy(1.26, 2.05)
-		c.material_override = cloth
-		c.position = Vector3(-0.63, 0.12, 0) if side == 0 else Vector3(0, 0.12, -0.65)
-		c.rotation.y = PI / 2.0 if side == 0 else 0.0
-		curtain.add_child(c)
-	_parts["curtain"] = curtain
+	# Vorhang, Wasser und Dampf (shower.gd)
+	var bath := Shower.new()
+	bath.position = SHOWER_AT
+	add_child(bath)
+	_parts["bath"] = bath
 	for s in [[Vector3(0.03, 0.03, 1.3), Vector3(-0.63, 2.19, 0)], [Vector3(1.3, 0.03, 0.03), Vector3(0, 2.19, -0.65)]]:
 		Items.box(self, s[0], SHOWER_AT + s[1], METAL.lightened(0.3))
-	_parts["steam"] = _steam(SHOWER_AT + Vector3(0, 2.1, 0), 0.5, 22)
-	_parts["rain"] = _rain(SHOWER_AT + Vector3(0, 2.0, 0))
 	var mat := _deco(HO + "bathmat.glb", Vector3(1.15, 0.004, 1.9), PI / 2.0, 0.95)
 	_surfaces(mat)
 	if _bb("office/plant_tall", Vector3(-2.6, 0, 0.6), 0.6, 1.0) == null:
@@ -735,83 +724,6 @@ func _bathroom() -> void:
 	_block(Vector3(0.4, 0.9, 0.4), Vector3(-2.6, 0.45, 0.6))
 	_picture(F + "pictureframe_small_C.gltf", Vector3(-1.2, 1.5, 2.93), PI, 0.5, "gata")
 
-
-## Vorhang: gewellter Stoff, Breite w, Höhe h, Unterkante bei y = 0.
-func _wavy(w: float, h: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var n := 42
-	for i in n:
-		for j in [[i, 0.0], [i + 1, 0.0], [i + 1, 1.0], [i, 0.0], [i + 1, 1.0], [i, 1.0]]:
-			var u: float = float(j[0]) / n
-			var x := (u - 0.5) * w
-			st.set_uv(Vector2(u, 1.0 - j[1]))
-			st.set_normal(Vector3(-cos(u * TAU * 7.0) * 0.75, 0, 1).normalized())
-			st.add_vertex(Vector3(x, j[1] * h, sin(u * TAU * 7.0) * 0.028))
-	return st.commit()
-
-
-func _curtain_texture() -> ImageTexture:
-	var img := Image.create(64, 64, true, Image.FORMAT_RGBA8)
-	for y in 64:
-		for x in 64:
-			var c := Color(0.98, 0.98, 0.99)
-			var p := Vector2(x % 16 - 7.5, (y + (8 if (x / 16) % 2 == 1 else 0)) % 16 - 7.5)
-			if p.length() < 4.2:
-				c = Color("58a6e0")
-			img.set_pixel(x, y, c)
-	img.generate_mipmaps()
-	return ImageTexture.create_from_image(img)
-
-
-func _steam(at: Vector3, radius: float, count: int) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	var m := SphereMesh.new()
-	m.radius = 0.07
-	m.height = 0.14
-	m.radial_segments = 8
-	m.rings = 4
-	var sm := Items.mat(Color(1, 1, 1, 0.2))
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.material = sm
-	p.mesh = m
-	p.amount = count
-	p.lifetime = 1.8
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	p.emission_sphere_radius = radius
-	p.direction = Vector3.UP
-	p.spread = 20.0
-	p.initial_velocity_min = 0.1
-	p.initial_velocity_max = 0.3
-	p.gravity = Vector3(0, 0.15, 0)
-	p.scale_amount_min = 0.5
-	p.scale_amount_max = 1.6
-	p.position = at
-	p.emitting = false
-	add_child(p)
-	return p
-
-
-func _rain(at: Vector3) -> CPUParticles3D:
-	var p := CPUParticles3D.new()
-	var m := BoxMesh.new()
-	m.size = Vector3(0.006, 0.06, 0.006)
-	var wm := Items.mat(Color(0.7, 0.88, 1.0, 0.7))
-	m.material = wm
-	p.mesh = m
-	p.amount = 50
-	p.lifetime = 0.55
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(0.22, 0.02, 0.22)
-	p.direction = Vector3.DOWN
-	p.spread = 3.0
-	p.initial_velocity_min = 2.4
-	p.initial_velocity_max = 2.9
-	p.gravity = Vector3(0, -4, 0)
-	p.position = at
-	p.emitting = false
-	add_child(p)
-	return p
 
 
 # ---------------------------------------------------------------- Ο κήπος
@@ -1139,10 +1051,9 @@ func show_state(what: String, v: int, instant := false) -> void:
 				water.snap(v == 1)
 			water.on = v == 1
 		"bathroom/shower":
-			(_parts["steam"] as CPUParticles3D).emitting = v == 1
-			(_parts["rain"] as CPUParticles3D).emitting = v == 1
+			(_parts["bath"] as Shower).set_water(v == 1)
 		"bathroom/curtain":
-			(_parts["curtain"] as Node3D).visible = v == 1
+			(_parts["bath"] as Shower).set_closed(v == 1, instant)
 		"garden/flowers":
 			var n := 0
 			for f in _parts["flowers"]:
