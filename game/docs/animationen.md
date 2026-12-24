@@ -14,6 +14,7 @@
 - **Dusche:** Vorhang (oben klar, unten Stoff mit dem Schatten dessen, der duscht), Wasser und Dampf in `scripts/shower.gd`; `PART=weit|eilig|falsch tools/film.sh shower`.
 - **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
+- **Apfelbaum und Äpfel im Korb:** `missions/garden_tree.gd` (`house.tree`), läuft bei jedem Auftrag; Filme: `CASE=fast|empty|peer|state|walk tools/film.sh garden_fruit`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
 
 ## Hände führen (Küche und überall sonst)

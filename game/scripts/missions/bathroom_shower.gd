@@ -282,7 +282,7 @@ func _add_foam(name_: String, balls: Array, parent: Node3D) -> void:
 func _make_towel() -> void:
 	var rows := 14
 	var cols := 40
-	var r := 0.385                 # über den Haaren
+	var r := 0.405                 # über den Haaren
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uv := PackedVector2Array()
