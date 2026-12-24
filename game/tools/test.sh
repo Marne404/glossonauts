@@ -6,7 +6,7 @@ export TMPDIR=${TMPDIR:-$HOME/.cache/glossonauts-tmp}; mkdir -p "$TMPDIR"
 for t in "$@"; do
 	while :; do for i in 1 2 3; do exec 8> "/tmp/glosso-test-$i"; flock -n 8 && break 2; done; sleep 1; done
 	log=$(mktemp)
-	fix=""; [[ $t == figur_test || $t == chaos_test ]] && fix="--fixed-fps 30"
+	fix=""; [[ $t == figur_test || $t == chaos_test || $t == spuren_test ]] && fix="--fixed-fps 30"
 	timeout "${LIMIT:-400}" godot --headless $fix --path . -s "res://tests/$t.gd" > "$log" 2>&1 8>&-; rc=$?
 	grep -A3 -E '^FAIL|SCRIPT ERROR|Parse Error' "$log" | head -40
 	n=$(grep -cE '^FAIL|SCRIPT ERROR|Parse Error' "$log")

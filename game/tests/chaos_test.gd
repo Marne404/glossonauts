@@ -14,12 +14,13 @@ class Watch extends Logger:
 	var seen := {}
 	var lately: Array[String] = []
 	func _log_error(_function: String, file: String, line: int, code: String, rationale: String, _notify: bool, type: int, trace: Array[ScriptBacktrace]) -> void:
-		if type == ERROR_TYPE_WARNING:
+		# (der Motor räumt ein Material vor dem Ding weg, das es trug: nur ein Hinweis)
+		if type == ERROR_TYPE_WARNING or file.ends_with("material_storage.cpp"):
 			return
 		var where := "%s:%d" % [file, line]
 		for b in trace:
 			if b.get_frame_count() > 0:
-				where = "%s:%d %s" % [b.get_frame_file(0), b.get_frame_line(0), b.get_frame_function(0)]
+				where = " < ".join(PackedStringArray(range(mini(b.get_frame_count(), 4)).map(func(n): return "%s:%d %s" % [b.get_frame_file(n).get_file(), b.get_frame_line(n), b.get_frame_function(n)])))
 		var id := "%s | %s" % [where, rationale if rationale != "" else code]
 		if not seen.has(id):
 			seen[id] = [0, lately.slice(-14)]
@@ -254,6 +255,8 @@ func _teacher() -> void:
 ## Ein Kind tut etwas: an seinem Gerät (kk), oder erfunden beim Host (fake).
 func _child(kk: Node3D, who: int, fake: bool) -> void:
 	var act := func(what: String, value: Variant = null) -> void:
+		if what == "take" and kk.sources.has(value) and kk.sources[value].global_position.y < -5.0:
+			return   # gerade nicht da (im Schrank fehlt, was sie anhat): das lässt sich nicht anklicken
 		_log("%d %s %s" % [who, what, "" if value == null else str(value)])
 		if fake:
 			kk.perform(who, what, value)
@@ -517,7 +520,7 @@ func _stuck(kk: Node3D, name_: String) -> Array:
 	var hh: Node3D = kk.house
 	say.call(hh._acts.is_empty(), "Handgriffe der Figuren laufen noch")
 	for id in hh.fx_hides:
-		say.call(hh.fx.values().any(func(f): return f.prop_id == id or f.get("_hidden") == id), id + " bleibt unsichtbar")
+		say.call(kk.items.values().all(func(it): return it["id"] != id or it["holder"] != 0), id + " bleibt unsichtbar")
 	for key in hh.npcs:
 		var sc: Scout = hh.npcs[key]["scout"]
 		var now := _arm_pose(sc)
