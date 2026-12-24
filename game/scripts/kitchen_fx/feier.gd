@@ -312,7 +312,7 @@ func _cheer() -> void:
 	var n := 0
 	for id in k.peers:
 		var scout: Scout = k.peers[id]["scout"]
-		if not scout.visible or Rooms.room_at(scout.position) != "kitchen":
+		if not k.house.sees(scout.position) or Rooms.room_at(scout.position) != "kitchen":
 			continue
 		var won: bool = best.is_empty() or best.has(id)
 		var tw := scout.create_tween()
