@@ -551,6 +551,7 @@ static func bake(node: Node3D, single := false) -> Node3D:
 	for key in tools:
 		(tools[key] as SurfaceTool).commit(mesh_out)
 		mesh_out.surface_set_material(mesh_out.get_surface_count() - 1, key)
+	mesh_out.set_meta("baked", true)
 	var one := MeshInstance3D.new()
 	one.mesh = mesh_out
 	node.add_child(one)
@@ -579,7 +580,8 @@ static func _simple(m: Mesh, surface: int, color: Color, plain: bool) -> ArrayMe
 	arr[Mesh.ARRAY_COLOR] = col if plain or src[Mesh.ARRAY_COLOR] == null else src[Mesh.ARRAY_COLOR]
 	var out := ArrayMesh.new()
 	out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	if not m is PrimitiveMesh:
+	# (frisch Zusammengebackenes kommt nie wieder: gemerkt würde es nur den Speicher füllen)
+	if not m is PrimitiveMesh and not m.has_meta("baked"):
 		_flat[key] = out
 	return out
 

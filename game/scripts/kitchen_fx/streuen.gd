@@ -94,7 +94,7 @@ var _hide := Transform3D(Basis.from_scale(Vector3.ONE * 0.0001), Vector3.ZERO)
 ## Beginnt die Animation auf diesem Gerät. extra = "wer|Ding|Zutat|Blickrichtung|Gefäß (0 = auf dem Tisch)"
 static func play(kitchen: Node3D, at: Vector3, extra: String) -> void:
 	var p := extra.split("|")
-	if p.size() != 5 or not kitchen.items.has(int(p[1])) or not ARRIVE.has(p[2]):
+	if p.size() != 5 or int(p[4]) != 0 and not kitchen.items.has(int(p[4])) or not kitchen.items.has(int(p[1])) or not ARRIVE.has(p[2]):
 		return
 	var fx := new()
 	fx.k = kitchen
@@ -296,13 +296,13 @@ func _let_go() -> void:
 ## Das Schild „το μπολ“ hängt genau dort, wo geschüttelt wird: solange unsichtbar.
 func _cover(on: bool, delta := 1.0) -> void:
 	if on:
-		_covering[get_instance_id()] = true
+		_covering[get_instance_id()] = k
 	else:
 		_covering.erase(get_instance_id())
 	if k == null or not is_instance_valid(k.world) or not is_instance_valid(k.world.dish_label):
 		return
 	var label: Label3D = k.world.dish_label
-	var a := move_toward(label.modulate.a, 0.0 if on or not _covering.is_empty() else 1.0, delta * 5.0)
+	var a := move_toward(label.modulate.a, 0.0 if _covering.values().has(k) else 1.0, delta * 5.0)
 	if a != label.modulate.a:
 		label.modulate.a = a
 		label.outline_modulate.a = a

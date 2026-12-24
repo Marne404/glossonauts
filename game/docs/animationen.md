@@ -15,6 +15,7 @@
   Film: `PART=toast,fries,pizza,quatsch tools/film.sh k_anrichten` (`PEER=1` andere Figur, `CLIENT=1|2` Bild einer Mitspielerin über eine gedachte Leitung).
 - **Backofen:** `kitchen_fx/ofen.gd` (Klappe, Licht, Blech hinein/heraus, Küchenuhr, Dampf) und `ofen_pizza.gd` + `shaders/pizza.gdshader` (ein Mesh kennt
   roh und gebacken, `bake` 0…1). Alles folgt auf jedem Gerät aus Schalter, Klappe, `cook` und `cooked`. Film: `PART="full early empty careless leave" tools/film.sh k_ofen`.
+- **Uhr mit Ring und Sekunden** (Herd und Ofen): `kitchen_fx/garuhr.gd`.
 - **Herd:** `kitchen_fx/herd.gd` (Pfanne, Platten, Garen, Uhr) folgt nur dem Zustand; den Inhalt der Pfanne baut `herd.food()` statt `Dish.in_vessel`,
   weil er stufenlos gar wird (`shaders/cooking.gdshader`). Film: `PART=toast|fries|early|wild|client tools/film.sh k_herd`.
   Waschen: `scripts/kitchen_fx/waschen.gd` – jedes Gerät rechnet die Bewegung selbst (Ereignis „wash“ mit wer|uid, der Abgleich lässt das Ding solange
@@ -115,6 +116,8 @@ holding.release(who)                           # früher loslassen
 - `PART=sofa tools/film.sh figur` filmt nur den Körper (sofa, bed, shower, moods, sitmoods, greet, round; `CAM=…` für eine eigene Kamera).
 - `tools/test.sh house_test abbruch_test …` (Warteschlange, zeigt nur Fehler; `ONLY=living/nap` für einen einzigen Auftrag). `abbruch_test` reißt Aufträge
   mittendrin ab und prüft, dass nichts liegen bleibt.
+- **Unterbrechungen:** `tools/test.sh spuren_test` (gezielte Fälle) und `chaos_test` (Zufall: zwei Geräte und erfundene Kinder; `SEED=3 ROUNDS=1 LONG=60 VERBOSE=1`).
+  Übergeben oder nur hingelegt? `given("petseta")` in `mission_fx.gd` fragen, nicht nur `busy` und `holder == 0`.
 - Tests: `house_test.gd` (Aufträge), `figur_test.gd` (Körper: kommt an, geht um Möbel, nichts springt; mit `--fixed-fps 30`), `kitchen_logic_test.gd`, `kitchen_click_test.gd`, `hitbox_test.gd`, `input_test.gd`,
   `net_test.gd` (Mehrspieler, Aufruf steht oben in der Datei). Neue Dateien mit `class_name` oder neue Assets: vorher `godot --headless --path . --import`.
 - Modelle und Räume: `tools/film.sh haus_raeume` (Rundblick und Messung), `haus_nah` (jedes Ding, jeder Zustand; `ROOMS=garden SHOTS="Baum,Korb"`),
@@ -123,4 +126,4 @@ holding.release(who)                           # früher loslassen
 - **Umrühren:** `scripts/kitchen_fx/umruehren.gd` (Löffel, Hände, Klang) und `ruehrbahn.gd` (Weg, Spuren, Joghurtfläche mit `shaders/yogurt.gdshader`).
   Wohin Obst und Krümel purzeln, ist vorher ausgerechnet: ändern sich in `dish.gd` Anzahl oder Reihenfolge der Stücke von Obstsalat oder Tzatziki oder
   der Weg des Löffels, einmal `tools/ruehren_backen.gd` laufen lassen (Aufruf steht oben in der Datei). Film: `PART=tour tools/film.sh k_umruehren`,
-  Test: `tools/test.sh umruehren_test`. `player.lean` beugt den eigenen Blick kurz vor (zurück auf `Vector3.ZERO` stellen!).
+  Test: `tools/test.sh umruehren_test`. `player.lean` beugt den eigenen Blick kurz vor (jedes Bild neu setzen, dazu `player.leaning = true`; danach richtet er sich von selbst auf).

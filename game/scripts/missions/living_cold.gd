@@ -164,6 +164,7 @@ func step_done(i: int, _who: int, _item: String) -> void:
 			# gerade dazugekommen: die Decke liegt schon
 			_c = 20.0
 			_said = 9
+			_park(true)
 
 
 func finish() -> void:
@@ -353,6 +354,12 @@ func _air(q: Mesh, amount: int, life: float, color: Color, s0: float, s1: float)
 	p.color_ramp = g
 	add_child(p)
 	return p
+
+
+## Draußen steht tick() still: dort hört man den Wind nicht.
+func _process(_delta: float) -> void:
+	if _hiss.playing and not is_visible_in_tree():
+		_hiss.stop()
 
 
 func _tick_air(_delta: float) -> void:

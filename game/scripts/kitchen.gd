@@ -49,7 +49,7 @@ const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 const WashFx := preload("res://scripts/kitchen_fx/waschen.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
-const VERSION := 3
+const VERSION := 4
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
@@ -158,6 +158,12 @@ var _reset_asked := -100000
 ## Wie viele Zutaten zuletzt im Gericht waren (für Klang und Hüpfer, wenn eine dazukommt)
 var _done_count := 0
 var _ping_time := 0.0
+## Host: wer mit einer anderen Ausgabe des Spiels angeklopft hat (gehört nicht zur Klasse)
+var _refused := {}
+## Zählt mit, wie oft das Gericht neu begonnen hat: was da noch in der Luft ist, gehört nicht mehr dazu
+var _round := 0
+## Schüler: noch kein Stand angekommen. Der erste gilt sofort, ohne dass alle Türen aufschwingen
+var _fresh := true
 var _last_sent := ""
 
 
@@ -479,7 +485,7 @@ func _on_touch_mode(on: bool) -> void:
 	hud.set_touch_mode(on)
 	if on:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif not hud.menu.visible:
+	elif not _blocked():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -503,11 +509,14 @@ func join_online(code: String) -> void:
 
 
 func _on_joined(id: int) -> void:
+	if online_role == "client":
+		_clear_items()
 	my_id = id
+	_refused.clear()
 	looks.clear()
 	_load_my_look()
 	if online_role == "client":
-		_clear_items()
+		_fresh = true
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
 		net.send({"hello": true, "look": my_look, "v": VERSION}, 1)
 	hud.set_host(online_role != "client")
@@ -525,10 +534,12 @@ func _on_net_failed(reason: String) -> void:
 		if online_role == "host":
 			_drop_items_of(id)
 		_remove_peer(id)
-	if online_role == "client":
-		_clear_items()
+	var was_guest := online_role == "client"
 	online_role = ""
 	my_id = 1
+	if was_guest:
+		# allein geht es in einer frischen Küche weiter, nicht mit den Resten der Klasse (Teller fehlen, Häkchen von anderen)
+		reset()
 	looks.clear()
 	competitive = false
 	tug = {}
@@ -546,6 +557,7 @@ func _on_net_failed(reason: String) -> void:
 
 
 func _on_peer_left(id: int) -> void:
+	_refused.erase(id)
 	_drop_items_of(id)
 	_remove_peer(id)
 	# das Aussehen bleibt gespeichert: sein Name steht weiter an den Zutaten, die er hineingelegt hat
@@ -557,7 +569,11 @@ func _on_message(from: int, data: Dictionary) -> void:
 		if data.has("hello"):
 			if int(data.get("v", 1)) != VERSION:
 				# alte Seite noch offen: würde andere Türen sehen
-				net.send({"say": ["Άνοιξε ξανά τη σελίδα!", "Έχεις μια παλιά έκδοση του παιχνιδιού."]}, from)
+				_refused[from] = true
+				_refuse(from)
+				if data.has("v"):
+					# sie vergleicht die Ausgabe selbst und geht mit einer Meldung zurück ins Menü
+					net.send({"s": {"v": VERSION}}, from)
 				return
 			_house_dirty = true
 			looks[from] = People.clean(data.get("look"), from)
@@ -585,6 +601,9 @@ func _on_message(from: int, data: Dictionary) -> void:
 				peers[from]["pitch"] = clampf(float(data.get("n", 0.0)), -1.3, 1.3)
 		elif data.has("a") and peers.has(from):
 			perform(from, str(data["a"]), data.get("v"))
+		elif data.has("a") and _refused.has(from):
+			# ganz alte Seiten bleiben einfach stehen: bei jedem Klick noch einmal sagen, was zu tun ist
+			_refuse(from)
 	elif online_role == "client" and from == 1:
 		if data.has("s"):
 			if int(data["s"].get("v", 1)) != VERSION:
@@ -623,6 +642,10 @@ func _on_message(from: int, data: Dictionary) -> void:
 			_show_emote(int(data["emote"][0]), str(data["emote"][1]), int(data.get("to", 0)))
 		elif data.has("ev") and data["ev"] is Array and data["ev"].size() == 5:
 			_event(str(data["ev"][0]), _vec(data["ev"], 1), str(data["ev"][4]))
+
+
+func _refuse(who: int) -> void:
+	net.send({"say": ["Άνοιξε ξανά τη σελίδα!", "Έχεις μια παλιά έκδοση του παιχνιδιού."]}, who)
 
 
 # ---------------------------------------------------------------- Eingabe
@@ -799,7 +822,9 @@ func _interact(hit: Dictionary) -> void:
 		player.reach(hit.position)
 	match kind:
 		"door":
-			request("door", body.get_meta("door"))
+			# mit dem gewünschten Ergebnis: Klicken zwei zugleich (oder einer noch einmal, bevor die Antwort da ist), geht sie nicht gleich wieder zu
+			var i := int(body.get_meta("door"))
+			request("door", [i, not world.doors[i]["is_open"]])
 		"source":
 			request("take", str(body.get_meta("id")) + ("@rack" if body.has_meta("rack") else ""))
 		"loose":
@@ -826,7 +851,7 @@ func _interact(hit: Dictionary) -> void:
 					books.open_puzzle(house.puzzle)
 					_free_mouse()
 				var id:
-					request("use", "%s/%s" % [body.get_meta("room", ""), id])
+					request("use", house.wish(str(body.get_meta("room", "")), id))
 
 
 func _free_mouse() -> void:
@@ -870,6 +895,7 @@ func _find_key_hit() -> Dictionary:
 func _key_put_down() -> void:
 	if not held_by(my_id):
 		return
+	_key_hit = _find_key_hit()
 	if not _key_hit.is_empty() and str(_key_hit.collider.get_meta("kind", "")) in ["bowl", "player"]:
 		_put_down_at(_key_hit)
 		return
@@ -1019,8 +1045,12 @@ func perform(who: int, action: String, value: Variant) -> void:
 	var uid := held_by(who)
 	match action:
 		"door":
-			if typeof(value) in [TYPE_INT, TYPE_FLOAT] and int(value) >= 0 and int(value) < world.doors.size():
-				var i := int(value)
+			# Nummer (umschalten) oder [Nummer, offen?]
+			var wish: Array = value if value is Array and value.size() == 2 else [value, null]
+			if typeof(wish[0]) in [TYPE_INT, TYPE_FLOAT] and int(wish[0]) >= 0 and int(wish[0]) < world.doors.size():
+				var i := int(wish[0])
+				if typeof(wish[1]) == TYPE_BOOL and wish[1] == world.doors[i]["is_open"]:
+					return   # schon geschehen, jemand war schneller
 				if not world.doors[i]["is_open"]:
 					if not house.may_open(who, i):
 						if who != my_id:
@@ -1111,6 +1141,7 @@ func recipe() -> Dictionary:
 func _set_recipe(i: int) -> void:
 	feier.stop_dish()
 	recipe_i = i
+	_round += 1
 	put_fx.cancel()
 	serving.cancel()
 	done.clear()
@@ -1245,6 +1276,8 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 		t += dt
 		end = next
 		flight = t
+	if normal == Vector3.ZERO:
+		normal = Vector3.UP   # der Wurf begann schon in etwas drin
 	var speed := (v + g * flight).length()
 	it["holder"] = 0
 	it["busy"] = true
@@ -1695,6 +1728,8 @@ func _cut(who: int, uid: int) -> void:
 		node.quaternion = q0.slerp(Quaternion.IDENTITY, t), 0.0, 1.0, Chopping.LAND).set_trans(Tween.TRANS_SINE)
 	tw.tween_interval(Chopping.seconds(it["id"]) - Chopping.LAND)
 	tw.tween_callback(func():
+		if not items.has(uid):
+			return
 		_set_cut(it, true)
 		it["busy"] = false
 		it["cutting"] = false
@@ -1824,7 +1859,10 @@ func _put_into(who: int, uid: int, vuid: int) -> void:
 	var at: Vector3 = World.BOWL_POS
 	if vuid != 0:
 		at = (items[vuid]["node"] as Node3D).global_position + Vector3(0, 0.05, 0)
+	var turn := _round
 	var arrive := func():
+		if turn != _round:
+			return
 		if vuid == 0:
 			_added(who, id)
 		else:
@@ -2265,6 +2303,7 @@ func reset() -> void:
 	put_fx.cancel()
 	feier.stop_dish()
 	feier.next()
+	_round += 1
 	serving.cancel()
 	_clear_items()
 	rack.fill(0)
@@ -2461,6 +2500,7 @@ func _restyle(it: Dictionary) -> void:
 	old.queue_free()
 	var visual := Items.visual(id, it["cut"])
 	visual.transform = was
+	visual.scale = Vector3.ONE * float(it.get("vs", 1.0))   # nicht mitten im Nachfedern stehen bleiben (_squash)
 	it["visual"] = visual
 	it["node"].add_child(visual)
 	if house != null:
@@ -2503,6 +2543,9 @@ func _remove_item(uid: int) -> void:
 
 
 func _clear_items() -> void:
+	put_fx.cancel()
+	mixing.cancel()
+	serving.cancel()
 	for uid in items.keys():
 		_remove_item(uid)
 
@@ -2766,6 +2809,9 @@ func _set_mode(on: bool) -> void:
 	competitive = on
 	feier.next()
 	if on:
+		_round += 1
+		serving.cancel()
+		put_fx.cancel()
 		done.clear()
 		steps.clear()
 		for uid in items:
@@ -2959,8 +3005,6 @@ func _process(delta: float) -> void:
 		if it.has("fly"):
 			_fly_ball(uid, delta)
 		var held: bool = it["holder"] != 0 and not it["busy"]
-		if Ing.is_vessel(it["id"]) and it["id"] != "tigani":
-			_cook_fx(it)
 		# Was in einer Schublade liegt, fährt mit ihr mit
 		var carrier = it.get("carrier")
 		if carrier != null and not held and not it["busy"]:
@@ -3026,30 +3070,6 @@ func _aim_stream() -> void:
 	world.stream_stop = wash_fx.stream_stop(stop)
 
 
-## „Περίμενε… 4“ am Ofen, solange gebacken wird (bei allen); Dampf und alles andere: ofen.gd, Pfanne: herd.gd
-func _cook_fx(it: Dictionary) -> void:
-	var node: Node3D = it["node"]
-	var cooking: bool = it["cooking"]
-	var station := World.station_at(node.global_position)
-	var wait = it.get("wait")
-	if not cooking:
-		if wait != null and is_instance_valid(wait):
-			(wait as Node).queue_free()
-			it["wait"] = null
-		return
-	if wait == null or not is_instance_valid(wait):
-		wait = World.label(self, "", Vector3.ZERO, 0.0009)
-		(wait as Label3D).no_depth_test = true
-		(wait as Label3D).fixed_size = true
-		(wait as Label3D).modulate = UIIcons.SUN_LIGHT
-		it["wait"] = wait
-	var left := ceili((1.0 - float(it["cook"])) * float(cook_seconds.get(station, 6.0)))
-	(wait as Label3D).text = "Περίμενε… %d" % maxi(left, 1)
-	# im Ofen steht das Blech hinter der Scheibe: die Zahl steht dann vorn unter dem Fenster
-	(wait as Label3D).position = node.global_position + Vector3(0, 0.3, 0) if station != "oven" \
-		else World.STOVE_POS + Vector3(0, 0.08, 0.56)
-
-
 ## Nur das angeschaute Ding zeigt sein Wort (nur Griechisch).
 func _physics_process(delta: float) -> void:
 	var hit: Dictionary
@@ -3061,6 +3081,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		# unter einem Fenster oder dem Menü steht kein Wort im Raum
 		hit = player.look_hit() if not _blocked() else {}
+		_key_hit = {}
 		player.aim_point = Vector3.INF
 		hud.aim_at(Vector2.INF)
 	var word := ""
@@ -3083,6 +3104,9 @@ func _physics_process(delta: float) -> void:
 		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))
 	_hover_obj = hit.collider if word != "" else null
+	# solange die eigene Hand gießt, schneidet oder streut, stünde das Wort mitten im Handgriff
+	if holding.at_work(my_id):
+		word = ""
 	aim_word.aim(word, hit)
 
 
@@ -3157,7 +3181,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		doors_fx.set_sides(s["ds"])
 	for i in mini(s["d"].size(), world.doors.size()):
 		if world.doors[i]["is_open"] != s["d"][i]:
-			world.set_door(i, s["d"][i])
+			world.set_door(i, s["d"][i], _fresh)
 	# Teller im Gestell: fehlt seit eben einer, kommt der neue Teller in einer Hand von dort
 	var rack_from := -1
 	if s.get("rk") is Array:
@@ -3216,7 +3240,11 @@ func _apply_snapshot(s: Dictionary) -> void:
 			elif is_new:
 				node.global_position = pos
 				node.global_rotation = rot
+			elif it.get("net_at") == pos and node.global_position.distance_squared_to(pos) < 0.000001 \
+					and absf(node.global_basis.get_rotation_quaternion().dot(Quaternion.from_euler(rot))) > 0.99999:
+				pass   # liegt still: nichts zu tun (in der Klasse kommen zehn Stände je Sekunde)
 			elif not it.get("put", false):
+				it["net_at"] = pos
 				var tw := node.create_tween().set_parallel()
 				tw.tween_property(node, "global_position", pos, SYNC_INTERVAL)
 				tw.tween_property(node, "quaternion", Quaternion.from_euler(rot), SYNC_INTERVAL)
@@ -3251,6 +3279,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		steps = now_steps
 		_refresh_bowl()
 		_refresh_steps()
+	_fresh = false
 
 
 func _vec(a: Array, from: int) -> Vector3:

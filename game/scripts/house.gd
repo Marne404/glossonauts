@@ -39,6 +39,8 @@ const PuzzleBoard := preload("res://scripts/puzzle_board.gd")
 ## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
 const TALK_AFTER := 1500
 const TALK_CARD := 900
+## Hauswand zum Garten im Browser (siehe _calm_outside)
+const OUTSIDE_TINT := Color(0.81, 0.81, 0.82)
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
 const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
@@ -183,11 +185,59 @@ func _wall_piece(model: String, x: float, z: float, yaw: float, who: Array, wide
 	var n := _model(R + model + ".gltf", Vector3(x, 0, z), yaw, Vector3(wide, 1, 1))
 	_retex(n, load(R + "room_texture.png"))
 	_walls.append([n, who])
+	if who.has("garden"):
+		for m in n.find_children("*", "MeshInstance3D", true, false):
+			_calm_outside(m)
 	return n
 
 
 func _post(x: float, z: float, who: Array) -> void:
-	_walls.append([Items.box(self, Vector3(0.51, 4.0, 0.51), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91)), who])
+	var box := Items.box(self, Vector3(0.51, 4.0, 0.51), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91))
+	_walls.append([box, who])
+	if who.has("garden"):
+		_calm_outside(box)
+
+
+## Hauswand zum Garten: In der Sonne brennt das Weiß im Browser aus (man sieht weder Leisten noch Schatten). Die Flächen nach
+## draußen bekommen deshalb ein ruhigeres Weiß; innen bleibt die Wand, wie sie ist.
+func _calm_outside(mi: MeshInstance3D) -> void:
+	if not is_web_look():
+		return
+	var out := ArrayMesh.new()
+	var turn := mi.global_basis
+	var mats: Array = []
+	for i in mi.mesh.get_surface_count():
+		var mat := mi.get_active_material(i) as BaseMaterial3D
+		var arrays := mi.mesh.surface_get_arrays(i)
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if index.is_empty():
+			index = PackedInt32Array(range(normals.size()))
+		var inner := PackedInt32Array()
+		var outer := PackedInt32Array()
+		for t in range(0, index.size(), 3):
+			var n := turn * (normals[index[t]] + normals[index[t + 1]] + normals[index[t + 2]])
+			var out_there := n.normalized().z > 0.3
+			for j in 3:
+				if out_there:
+					outer.append(index[t + j])
+				else:
+					inner.append(index[t + j])
+		for side in 2:
+			var faces := outer if side == 1 else inner
+			if faces.is_empty():
+				continue
+			arrays[Mesh.ARRAY_INDEX] = faces
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			var m := mat
+			if side == 1:
+				m = mat.duplicate() as BaseMaterial3D
+				m.albedo_color = mat.albedo_color * OUTSIDE_TINT
+			mats.append(m)
+	mi.mesh = out
+	mi.material_override = null
+	for i in mats.size():
+		mi.set_surface_override_material(i, mats[i])
 
 
 ## Wand mit Türöffnung (1,6 m breit bei `door`, 2,8 m hoch) von a bis b; flat: sie läuft in x-Richtung.
@@ -305,7 +355,7 @@ func _make_npc(key: String) -> void:
 	# Sprechblase: der Wunsch steht über dem Kopf, bis er erfüllt ist
 	var wish := label(holder, "", Vector3(0, 2.2, 0), 0.0032)
 	wish.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	wish.width = 760.0
+	wish.width = 940.0
 	wish.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	var body := solid(holder, Vector3(0.75, 1.6, 0.6), Vector3(0, 0.8, 0), "use", L_PEER)
 	body.set_meta("id", "npc")
@@ -417,6 +467,8 @@ func _fx_tick(key: String, delta: float) -> void:
 			(fx[key] as MissionFx).end()
 			npcs[key]["motion"].release()
 			(fx[key] as Node).queue_free()
+			# der Handgriff gehörte zum alten Auftrag (sonst wäscht sich die Figur mit leeren Händen weiter und jeder Klick verfällt)
+			_acts = _acts.filter(func(a): return a["room"] != key)
 		var path := "res://scripts/missions/%s_%s.gd" % [key, current(key)["key"]]
 		var f: MissionFx = (load(path) if ResourceLoader.exists(path) else MissionFx).new()
 		f.house = self
@@ -640,11 +692,6 @@ func current(key: String) -> Dictionary:
 	return Rooms.missions(key)[int(mission[key])]
 
 
-## Karte: Schritte, wie hud.gd sie kennt
-func done_steps(key: String) -> Dictionary:
-	return steps[key]
-
-
 func _current_step(key: String) -> int:
 	var m := current(key)
 	for i in m["steps"].size():
@@ -669,6 +716,7 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	_turn[key] = int(_turn.get(key, 0)) + 1
 	steps[key] = {}
 	finished[key] = false
+	_acts = _acts.filter(func(a): return a["room"] != key)
 	var m := current(key)
 	var n: Dictionary = npcs[key]
 	n["held"] = ""
@@ -789,6 +837,7 @@ func _unlock() -> String:
 		if unlocked.has(r["from"]) and n >= int(r["need"]):
 			unlocked[key] = true
 			got = key
+			k._house_dirty = true
 			save_progress()
 	return got
 
@@ -806,6 +855,7 @@ func may_open(who: int, index: int) -> bool:
 		return true
 	if open_all or (k.online_role == "host" and who == k.my_id):
 		unlocked[into] = true
+		k._house_dirty = true
 		save_progress()
 		return true
 	k._nope(who, "Η πόρτα είναι κλειδωμένη.", Rooms.ROOMS[into]["locked"])
@@ -825,9 +875,17 @@ func _changed(key: String) -> void:
 
 # ---------------------------------------------------------------- Benutzen (nur Host)
 
+## Klick auf das Ding id im Raum key als Wunsch: bei Schaltern gleich dazu, wie es danach sein soll („living/window=1“).
+func wish(key: String, id: String) -> String:
+	if Rooms.THINGS.has(id) and Rooms.THINGS[id].has("on") and state.has(key) and state[key].has(id):
+		return "%s/%s=%d" % [key, id, 0 if int(state[key][id]) > 0 else 1]
+	return "%s/%s" % [key, id]
+
+
 ## who klickt auf das Ding id im Raum key.
 func use(who: int, id: String) -> void:
-	var parts := id.split("/")
+	var want := id.get_slice("=", 1) if id.contains("=") else ""
+	var parts := id.get_slice("=", 0).split("/")
 	if parts.size() != 2:
 		return
 	var key := parts[0]
@@ -856,6 +914,8 @@ func use(who: int, id: String) -> void:
 		return
 	if _use_for_mission(who, key, what, uid, held):
 		return
+	if want != "" and state[key].has(what) and (int(state[key][what]) > 0) == (int(want) > 0):
+		return   # jemand hat im selben Moment gedrückt: es ist schon so, wie es sein soll
 	_use_freely(who, key, what, uid, held)
 
 
@@ -927,6 +987,8 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 	if step.has("act") and not flies:
 		_act_all(key, step["act"], seconds)
 	var finish := func():
+		if turn != _turn.get(key, 0):
+			return
 		for s in step.get("set", {}):
 			_put(key, s, int(step["set"][s]), who)
 		if key == "bedroom" and step.get("wear", false):
@@ -945,7 +1007,7 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 				if uid:
 					k.items[uid]["busy"] = false
 				get_tree().create_timer(seconds).timeout.connect(func():
-					if turn == _turn.get(key, 0) and i == _current_step(key):
+					if i == _current_step(key):
 						finish.call())
 			else:
 				finish.call()
@@ -1407,7 +1469,7 @@ func apply_block(b: Dictionary) -> void:
 			for what in state[key]:
 				if st.has(what) and int(st[what]) != int(state[key][what]):
 					state[key][what] = int(st[what])
-					_show(key, what)
+					_show(key, what, not _synced)
 		var m = b.get("m", {}).get(key)
 		if m is Array and m.size() == 4:
 			mission[key] = clampi(int(m[0]), 0, Rooms.missions(key).size() - 1)
@@ -1485,6 +1547,10 @@ func leave_class() -> void:
 	_synced = false
 	_show_bear()
 	load_progress()
+	# in der Klasse waren mehr Türen offen als bei einem selbst
+	for key in room_door:
+		if not unlocked.has(key):
+			k.world.set_door(room_door[key], false)
 	reset()
 
 

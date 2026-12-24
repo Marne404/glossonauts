@@ -9,7 +9,6 @@ extends "res://scripts/missions/mission_fx.gd"
 
 const COVER := "kouverta_y"
 const PILLOW := "maxilari_y"
-const BK := 2.5 / 3.1
 ## So lange dauert die Decke vom Entfalten bis glatt, danach liegt wieder das Modell da
 const COVER_TIME := 2.45
 ## Bis dahin hat Ελένη mit der Decke zu tun
@@ -33,7 +32,6 @@ var _sheet_mat: ShaderMaterial
 var _cloth: MeshInstance3D
 var _cloth_mat: ShaderMaterial
 var _pack: Node3D
-var _pack_h := 0.1
 var _feather: ArrayMesh
 
 var _has_cover := false
@@ -97,6 +95,8 @@ func begin() -> void:
 	var v := int(room.shown.get("bed", 0))
 	_has_cover = v & 1 != 0
 	_has_pillow = v & 2 != 0
+	if _has_pillow:
+		_said["hers"] = true   # dazugekommen: ihres liegt auch schon
 	_mess = Vector2(0.0 if _has_cover else 1.0, 0.0 if _has_cover or _has_pillow else 1.0)
 	if v == 0 and posture() != "stand":
 		_asleep = 0.0
@@ -162,6 +162,7 @@ func step_done(_i: int, _who: int, item: String) -> void:
 				(_pillows[0] as Node3D).visible = true
 			else:
 				_mess.y = 0.0
+				_said["hers"] = true
 				_place()
 			_land(PILLOW)
 

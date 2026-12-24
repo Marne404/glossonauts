@@ -44,6 +44,7 @@ var _lines: Array = []
 var _line := -1
 var _mark: Panel
 ## Schlüssel -> {"swatches": Array[Button]} oder {"word": Label}
+var _pop: Tween
 var _rows := {}
 var _name_label: Label
 var _viewport: SubViewport
@@ -342,11 +343,14 @@ func _pick(key: String, value: int) -> void:
 		look["extra"] = 4 if int(look.get("extra", 0)) == 1 else 3
 	_scout.set_look_data(look)
 	_scout.apply_look()
+	if _pop != null and _pop.is_valid():
+		_pop.kill()      # sonst wächst die vorige Farbe zu Ende und zwei sehen gewählt aus
 	_refresh()
 	if _rows.has(key) and _rows[key].has("swatches"):
 		var b: Button = _rows[key]["swatches"][value]
 		b.scale = Vector2.ONE * 0.85
-		b.create_tween().tween_property(b, "scale", Vector2.ONE * 1.12, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_pop = b.create_tween()
+		_pop.tween_property(b, "scale", Vector2.ONE * 1.12, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_enjoy(key)
 
 

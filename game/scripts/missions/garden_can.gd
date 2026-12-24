@@ -346,6 +346,10 @@ func _process(delta: float) -> void:
 			set_process(false)
 			return
 	var held := _uid() != 0
+	if _away and not held and is_instance_valid(_visual):
+		# beim Füllen hingestellt: das Aussehen steht noch unter dem Hahn
+		_away = false
+		_visual.transform = Transform3D(Basis.from_scale(_visual.scale), Vector3.ZERO)
 	match _mode:
 		"fill":
 			_fill_tick(delta, held)

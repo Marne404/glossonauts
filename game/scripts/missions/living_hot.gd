@@ -80,12 +80,12 @@ func begin() -> void:
 			pts.append(Vector3(cos(a) * 0.44 + sin(v * 13.0 + i * 2.0) * 0.04, 0.45 + 1.25 * v, sin(a) * 0.44))
 		lines.append([pts, fmod(i * 0.37, 1.0)])
 	_ribbons(_warm_at, lines, _warm)
-	# Luftzug: drei Bänder vom Fenster her, eines mit einem Kringel
+	# Luftzug: vier zarte Bänder vom Fenster her; vor Nikos sinken sie ab und ziehen unter seinem Kopf vorbei (das meiste tragen Blätter und Vorhang)
 	for p in WAY.size():
 		var before: Vector3 = WAY[maxi(p - 1, 0)]
 		var after: Vector3 = WAY[mini(p + 1, WAY.size() - 1)]
 		_curve.add_point(WAY[p], (before - after) / 6.0, (after - before) / 6.0)
-	_air = _ribbon_mat(Color(1, 1, 1, 0.7), 0.1, 0.6)
+	_air = _ribbon_mat(Color(1, 1, 1, 0.26), 0.075, 0.6)
 	lines = []
 	for i in 4:
 		var pts := PackedVector3Array()
@@ -95,10 +95,7 @@ func begin() -> void:
 			var p := _along(v * total)
 			var out := Vector3([-0.3, 0.12, 0.34, -0.1][i], [0.12, -0.2, 0.2, 0.34][i], 0.0) * (0.75 + 0.35 * v)
 			p += out + Vector3(0.0, sin(v * 7.0 + i * 1.7) * 0.07, 0.0)
-			if i % 2 == 0:
-				# Kringel: einmal rundherum
-				var w := smoothstep(0.34 + 0.07 * i, 0.56 + 0.07 * i, v)
-				p += Vector3(0.42, 0.0, -0.9) * 0.29 * sin(w * TAU) + Vector3(0, 0.29 * (1.0 - cos(w * TAU)), 0)
+			p.y -= 0.72 * smoothstep(0.35, 0.72, v)
 			pts.append(p)
 		lines.append([pts, [0.0, 0.22, 0.47, 0.7][i]])
 	_ribbons(self, lines, _air)

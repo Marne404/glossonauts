@@ -69,6 +69,8 @@ func tick(delta: float) -> void:
 			_wait(delta, ready)
 		"play":
 			_beat = room.radio.beat
+			if _from >= 0.0 and _beat < _from - 1.0:
+				_from = -1.0      # aus und wieder an, während man draußen war
 			if _from < 0.0 and ready:
 				# erst lauschen, dann wippen, dann tanzen – jeweils auf einen Taktanfang; beim zweiten Mal geht es schneller
 				_from = _beat

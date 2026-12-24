@@ -92,6 +92,10 @@ func settled() -> bool:
 func posture() -> String:
 	return npc["motion"].posture
 
+## Wird dieses Ding gerade übergeben? (Unterwegs und in keiner Hand ist es auch, wenn es jemand hinlegt oder wirft.)
+func given(id: String) -> bool:
+	return house._acts.any(func(a): return a["room"] == key and a["act"] == "give_" + id)
+
 func moving() -> String:
 	return npc["motion"].move
 
@@ -143,10 +147,6 @@ func _hide_original(on: bool) -> void:
 		house.fx_hides[prop_id] = true
 	else:
 		house.fx_hides.erase(prop_id)
-
-## 0→1 weich in der Zeit von a bis b
-static func ease_in_out(x: float, a: float, b: float) -> float:
-	return smoothstep(a, b, x)
 
 ## 0→1→0: blendet am Anfang ein und am Ende aus
 static func bell(x: float, dur: float, fade := 0.25) -> float:

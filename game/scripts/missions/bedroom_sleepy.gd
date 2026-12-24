@@ -65,7 +65,8 @@ func step_done(i: int, _who: int, _item: String) -> void:
 				_seen_t = 0.0
 				scout.bubble("sparkle", 1.2, 0.6, 0.9)
 		1:
-			outfit.ensure()
+			if room.visible:
+				outfit.ensure()
 		2:
 			if t > 0.3:
 				_lamp_t = 0.0

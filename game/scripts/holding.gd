@@ -61,6 +61,15 @@ func guide_item(who: int, uid: int, seconds: float, opts := {}) -> void:
 		guide(who, it["node"], seconds, opts)
 
 
+## Führt `who` gerade etwas (gießen, schneiden, streuen …)? Türgriffe und Schalter zählen nicht.
+func at_work(who: int) -> bool:
+	for h in 2:
+		var g: Dictionary = guides.get("%d:%d" % [who, h], {})
+		if not g.is_empty() and g["grip"] != Grip.HANDLE:
+			return true
+	return false
+
+
 ## Loslassen (geht auch von selbst nach der Zeit)
 func release(who: int, hand := -1) -> void:
 	for h in 2:

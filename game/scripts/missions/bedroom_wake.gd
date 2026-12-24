@@ -156,6 +156,12 @@ func _wake_up(r: float, delta: float) -> void:
 	if _girl < 0.0:
 		if not settled():
 			return
+		if r > RING_ALL:
+			# hat längst geklingelt, während man draußen war
+			_girl_step = 4
+			_beams = true
+			quiet(false)
+			return
 		_girl = 0.0
 	_girl += delta
 	match _girl_step:

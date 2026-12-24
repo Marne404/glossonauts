@@ -76,7 +76,6 @@ var _basket_calm := true
 var _spring := 0.0               # der leere Korb am Boden hüpft („nimm mich“)
 var _word: Label3D
 var _word_t := 9.0
-var _word_from := Vector3.ZERO
 var _leaves: MultiMesh
 var _leaf: Array = []            # je Blatt {} oder {"p", "v", "t", "a", "s"}
 var _leaf_next := 0

@@ -21,7 +21,6 @@ const DRAG_FROM := 12.0
 const HIGH := 0.042
 const WAIT_HOST := 1.6
 const THUMB := Vector2(132, 99)
-const NOBODY := -99
 
 var k: Node3D
 var board: Board
