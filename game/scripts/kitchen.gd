@@ -2948,7 +2948,7 @@ func _hand_anchor(who: int) -> Vector3:
 func hide_in_face(scout: Scout, seen: bool) -> void:
 	if seen:
 		var d: float = player.camera.global_position.distance_to(scout.body_point(Vector3(0, 1.27, 0), "head"))
-		seen = d > (0.5 if scout.visible else 0.58)
+		seen = d > (0.56 if scout.visible else 0.64)
 	scout.visible = seen
 
 
