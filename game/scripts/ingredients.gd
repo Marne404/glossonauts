@@ -81,7 +81,7 @@ const ITEMS := {
 	"roucha_kitrina": {"gr": "τα κίτρινα ρούχα", "acc": "τα κίτρινα ρούχα", "g": "np", "color": Color(0.95, 0.77, 0.24), "model": "clothes", "size": 0.34, "single": true, "room": "bedroom"},
 	# Το μπάνιο
 	"sapouni": {"gr": "το σαπούνι", "acc": "το σαπούνι", "g": "n", "color": Color(0.95, 0.7, 0.65), "model": "soap", "size": 0.13, "single": true, "room": "bathroom"},
-	"odontovourtsa": {"gr": "η οδοντόβουρτσα", "acc": "την οδοντόβουρτσα", "g": "f", "color": Color(0.45, 0.7, 0.95), "model": H + "odontovourtsa.glb", "size": 0.21, "single": true, "room": "bathroom"},
+	"odontovourtsa": {"gr": "η οδοντόβουρτσα", "acc": "την οδοντόβουρτσα", "g": "f", "color": Color(0.99, 0.82, 0.32), "model": H + "odontovourtsa.glb", "size": 0.21, "single": true, "room": "bathroom"},
 	"odontokrema": {"gr": "η οδοντόκρεμα", "acc": "την οδοντόκρεμα", "g": "f", "color": Color(0.95, 0.3, 0.3), "model": "toothpaste", "size": 0.19, "single": true, "room": "bathroom"},
 	"petseta": {"gr": "η πετσέτα", "acc": "την πετσέτα", "g": "f", "color": Color(0.3, 0.62, 0.92), "model": "towel", "size": 0.32, "single": true, "room": "bathroom"},
 	"sampouan": {"gr": "το σαμπουάν", "acc": "το σαμπουάν", "g": "n", "color": Color(0.93, 0.55, 0.7), "model": H + "dispenser.glb", "size": 0.24, "single": true, "room": "bathroom"},
