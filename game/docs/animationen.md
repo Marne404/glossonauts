@@ -5,6 +5,8 @@
   `mission_fx.gd` erweitert (dort steht jeder Einstiegspunkt: `begin, step_done, act, tick, hands, finish, end` und das Werkzeug
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
+  Streuen und Schütten aus dem Glas: `kitchen_fx/streuen.gd` (läuft auf jedem Gerät selbst, der Host zählt nur `ARRIVE` und `GONE`). Wo Körner und
+  Oliven liegen, steht in `dish.gd` (`sprinkle`, `olive_spots`), dorthin fallen sie. Ansehen: `tools/film.sh k_streuen`, prüfen: `tools/test.sh streuen_test`.
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
 - **Körper der Hausfiguren:** `scripts/npc_motion.gd` (gehen um die Möbel, hinsetzen, hinlegen, aufstehen, umdrehen, grüßen, Schilder; alle Zeiten als
   Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.
