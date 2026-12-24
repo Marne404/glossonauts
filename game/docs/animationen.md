@@ -33,6 +33,10 @@
   `world.set_door`. Das Blatt hält vor Figuren an, wer klickt, macht weich Platz; Schlösser und das Winken frisch aufgeschlossener Türen stehen auch dort.
   **Wort am Fadenkreuz und Schein auf dem Angeschauten:** `kitchen_fx/wort.gd`. Film `PART=fridge,rooms,key… tools/film.sh k_tueren`, Prüfung `tools/test.sh tueren_test`.
 - Teilchen mit `BILLBOARD_PARTICLES` brauchen `billboard_keep_scale = true`, sonst steht für noch nicht gestartete ein schwarzer Fleck da.
+- **Feier und Lob:** `kitchen_fx/feier.gd` (Karte, Schnipsel, stolzes Gericht), Karte und Häkchen in `hud.gd`. Der Stand gilt sofort, gefeiert wird im
+  schönsten Moment: von selbst, sobald die Figur an ihrem Platz ist. Hat dein Auftrag eine eigene Auflösung (Kuckuck, neues Kleid, Buch offen),
+  überschreibe `party_delay()` aus `mission_fx.gd`: Sekunden bis dahin, 0 = jetzt. Prüfen: `HUD=1 PART=rooms ROOM=living/read tools/film.sh k_feier`,
+  `tools/test.sh feier_test`.
 
 ## Hände führen (Küche und überall sonst)
 **Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem

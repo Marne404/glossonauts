@@ -33,6 +33,8 @@ const POSES := {
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
+## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
+const TALK_AFTER := 1500
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
 const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
@@ -71,6 +73,7 @@ var _day := {}
 var _dim := 1.0              # 1 = Tag, 0 = Licht aus
 var _acts: Array = []        # laufende Handgriffe der Figuren: {"room", "act", "t", "for"}
 var _hide_ms := 0
+var _finished_ms := {}      # Raum -> wann der Auftrag geschafft war
 var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
 var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
@@ -439,6 +442,7 @@ func _fx_tick(key: String, delta: float) -> void:
 			f.act_name = a["act"]
 			f.act_t = a["t"]
 			f.act_for = a["for"]
+	f.calm_t = f.calm_t + delta if finished[key] and f.settled() and f.act_name == "" else 0.0
 	if f.act_name == "" and f.prop_id != "" and f.prop_auto:
 		f.drop_prop()
 	if (rooms[key] as Node3D).visible:
@@ -608,8 +612,12 @@ func _show_wish(key: String) -> void:
 	var n: Dictionary = npcs[key]
 	var m := current(key)
 	var text: String = m["done"] if finished[key] else m["name"]
+	# der Dank steht erst da, wenn gefeiert ist (kitchen_fx/feier.gd)
+	var party: int = k.feier.wish(key) if finished[key] else 0
+	if party > 0:
+		text = m["name"] if party == 1 else ""
 	(n["wish"] as Label3D).text = text
-	(n["wish"] as Label3D).modulate = UI.SUN_LIGHT if finished[key] else UI.CREAM
+	(n["wish"] as Label3D).modulate = UI.SUN_LIGHT if finished[key] and party == 0 else UI.CREAM
 
 
 func _show_bear() -> void:
@@ -747,6 +755,7 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	if _current_step(key) >= 0:
 		return
 	finished[key] = true
+	_finished_ms[key] = Time.get_ticks_msec()
 	completed[key][int(mission[key])] = true
 	if n["mood"] in ["cold", "hot", "scared"]:
 		n["mood"] = ""
@@ -757,8 +766,12 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	var open_now := _unlock()
 	var all: bool = completed[key].size() >= Rooms.missions(key).size()
 	var sub := "Η πόρτα για %s είναι ανοιχτή!" % Rooms.ROOMS[open_now]["acc"] if open_now != "" \
-		else ("Έκανες όλες τις αποστολές %s!" % Rooms.ROOMS[key]["in"] if all else "Μίλα με %s!" % Rooms.PEOPLE[key]["acc"])
+		else ("Έκανες όλες τις αποστολές %s!" % Rooms.ROOMS[key]["in"] if all else talk_to(key))
 	k.party_all(key, int(mission[key]), sub)
+
+
+func talk_to(key: String) -> String:
+	return "Μίλα με %s!" % Rooms.PEOPLE[key]["acc"]
 
 
 ## Geht jetzt eine neue Tür auf? Ergebnis: Kennwort des Raums oder "".
@@ -828,6 +841,9 @@ func use(who: int, id: String) -> void:
 		return
 	k._reach_fx(who, _place_of(key, what) + (rooms[key].things[what].get_meta("touch", Vector3.ZERO) if what != "npc" else Vector3.ZERO))
 	if what == "npc" and finished[key]:
+		# der Klick galt noch dem letzten Schritt (Doppelklick): die Figur darf ihren Schluss erst zeigen. Die Karte wählt jederzeit weiter.
+		if Time.get_ticks_msec() - int(_finished_ms.get(key, -100000)) < TALK_AFTER:
+			return
 		_begin(key, _next_open(key, int(mission[key])))
 		return
 	if _use_for_mission(who, key, what, uid, held):

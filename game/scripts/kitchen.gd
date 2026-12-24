@@ -42,6 +42,7 @@ const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 const Giessen := preload("res://scripts/kitchen_fx/giessen.gd")
 const Umruehren := preload("res://scripts/kitchen_fx/umruehren.gd")
 const Chopping := preload("res://scripts/kitchen_fx/schneiden.gd")
+const Feier := preload("res://scripts/kitchen_fx/feier.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 
@@ -94,6 +95,8 @@ var touch: CanvasLayer
 var pantry: Node3D
 var house: Node3D
 var books: CanvasLayer
+## Feier bei fertigem Rezept und Auftrag (kitchen_fx/feier.gd)
+var feier: Node3D
 var key_aim := KeyAim.new()
 var _key_hit := {}
 ## Tauziehen: {} oder {"uid", "taker", "holder", "v" (−1 = bleibt, 1 = weg), "t", "last": {wer: ms},
@@ -244,6 +247,9 @@ func _ready() -> void:
 		for b in layer.find_children("*", "BaseButton", true, false):
 			(b as BaseButton).pressed.connect(sfx.play.bind("ui"))
 	Giessen.warm(self)
+	feier = Feier.new()
+	feier.k = self
+	add_child(feier)
 	house = House.new()
 	house.k = self
 	add_child(house)
@@ -590,7 +596,7 @@ func _on_message(from: int, data: Dictionary) -> void:
 			if i >= 0 and i < world.doors.size() and int(data["knob"][0]) != my_id:
 				holding.open_door(int(data["knob"][0]), i)
 		elif data.has("party"):
-			_confetti(str(data["party"]) if data["party"] is String else "")
+			feier.dish(str(data["party"]) if data["party"] is String else "")
 		elif data.has("looks") and data["looks"] is Dictionary:
 			for k in data["looks"]:
 				var id := int(k)
@@ -873,6 +879,7 @@ func _show_card() -> void:
 	var id := "%s/%d" % [key, recipe_i if key == "kitchen" else int(house.mission[key])]
 	if id != _card:
 		_card = id
+		feier.next()
 		if key == "kitchen":
 			hud.set_recipe(recipe_i, recipe())
 		else:
@@ -884,6 +891,7 @@ func _show_card() -> void:
 
 func _refresh_card() -> void:
 	var key: String = house.here if house != null else "kitchen"
+	hud.me = my_id
 	if key == "kitchen":
 		hud.refresh(steps, _people_info(), competitive, _score_text(steps, recipe()))
 	else:
@@ -899,7 +907,7 @@ func house_changed(key: String) -> void:
 		_show_card()
 		if key != "":
 			var n: int = house.steps[key].size()
-			if n > int(_house_steps.get(key, 0)) and not house.finished[key]:
+			if n > int(_house_steps.get(key, 0)):
 				sfx.play("good", Vector3.INF, 0.0)
 			_house_steps[key] = n
 	hud.set_hide(house.hide_text(), _hide_scores(), online_role != "client")
@@ -926,10 +934,8 @@ func party_all(key: String, i: int, sub: String) -> void:
 func _party_room(key: String, i: int, sub: String) -> void:
 	if house.here != key or i < 0 or i >= Rooms.missions(key).size():
 		return
-	var m: Dictionary = Rooms.missions(key)[i]
-	sfx.play("done", Vector3.INF, 0.0)
-	hud.celebrate(m["done"], sub, str(m["icon"]))
-	_paper((house.npcs[key]["node"] as Node3D).global_position + Vector3(0, 1.7, 0))
+	# Karte und Schnipsel kommen, sobald die Figur so weit ist
+	feier.room(key, i, sub)
 
 
 ## Aussehen eines Dings erneuern (Wasser in der Kanne, Äpfel im Korb …)
@@ -1065,6 +1071,7 @@ func recipe() -> Dictionary:
 
 
 func _set_recipe(i: int) -> void:
+	feier.stop_dish()
 	recipe_i = i
 	serving.cancel()
 	done.clear()
@@ -2139,11 +2146,10 @@ func _mark(i: int, who: int, item := "") -> bool:
 	_refresh_bowl()
 	var opened: String = house.recipe_finished()
 	if opened != "":
-		get_tree().create_timer(4.4).timeout.connect(func():
+		get_tree().create_timer(4.9).timeout.connect(func():
 			_tell(0, "Η πόρτα για %s είναι ανοιχτή!" % Rooms.ROOMS[opened]["acc"], "Κάποιος σε χρειάζεται εκεί!"))
 	var result := _result_text()
-	_tell(0, rec["done"], result if result != "" else "Καλή όρεξη!")
-	_confetti(result)
+	feier.dish(result)
 	if online_role == "host":
 		net.send({"party": result if result != "" else true})
 	return true
@@ -2152,7 +2158,7 @@ func _mark(i: int, who: int, item := "") -> bool:
 ## Rezeptkarte nachziehen; bei jedem neuen Häkchen klingelt es.
 func _refresh_steps() -> void:
 	_refresh_card()
-	if steps.size() > _steps_count and steps.size() < Ing.all_keys(recipe()).size():
+	if steps.size() > _steps_count:
 		sfx.play("good", Vector3.INF, 0.0)
 	_steps_count = steps.size()
 
@@ -2230,6 +2236,8 @@ func _ask_reset() -> void:
 
 
 func reset() -> void:
+	feier.stop_dish()
+	feier.next()
 	serving.cancel()
 	_clear_items()
 	rack.fill(0)
@@ -2330,7 +2338,7 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("plop", at)
 		"found":
 			sfx.play("done", Vector3.INF, 0.0)
-			_paper(at + Vector3(0, 0.3, 0))
+			feier.confetti(at + Vector3(0, 0.1, 0), 36, 0.7)
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -2483,34 +2491,6 @@ func _refresh_bowl() -> void:
 			sfx.play("plop", World.BOWL_POS)
 		_bits(World.BOWL_POS + Vector3(0, 0.08, 0), UIIcons.SUN, 9, 1.3)
 	_done_count = done.size()
-
-
-func _confetti(result := "") -> void:
-	sfx.play("done", Vector3.INF, 0.0)
-	hud.celebrate(recipe()["done"], result if result != "" else "Καλή όρεξη!", "dish_" + str(recipe().get("key", "")))
-	_paper(World.BOWL_POS + Vector3(0, 0.2, 0))
-
-
-func _paper(at: Vector3) -> void:
-	for color in [Color(0.9, 0.2, 0.2), Color(0.1, 0.45, 0.85), Color(1.0, 0.8, 0.1), Color(0.2, 0.7, 0.3)]:
-		var p := CPUParticles3D.new()
-		var quad := BoxMesh.new()
-		quad.size = Vector3(0.03, 0.03, 0.005)
-		quad.material = Items.mat(color)
-		p.mesh = quad
-		p.amount = 40
-		p.lifetime = 2.5
-		p.one_shot = true
-		p.explosiveness = 0.9
-		p.direction = Vector3.UP
-		p.spread = 45.0
-		p.initial_velocity_min = 1.5
-		p.initial_velocity_max = 3.0
-		p.gravity = Vector3(0, -3.0, 0)
-		p.position = at
-		p.finished.connect(p.queue_free)
-		add_child(p)
-		p.emitting = true
 
 
 # ---------------------------------------------------------------- Mitspielende
@@ -2745,6 +2725,7 @@ func _show_emote(who: int, id: String, to := 0) -> void:
 
 func _set_mode(on: bool) -> void:
 	competitive = on
+	feier.next()
 	if on:
 		done.clear()
 		steps.clear()
@@ -2791,6 +2772,16 @@ func _score_text(from: Dictionary, rec: Dictionary) -> String:
 			else _amount(sc[id][1], "βήμα", "βήματα")])))
 
 
+## Wer vorn liegt (bei Gleichstand mehrere)
+func winners() -> Array:
+	var sc := scores()
+	var best := [0, 0]
+	for who in sc:
+		if sc[who] > best:
+			best = sc[who]
+	return sc.keys().filter(func(who): return sc[who] == best)
+
+
 ## Ergebnis des Wettkampfs, wenn das Gericht fertig ist („Κερδίζει η Γάτα με 4 υλικά!“). Bei gleich vielen Zutaten
 ## entscheiden die übrigen Schritte.
 func _result_text() -> String:
@@ -2799,15 +2790,9 @@ func _result_text() -> String:
 	var sc := scores()
 	if sc.is_empty():
 		return ""
-	var best := [0, 0]
-	for who in sc:
-		if sc[who] > best:
-			best = sc[who]
-	var names := []
-	for who in sc:
-		if sc[who] == best:
-			names.append(People.nom(_name_i(who)))
-	var amount := _amount(best[0], "υλικό", "υλικά")
+	var first := winners()
+	var names := first.map(func(who): return People.nom(_name_i(who)))
+	var amount := _amount(sc[first[0]][0], "υλικό", "υλικά")
 	if names.size() == 1:
 		return "Κερδίζει %s με %s!" % [names[0], amount]
 	var joined := ", ".join(PackedStringArray(names.slice(0, -1))) + " και " + str(names[-1])

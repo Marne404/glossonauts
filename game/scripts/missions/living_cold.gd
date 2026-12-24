@@ -170,6 +170,11 @@ func finish() -> void:
 	quiet()
 
 
+## Gefeiert wird, wenn die Decke oben ist und er sich freut
+func party_delay() -> float:
+	return 1.9 - _c if _c >= 0.0 else 1.0
+
+
 func end() -> void:
 	_park(false)
 	if npc.has("cover"):

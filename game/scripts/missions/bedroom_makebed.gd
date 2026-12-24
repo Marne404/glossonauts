@@ -166,6 +166,11 @@ func step_done(_i: int, _who: int, item: String) -> void:
 			_land(PILLOW)
 
 
+## Gefeiert wird, wenn sie fertig gestrichen und geklopft hat und selbst jubelt
+func party_delay() -> float:
+	return 0.15 - _proud_t
+
+
 func finish() -> void:
 	_proud_t = 0.0 if (room as Node3D).visible else 99.0
 

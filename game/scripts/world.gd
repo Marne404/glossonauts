@@ -49,6 +49,8 @@ const METAL := Color(0.55, 0.58, 0.62)
 ## {"type": "hinge"|"drawer"|"flap", "name": "το ντουλάπι", "acc": "το ντουλάπι",
 ##  "nodes": [{"node", "closed", "open"}], "show": [Node3D, die nur offen sichtbar sind], "is_open": bool}
 var doors: Array[Dictionary] = []
+## Hängelampe über dem Tisch (wird bei der Feier wärmer: kitchen_fx/feier.gd)
+var table_lamp: OmniLight3D
 ## Himmel, Sonne und Wiese: gelten für alle Räume und bleiben sichtbar, wenn die Küche ausgeblendet ist
 var common: Array[Node] = []
 ## Eine Tür, Schublade, Klappe oder der Wasserhahn bewegt sich (nicht beim sofortigen Setzen)
@@ -346,6 +348,7 @@ func _build_light() -> void:
 	lamp.shadow_enabled = not web
 	lamp.shadow_blur = 2.0
 	add_child(lamp)
+	table_lamp = lamp
 	# zwei weiche Aufheller ohne Schatten, damit keine Ecke düster wirkt
 	for pos in [Vector3(-2.2, 2.4, -2.2), Vector3(2.2, 2.4, -2.0)]:
 		var fill := OmniLight3D.new()

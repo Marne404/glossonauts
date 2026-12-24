@@ -60,6 +60,11 @@ func finish() -> void:
 	_point = 9.0
 
 
+## Gefeiert wird, wenn sie ausgeschlafen strahlt
+func party_delay() -> float:
+	return 0.0 if _beams else 1.0
+
+
 func end() -> void:
 	if is_instance_valid(clock):
 		clock.pose_ring(0.0, 0.0)

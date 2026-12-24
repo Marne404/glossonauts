@@ -84,6 +84,11 @@ func begin() -> void:
 	_to("wait")
 
 
+## Gefeiert wird, wenn sie den Ball hat
+func party_delay() -> float:
+	return 0.0 if mode in ["hold", "carry", "up", "throw", "after"] else 1.0
+
+
 func end() -> void:
 	npc["motion"].poses = _rest_poses
 	scout.hop = 0.0

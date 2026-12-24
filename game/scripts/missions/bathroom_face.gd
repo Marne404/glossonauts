@@ -158,6 +158,11 @@ func finish() -> void:
 		_go(CLEAN)
 
 
+## Gefeiert wird, wenn das Handtuch weg und das Gesicht blank ist
+func party_delay() -> float:
+	return 0.0 if stage == CLEAN else 1.0
+
+
 func end() -> void:
 	# da stehen bleiben, wo er gerade ist: der Weg zum nächsten Platz beginnt hier
 	var node := npc["node"] as Node3D
