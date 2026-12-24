@@ -94,7 +94,9 @@ func people(delta: float) -> void:
 	_own_t += delta
 	if _own != "" and _own_t > _own_len:
 		_own = ""
-		k.player.nod = 0.0
+	if not _own in ["bow", "laugh"]:
+		# anderes Emote mitten in der Verbeugung: der Blick richtet sich weich wieder auf
+		k.player.nod = move_toward(k.player.nod, 0.0, delta * 1.6)
 	for id in k.peers:
 		_walk(k.peers[id], delta)
 	_tick_gives(delta)

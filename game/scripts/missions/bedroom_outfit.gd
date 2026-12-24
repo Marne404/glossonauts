@@ -244,7 +244,7 @@ func _watch() -> void:
 	for uid in _fx.k.items:
 		var it: Dictionary = _fx.k.items[uid]
 		var v: int = Rooms.WEAR.find(it["id"])
-		if v > 0 and it["busy"] and it["holder"] == 0:
+		if v > 0 and it["busy"] and it["holder"] == 0 and _fx.given(it["id"]):
 			_from = (it["node"] as Node3D).global_position
 			_start(it["id"], v)
 			return

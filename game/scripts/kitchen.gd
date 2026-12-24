@@ -479,7 +479,7 @@ func _on_touch_mode(on: bool) -> void:
 	hud.set_touch_mode(on)
 	if on:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif not hud.menu.visible:
+	elif not _blocked():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -503,11 +503,12 @@ func join_online(code: String) -> void:
 
 
 func _on_joined(id: int) -> void:
+	if online_role == "client":
+		_clear_items()
 	my_id = id
 	looks.clear()
 	_load_my_look()
 	if online_role == "client":
-		_clear_items()
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
 		net.send({"hello": true, "look": my_look, "v": VERSION}, 1)
 	hud.set_host(online_role != "client")
@@ -853,6 +854,7 @@ func _find_key_hit() -> Dictionary:
 func _key_put_down() -> void:
 	if not held_by(my_id):
 		return
+	_key_hit = _find_key_hit()
 	if not _key_hit.is_empty() and str(_key_hit.collider.get_meta("kind", "")) in ["bowl", "player"]:
 		_put_down_at(_key_hit)
 		return
@@ -1228,6 +1230,8 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 		t += dt
 		end = next
 		flight = t
+	if normal == Vector3.ZERO:
+		normal = Vector3.UP   # der Wurf begann schon in etwas drin
 	var speed := (v + g * flight).length()
 	it["holder"] = 0
 	it["busy"] = true
@@ -1673,6 +1677,8 @@ func _cut(who: int, uid: int) -> void:
 		node.quaternion = q0.slerp(Quaternion.IDENTITY, t), 0.0, 1.0, Chopping.LAND).set_trans(Tween.TRANS_SINE)
 	tw.tween_interval(Chopping.seconds(it["id"]) - Chopping.LAND)
 	tw.tween_callback(func():
+		if not items.has(uid):
+			return
 		_set_cut(it, true)
 		it["busy"] = false
 		it["cutting"] = false
@@ -2439,6 +2445,7 @@ func _restyle(it: Dictionary) -> void:
 	old.queue_free()
 	var visual := Items.visual(id, it["cut"])
 	visual.transform = was
+	visual.scale = Vector3.ONE * float(it.get("vs", 1.0))   # nicht mitten im Nachfedern stehen bleiben (_squash)
 	it["visual"] = visual
 	it["node"].add_child(visual)
 	if house != null:
@@ -2481,6 +2488,9 @@ func _remove_item(uid: int) -> void:
 
 
 func _clear_items() -> void:
+	put_fx.cancel()
+	mixing.cancel()
+	serving.cancel()
 	for uid in items.keys():
 		_remove_item(uid)
 
@@ -2744,6 +2754,8 @@ func _set_mode(on: bool) -> void:
 	competitive = on
 	feier.next()
 	if on:
+		put_fx.cancel()
+		serving.cancel()
 		done.clear()
 		steps.clear()
 		for uid in items:
@@ -3031,6 +3043,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		# unter einem Fenster oder dem Menü steht kein Wort im Raum
 		hit = player.look_hit() if not _blocked() else {}
+		_key_hit = {}
 		player.aim_point = Vector3.INF
 		hud.aim_at(Vector2.INF)
 	var word := ""

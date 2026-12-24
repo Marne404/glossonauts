@@ -112,8 +112,6 @@ func _let_go() -> void:
 		k.items[uid].erase("led")
 	if is_instance_valid(_node):
 		_grow(1.0)
-	if who == k.my_id:
-		k.player.lean = Vector3.ZERO
 
 
 func _give_back() -> void:
@@ -169,6 +167,7 @@ func _move_spoon() -> void:
 	if who == k.my_id:
 		var into: Vector3 = k.player.global_basis.inverse() * -_near
 		var looks := clampf(-into.z * 2.0 - 0.6, 0.0, 1.0)
+		k.player.leaning = true
 		k.player.lean = (into * LEAN + Vector3(0, -0.06, 0)) * smoothstep(0.0, 0.42, t) * (1.0 - smoothstep(TAP - 0.05, FREE + 0.02, t)) * looks
 
 

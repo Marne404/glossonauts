@@ -535,27 +535,6 @@ const GRASS_WEB_TINT := 0.62
 const PLANTS_WEB_TINT := 0.82
 
 
-## Alle Materialien unter node mit k abdunkeln (eigene Kopien, die Vorlagen bleiben unverändert).
-func _tint(node: Node, k: float) -> void:
-	var list := node.find_children("*", "MeshInstance3D", true, false)
-	if node is MeshInstance3D:
-		list.append(node)
-	for m in list:
-		var mi := m as MeshInstance3D
-		if mi.material_override is BaseMaterial3D:
-			var o := (mi.material_override as BaseMaterial3D).duplicate() as BaseMaterial3D
-			o.albedo_color = Color(o.albedo_color * k, o.albedo_color.a)
-			mi.material_override = o
-			continue
-		for i in mi.mesh.get_surface_count():
-			var src := mi.get_active_material(i) as BaseMaterial3D
-			if src == null:
-				continue
-			var dup := src.duplicate() as BaseMaterial3D
-			dup.albedo_color = Color(dup.albedo_color * k, dup.albedo_color.a)
-			mi.set_surface_override_material(i, dup)
-
-
 ## Modell an pos, um yaw gedreht, auf size (längste Seite) gebracht, mit der Unterseite auf pos.
 func _deco(path: String, pos: Vector3, yaw: float, size: float) -> Node3D:
 	var holder := Node3D.new()

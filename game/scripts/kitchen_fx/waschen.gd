@@ -177,7 +177,7 @@ func dress(it: Dictionary) -> void:
 
 
 func _soak(it: Dictionary) -> void:
-	if it["cut"] and float(it["wet"]) <= 0.0:
+	if it["cut"] and float(it["wet"]) <= 0.0 and not it.has("below"):
 		return
 	if not it.has("wet_mat"):
 		it["wet_mat"] = _wet_material()
