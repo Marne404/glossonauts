@@ -163,6 +163,13 @@ func _menu_tick(delta: float) -> void:
 	_mat.set_shader_parameter("hot", _hot)
 
 
+## Schein für ein paar Bilder anmachen (house.gd _warm_up übersetzt so die Shader dafür); geht von selbst wieder aus
+func shine_once() -> void:
+	if film == 0:
+		_light.light_energy = 1.0
+		_light.visible = true
+
+
 func _glow(delta: float) -> void:
 	var goal := 0.0
 	if GLOW.has(film):

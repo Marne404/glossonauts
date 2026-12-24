@@ -165,6 +165,9 @@ var _round := 0
 ## Schüler: noch kein Stand angekommen. Der erste gilt sofort, ohne dass alle Türen aufschwingen
 var _fresh := true
 var _last_sent := ""
+var _singles: Array = []
+var _source_count := 0
+var _source_out := {}         # Quelle -> ihr Ding ist gerade draußen (ihr Platz ist leer)
 
 
 func _ready() -> void:
@@ -2988,13 +2991,15 @@ func _process(delta: float) -> void:
 		outside[items[uid]["id"]] = true
 	for key in house.npcs:
 		outside[house.npcs[key]["held"]] = true
-	for id in source_looks:
-		if Ing.is_single(id):
-			var out: bool = outside.has(id) or house.placed(id)
-			(source_looks[id] as Node3D).visible = not out
-			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
-			if source_grabs.has(id):
-				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
+	for id in _single_ids():
+		var out: bool = outside.has(id) or house.placed(id)
+		if out == _source_out.get(id, not out):
+			continue
+		_source_out[id] = out
+		(source_looks[id] as Node3D).visible = not out
+		(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
+		if source_grabs.has(id):
+			(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
 	ofen.tick(delta)
 	mixing.tick(delta)
 	serving.tick(delta)
@@ -3038,8 +3043,9 @@ func _process(delta: float) -> void:
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
 	var bath: Dictionary = house.state["bathroom"]
-	if int(bath["tap"]) == 1 or int(bath["shower"]) == 1:
-		sfx.set_water(house.here != "kitchen", Rooms.center("bathroom"))
+	# zu hören im eigenen Raum und nebenan im Wohnzimmer (nicht im Garten); wer in der Küche steht, hört ihren Hahn
+	if (int(bath["tap"]) == 1 or int(bath["shower"]) == 1) and house.here != "kitchen":
+		sfx.set_water(house.here in ["bathroom", "living"], Rooms.center("bathroom"))
 	else:
 		sfx.set_water(world.water_running() and house.here in ["kitchen", "living"], World.TAP_POS)
 	_aim_stream()
@@ -3050,8 +3056,16 @@ func _process(delta: float) -> void:
 		hud.set_tug(INF, "")
 	sfx.set_radio(int(house.state["living"]["radio"]) == 1, house.rooms["living"].to_global(house.rooms["living"].spots["radio"]))
 	herd.tick(delta)
-	sfx.set_sizzle(herd.sizzle > 0.02, herd.pan_at, herd.sizzle)
+	sfx.set_sizzle(herd.sizzle > 0.02 and house.here in ["kitchen", "living"], herd.pan_at, herd.sizzle)
 	_sync(delta)
+
+
+## Quellen, die es nur einmal gibt (einmal ausgesucht statt jedes Bild)
+func _single_ids() -> Array:
+	if _source_count != source_looks.size():
+		_source_count = source_looks.size()
+		_singles = source_looks.keys().filter(func(id): return Ing.is_single(id))
+	return _singles
 
 
 ## Der Wasserstrahl endet auf dem, was unter dem Hahn liegt oder gehalten wird, sonst am Beckenboden.

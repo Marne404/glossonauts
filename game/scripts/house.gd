@@ -14,6 +14,7 @@ const GardenTree := preload("res://scripts/missions/garden_tree.gd")
 const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const HouseWindow := preload("res://scripts/house_window.gd")
 const Teddy := preload("res://scripts/kitchen_fx/teddy.gd")
+const Warm := preload("res://scripts/warm.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -165,13 +166,23 @@ func _warm_up() -> void:
 		if get_tree().root.has_node("AutoQuality"):
 			get_tree().root.get_node("AutoQuality").settle()
 		var half: Vector2 = (Rooms.ROOMS[key]["rect"] as Rect2).size * 0.5 - Vector2(0.4, 0.4)
-		for side in [1.0, -1.0]:
+		var sweep := 0
+		# Wohnzimmer noch einmal mit dem Schein des Fernsehers: ein Licht mehr heißt für den Browser andere Shader
+		for side in [1.0, -1.0, 1.0, -1.0] if key == "living" else [1.0, -1.0]:
+			sweep += 1
 			var mid := Rooms.center(key)
 			cam.position = mid + Vector3(half.x * side, 2.4, half.y * side)
 			cam.look_at(mid + Vector3(0, 0.6, 0))
-			for i in 3:
+			# von nah nach fern: je Bild nur ein Teil der Shader, sonst steht das Menü sekundenlang
+			for far in [2.0, 3.0, 4.0, 5.0, 6.5, 40.0]:
+				cam.far = far
+				if key == "living" and sweep > 2:
+					rooms[key].telly.shine_once()
 				await get_tree().process_frame
 	_warming = ""
+	if get_tree().root.has_node("AutoQuality"):
+		get_tree().root.get_node("AutoQuality").settle()
+	await Warm.run(self, view, cam)
 	view.queue_free()
 	# das Ruckeln dabei zählt nicht für die automatische Bildqualität
 	var quality := get_tree().root.get_node_or_null("AutoQuality")
@@ -428,6 +439,7 @@ func tick(delta: float) -> void:
 		_acts[i]["t"] += delta
 		if _acts[i]["t"] > _acts[i]["for"]:
 			_acts.remove_at(i)
+	_spare()
 	for key in npcs:
 		_fx_tick(key, delta)
 		_move_npc(key, delta)
@@ -440,6 +452,26 @@ func tick(delta: float) -> void:
 			if hide_game["t"] > HINT_AFTER:
 				hide_game["hint"] = true
 				_changed_hide()
+
+
+## Wohnzimmer und Garten sieht man immer beide (Fenster). Wer im Nebenraum hinter dem Rücken des Spielers steht, bewegt sich nicht:
+## das ist im Wohnzimmer und im Garten sonst gut ein Drittel der Rechenzeit.
+func _spare() -> void:
+	var cam := get_viewport().get_camera_3d()
+	for key in npcs:
+		var off := false
+		if cam != null and key != here and _visible.has(key) and npcs[key]["motion"].settled:
+			off = _behind(cam, (npcs[key]["node"] as Node3D).global_position)
+		(npcs[key]["scout"] as Scout).away = off
+	var dog: Node3D = rooms["garden"].dog
+	if dog != null:
+		dog.away = cam != null and here != "garden" and _behind(cam, dog.global_position)
+
+
+## Sicher außerhalb des Bildes (auch auf breiten Schirmen und mit etwas Abstand zum Rand)
+func _behind(cam: Camera3D, at: Vector3) -> bool:
+	var to := at + Vector3(0, 0.8, 0) - cam.global_position
+	return to.length() > 2.0 and to.normalized().dot(-cam.global_basis.z) < 0.15
 
 
 ## Licht zwischen Tag (_dim = 1) und Nacht (0). Die Sonne geht erst aus, dann kommt (draußen) der Mond.

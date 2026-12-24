@@ -565,9 +565,7 @@ func _surfaces(node: Node3D, deep := true) -> void:
 		var mi := m as MeshInstance3D
 		if mi.mesh == null:
 			continue
-		var xf := _to_world(mi)
-		for v in mi.mesh.get_faces():
-			faces.append(xf * v)
+		faces.append_array(_to_world(mi) * mi.mesh.get_faces())
 	if faces.is_empty():
 		return
 	var body := StaticBody3D.new()

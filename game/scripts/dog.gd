@@ -56,6 +56,7 @@ var mood := "calm":
 ## Klänge (sfx.gd) und wer in der Nähe ist: func() -> Array[Vector3] (Weltpunkte der Augen); setzt room.gd
 var sfx: Node
 var people := Callable()
+var away := false              # hinter dem Rücken des Spielers im Nebenraum (house.gd _spare)
 var by_hand := false
 ## Napf: das Modell (wackelt beim Scharren), daran das Futter
 var bowl: Node3D
@@ -333,8 +334,12 @@ func _process(delta: float) -> void:
 	var see := is_visible_in_tree()
 	if see != _on:
 		_on = see
-		_anim.active = see
-		_mod.active = see
+	var move := see and not (away and _goal == Vector3.INF and _eat_t < 0.0)
+	if move != _anim.active:
+		_anim.active = move
+		_mod.active = move
+	if see and not move:
+		return
 	if not see:
 		if _eat_t >= 0.0:
 			# niemand sieht zu: gleich fertig
