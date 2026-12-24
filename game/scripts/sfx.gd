@@ -178,6 +178,11 @@ func set_radio(on: bool, at: Vector3) -> void:
 		_radio_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 2.0) / 9.0, 0.06, 1.0)
 
 
+## Stelle in der Radiomusik (s); −1 = sie läuft gerade nicht (aus, Ton aus)
+func radio_pos() -> float:
+	return _radio.get_playback_position() if _radio.playing else -1.0
+
+
 func _process(delta: float) -> void:
 	_radio_now = _fade(_radio, _radio_now, _radio_goal, -15.0, delta)
 	_water_now = _fade(_water, _water_now, _water_goal, WATER_DB, delta)

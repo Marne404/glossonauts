@@ -2,6 +2,7 @@
 # hidden.sh befehl… : führt etwas (z. B. godot) in einem unsichtbaren Compositor aus – kein Fenster auf dem Monitor.
 # Höchstens SLOTS (Standard 3) gleichzeitig auf diesem Rechner, der Rest wartet.
 set -u
+export TMPDIR=${TMPDIR:-$HOME/.cache/glossonauts-tmp}; mkdir -p "$TMPDIR"   # nicht /tmp: das liegt im Arbeitsspeicher
 for n in $(seq 600); do
 	for i in $(seq "${SLOTS:-3}"); do
 		exec 9> "/tmp/glosso-slot-$i"
