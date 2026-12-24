@@ -292,8 +292,7 @@ func _throw_old() -> void:
 		_old = Items.visual("roucha_kokkina", false)
 		add_child(_old)
 	var was: Color = (_fx.scout as Scout)._mat("outfit").get_shader_parameter("color")
-	# die Figur zeichnet Farben dunkler, als sie angegeben sind (siehe house.gd _dress)
-	Items.tint(_old, was.srgb_to_linear(), true)
+	Items.tint(_old, was, true)
 	# hinter ihr hoch und über alle Köpfe hinweg, damit sie niemandem vors Gesicht fliegen
 	_old_from = (_fx.npc["node"] as Node3D).to_global(Vector3(0, 0.95, 0.3))
 	_old_t = 0.0
