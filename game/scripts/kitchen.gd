@@ -2546,7 +2546,11 @@ func _with_player(who: int, target: int) -> void:
 		var it: Dictionary = items[theirs]
 		if it["busy"]:
 			return
-		if Time.get_ticks_msec() - int(it.get("got_ms", 0)) < STEAL_GUARD_MS:
+		var since: int = Time.get_ticks_msec() - int(it.get("got_ms", 0))
+		if since < 600 and it.get("gave", 0) == who:
+			# doppelt geklickt beim Geben
+			return
+		if since < STEAL_GUARD_MS:
 			_nope(who, "Περίμενε λίγο!", "%s μόλις το πήρε." % People.cap(People.nom(them)))
 			return
 		if not tug.is_empty():
@@ -2564,6 +2568,7 @@ func _with_player(who: int, target: int) -> void:
 			return
 		_event_all("give", _player_pos(target), "%d|%d|%d" % [who, target, mine])
 		_hold(target, mine)
+		it["gave"] = who
 		var what: String = Ing.ITEMS[it["id"]]["acc"]
 		_tell(who, "Δίνω %s %s." % [what, People.to(them)])
 		_tell(target, "%s σου δίνει %s." % [People.cap(People.nom(me)), what])

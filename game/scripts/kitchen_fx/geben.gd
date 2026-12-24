@@ -293,18 +293,18 @@ func _signs(p: Dictionary, s: Scout, delta: float) -> void:
 	if cam == null:
 		return
 	var head := s.position + Vector3(0, 2.08, 0)
-	# in der Ferne wächst die Schrift mit, damit man sie auch quer durch den Raum liest
+	var way := (cam.global_position - head) * Vector3(1, 0, 1)
+	# von nahem vor dem Hut, sonst steckte die Schrift darin, wenn sie herunterrutscht
+	head += way.normalized() * minf(0.36, way.length() * 0.4) * (1.0 - smoothstep(2.4, 3.4, way.length()))
+	# in der Ferne wächst sie mit, damit man sie auch quer durch den Raum liest
 	var local := cam.to_local(head)
 	var deep := maxf(-local.z, 0.3)
-	var far := clampf(deep / 3.2, 0.7, 2.4)
+	var far := clampf(deep / 3.2, 0.5, 2.4)
 	var line := 0.21 * far
-	var top := local.y + (line * 1.5 if talks else 0.07 * far)
-	var down := clampf(top - 0.93 * deep * tan(deg_to_rad(cam.fov) * 0.5), 0.0, 0.6)
+	var top := local.y + (line * 1.5 if talks else 0.08 * far)
+	var down := clampf(top - 0.92 * deep * tan(deg_to_rad(cam.fov) * 0.5), 0.0, 0.7)
 	p["down"] = lerpf(p["down"], down, 1.0 - exp(-9.0 * delta)) if delta > 0.0 else down
-	var d: float = p["down"]
-	# vor den Hut, nicht hinein
-	var front := (cam.global_position - head) * Vector3(1, 0, 1)
-	var at := head - cam.global_basis.y * d + front.normalized() * minf(0.36, front.length() * 0.4) * smoothstep(0.0, 0.15, d)
+	var at := head - cam.global_basis.y * float(p["down"])
 	tag.global_position = at
 	tag.scale = Vector3.ONE * far
 	if talks:
@@ -584,6 +584,9 @@ func _tug_hand(who: int, h: int) -> Dictionary:
 		return {}
 	var mine := _dir(tug["holder"], tug["taker"]) * (1.0 if who == tug["taker"] else -1.0)
 	var wide: float = clampf(float(k.items[tug["uid"]]["w"]) * 0.25, 0.03, 0.09)
+	if _own_body(who):
+		# von beiden Seiten, damit man selbst sieht, worum man zieht
+		return _grab(who, h, tug["mid"] + Vector3(0, -0.025, 0), mine, "tug", float(tug["half"]) * 0.7, _half(k.items[tug["uid"]], mine.cross(Vector3.UP)) + 0.028)
 	return _grab(who, h, tug["mid"], mine, "tug", float(tug["half"]) * 0.8, wide)
 
 
@@ -659,7 +662,8 @@ func _move_win(w: Dictionary, it: Dictionary, node: Node3D) -> void:
 	else:
 		var sc := scout(who)
 		var hold: Dictionary = k.holding._grip(it)
-		top = sc.to_global(Vector3(0.0 if hold["kind"] == "two" else 0.38, 1.35, -0.2 if hold["kind"] == "two" else -0.05) + sc.rig.position) \
+		# am Rumpf festgemacht: hüpft und schwankt mit
+		top = sc.body_point(Vector3(0, 1.05, -0.42) if hold["kind"] == "two" else Vector3(0.36, 1.3, -0.06)) \
 			+ Vector3(0, -float((hold["at"] as Vector3).y) * s + (0.04 if hold["kind"] == "palm" else 0.0), 0)
 	var from: Vector3 = _body(who) + (w["off"] as Vector3)
 	var at: Vector3
@@ -696,7 +700,7 @@ func _own_hand(h: int) -> Dictionary:
 		"clap":
 			var c := 0.5 + 0.5 * cos(t * 17.0)
 			rot = Basis(Vector3.UP, 1.35 - c * 0.35) * Basis(Vector3.RIGHT, 0.85)
-			at = Vector3(0.045 + c * 0.1, -0.24, -0.42)
+			at = Vector3(0.06 + c * 0.1, -0.22, -0.42)
 		"thumbs":
 			if h != one:
 				return {}
