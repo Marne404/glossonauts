@@ -524,10 +524,12 @@ func _on_net_failed(reason: String) -> void:
 		if online_role == "host":
 			_drop_items_of(id)
 		_remove_peer(id)
-	if online_role == "client":
-		_clear_items()
+	var was_guest := online_role == "client"
 	online_role = ""
 	my_id = 1
+	if was_guest:
+		# allein geht es in einer frischen Küche weiter, nicht mit den Resten der Klasse (Teller fehlen, Häkchen von anderen)
+		reset()
 	looks.clear()
 	competitive = false
 	tug = {}
