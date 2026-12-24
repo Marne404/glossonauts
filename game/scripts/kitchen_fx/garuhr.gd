@@ -5,6 +5,8 @@ extends Node3D
 const World := preload("res://scripts/world.gd")
 const UI := preload("res://scripts/ui_theme.gd")
 
+## So viele Bildpunkte oben gehören den Knöpfen
+const TOP := 54.0
 ## Halbmesser im Bild (je Meter Abstand)
 var radius := 0.15
 var _size := 0.0
@@ -42,10 +44,22 @@ func show_at(delta: float, at: Vector3, progress: float, seconds: int, shown: bo
 	_mat.set_shader_parameter("progress", progress)
 	_mat.set_shader_parameter("ready", 1.0 if cooked else 0.0)
 	if shown:
-		global_position = at
+		global_position = _in_view(at)
 		var left := str(maxi(seconds, 1))
 		if _number.text != left:
 			_number.text = left
+
+
+## Schaut man von nahem nach unten, rutscht sie so weit herunter, dass Ring und Wort unter den Knöpfen am oberen Rand bleiben.
+func _in_view(at: Vector3) -> Vector3:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_behind(at):
+		return at
+	var local := cam.to_local(at)
+	var view := get_viewport().get_visible_rect().size.y
+	var top := local.y - local.z * radius * 0.9
+	var edge := -local.z * tan(deg_to_rad(cam.fov) * 0.5) * (1.0 - 2.0 * TOP / view)
+	return at - cam.global_basis.y * clampf(top - edge, 0.0, 0.3)
 
 
 ## Platz auf dem Bildschirm samt „Περίμενε…“ (leer, wenn sie nicht zu sehen ist): dort steht kein anderes Wort (wort.gd)
