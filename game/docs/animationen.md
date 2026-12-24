@@ -42,6 +42,8 @@
   schönsten Moment: von selbst, sobald die Figur an ihrem Platz ist. Hat dein Auftrag eine eigene Auflösung (Kuckuck, neues Kleid, Buch offen),
   überschreibe `party_delay()` aus `mission_fx.gd`: Sekunden bis dahin, 0 = jetzt. Prüfen: `HUD=1 PART=rooms ROOM=living/read tools/film.sh k_feier`,
   `tools/test.sh feier_test`.
+- **Teddy (Suchspiel):** `scripts/kitchen_fx/teddy.gd` (Skelett, Handgriffe im Versteck, Freudentanz); Verstecke, Hervorlinsen und Tanzplätze stehen in
+  `HIDES` (`rooms.gd`). Möbel verschoben? `PART=spots FPS=1 COLS=6 W=420 tools/film.sh k_teddy` und `tools/test.sh standfest_test teddy_test`.
 
 ## Hände führen (Küche und überall sonst)
 **Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem
