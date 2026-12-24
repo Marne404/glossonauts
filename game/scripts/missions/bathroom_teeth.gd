@@ -151,7 +151,7 @@ func _make_face() -> void:
 	var arr := Mesh3.blob(Vector3(0.048, 0.03, 0.01), 2.0, 6, 12).surface_get_arrays(0)
 	var tones := PackedColorArray()
 	tones.resize((arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
-	tones.fill(((scout._mat("cheek") as ShaderMaterial).get_shader_parameter("color") as Color).srgb_to_linear())
+	tones.fill((scout._mat("cheek") as ShaderMaterial).get_shader_parameter("color"))
 	arr[Mesh.ARRAY_COLOR] = tones
 	var cheek := ArrayMesh.new()
 	cheek.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)

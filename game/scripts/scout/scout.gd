@@ -760,7 +760,8 @@ static func _arc(w: float, bump: float) -> Array:
 func _build_arm(space: Node3D, side: int) -> void:
 	var s := "L" if side < 0 else "R"
 	var shoulder := _node(space, "Shoulder" + s, Vector3(0.205 * side, 0.965, 0.0))
-	_add(shoulder, Mesh3.capsule(0.056, 0.05, 0.2), "skin", "UpperArm" + s)
+	# am Ellbogen und am Knie etwas schmaler als das nächste Glied: gleich große Kugeln flimmern ineinander
+	_add(shoulder, Mesh3.capsule(0.056, 0.046, 0.2), "skin", "UpperArm" + s)
 	# profiles run upwards on the outside (outward normals)
 	var sleeve := [Vector2(0.06, -0.128), Vector2(0.072, -0.136), Vector2(0.087, -0.133), Vector2(0.093, -0.122), Vector2(0.092, -0.108),
 		Vector2(0.088, -0.09), Vector2(0.086, -0.04), Vector2(0.078, 0.03), Vector2(0.05, 0.078), Vector2(0.0, 0.085)]
@@ -776,7 +777,7 @@ func _build_arm(space: Node3D, side: int) -> void:
 func _build_leg(side: int) -> void:
 	var s := "L" if side < 0 else "R"
 	var hip := _node(rig, "Hip" + s, Vector3(0.1 * side, HIP_Y, 0))
-	_add(hip, Mesh3.capsule(0.078, 0.07, THIGH), "skin", "Thigh" + s)
+	_add(hip, Mesh3.capsule(0.078, 0.064, THIGH), "skin", "Thigh" + s)
 	var leg := [Vector2(0.074, -0.145), Vector2(0.096, -0.148), Vector2(0.109, -0.142), Vector2(0.112, -0.13), Vector2(0.108, -0.09), Vector2(0.1, 0.01), Vector2(0.075, 0.07)]
 	_add(hip, Mesh3.lathe(leg, 22), "pants", "ShortsLeg" + s)
 	var knee := _node(hip, "Knee" + s, Vector3(0, -THIGH, 0))
@@ -963,7 +964,7 @@ func _recolor() -> void:
 			var r: String = roles[i]
 			if not cache.has(r):
 				var m := _mat(r) as ShaderMaterial
-				var c: Color = (m.get_shader_parameter("color") as Color).srgb_to_linear()
+				var c: Color = m.get_shader_parameter("color")
 				c.a = 0.0 if r in GLOSSY else (0.5 if r in CLOTH else 1.0)
 				cache[r] = c
 			cols[i] = cache[r]
