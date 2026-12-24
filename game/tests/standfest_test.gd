@@ -56,6 +56,8 @@ func go() -> void:
 				var ok: bool = hits.is_empty() and absf(gap) <= 0.03 and Rooms.room_at(at) == key
 				if not ok:
 					failed += 1
+					for h in hits:
+						print("  im Weg: ", h["collider"].get_path(), " ", (h["collider"] as Node3D).global_position, " ", h["collider"].get_meta_list())
 				print("%s  Teddy tanzt frei: %s %d %s (%d im Weg, Abstand %.0f mm)" % ["PASS" if ok else "FAIL", key, i, o, hits.size(), gap * 1000.0])
 	print("RESULT: ", "OK" if failed == 0 else "%d FAILED" % failed)
 	quit(1 if failed else 0)

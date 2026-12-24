@@ -447,7 +447,11 @@ func _dance(delta: float) -> void:
 	elif t < LAND:
 		var u := (t - LEAP) / (LAND - LEAP)
 		var arc: float = _opt.get("arc", 0.2)
-		at = _from.lerp(_to, smoothstep(0.0, 1.0, u) * 0.5 + u * 0.5)
+		var go := smoothstep(0.0, 1.0, u) * 0.5 + u * 0.5
+		at = _from.lerp(_to, go)
+		if _opt.has("via"):
+			var via: Vector3 = Rooms.center(_key) + _opt["via"]
+			at = _from.lerp(via, go).lerp(via.lerp(_to, go), go)
 		# erst hinauf, dann hinüber (vom Tisch, aus dem Schrank); unter Möbeln flach
 		at.y = lerpf(_from.y, _to.y, u * u) + sin(u * PI) * arc
 		_goal[SQ] = 1.16
@@ -529,7 +533,7 @@ func _cues(t: float) -> void:
 				for p in _paper:
 					_fire(p, at + Vector3(0, 0.15, 0))
 			3:
-				_fire(_hearts, at + Vector3(0, 0.2, 0))
+				_fire(_hearts, at + Vector3(0, 0.34, 0))
 			4:
 				k.sfx.play("throw", at, 0.1, -2.0)
 			5:
