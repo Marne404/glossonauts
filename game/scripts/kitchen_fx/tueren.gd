@@ -26,9 +26,9 @@ const BODY := 0.3
 const GAP := 0.05
 ## So lange wartet eine Tür auf jemand anderen, bis auch der Platz macht, und so lange höchstens (dann geht sie durch)
 const PATIENCE := 0.9
-const GIVE_UP := 4.0
+const GIVE_UP := 2.6
 ## Spalt einer frisch aufgeschlossenen Tür (Anteil der ganzen Öffnung)
-const PEEK := 0.085
+const PEEK := 0.13
 const GOLD := Color("ffc02a")
 const GOLD_DARK := Color("d98a10")
 
@@ -247,7 +247,7 @@ func shine(i: int) -> Array:
 	if l.handle.is_empty():
 		for m in l.node.find_children("*", "MeshInstance3D", false, false):
 			l.handle.append(m)
-	return [l.handle, 0.045 if l.kind == "fridge" else 0.3]
+	return [l.handle, 0.045 if l.kind == "fridge" else (0.16 if l.kind == "room" else 0.3)]
 
 
 ## `who` greift an die Tür: der eigene Klick sofort, die anderen, wenn es vom Host kommt.
@@ -730,12 +730,23 @@ func _add_lock(key: String) -> void:
 	turn.position = Vector3(0, -0.185, 0.05)
 	node.add_child(turn)
 	Items.fit(turn, Items.BB + "rpg/key_common.scn", 0.17, Vector3(PI / 2.0, 0, 0))
-	Items.tint(turn, GOLD.lightened(0.25))
+	Items.tint(turn, GOLD, true)
 	turn.visible = false
-	locks[key] = {"node": node, "bow": bow, "key": turn, "leaf": l, "side": facing, "home": Transform3D(Basis(Vector3.UP, 0.0 if facing > 0.0 else PI), Vector3(0.8, 1.0, facing * 0.262)),
+	# danach hängt der Schlüssel an einem Ring an der Stange, bis das erste Mal jemand hindurchgeht
+	var tag := Node3D.new()
+	l.node.add_child(tag)
+	var ring := MeshInstance3D.new()
+	ring.mesh = _ring_mesh()
+	tag.add_child(ring)
+	var on := Items.fit(tag, Items.BB + "rpg/key_common.scn", 0.24, Vector3(0, PI / 2.0, 0))
+	on.position.y -= 0.31
+	Items.tint(on, GOLD, true)
+	tag.visible = false
+	locks[key] = {"node": node, "bow": bow, "key": turn, "tag": tag, "leaf": l, "side": facing, "home": Transform3D(Basis(Vector3.UP, 0.0 if facing > 0.0 else PI), Vector3(0.8, 1.0, facing * 0.262)).scaled_local(Vector3.ONE * 1.25),
 		"state": "gone", "t": 0.0, "swing": 0.0, "swing_v": 0.0, "v": Vector3.ZERO, "wink": 0.0, "winks": 0}
 	node.visible = false
 	node.transform = locks[key]["home"]
+	tag.transform = locks[key]["home"]
 
 
 static var _lock_made := {}
@@ -752,6 +763,19 @@ static func _lock_mesh() -> ArrayMesh:
 		m.surface_set_material(0, Shapes.material(0.38))
 		_lock_made["body"] = m
 	return _lock_made["body"]
+
+
+static func _ring_mesh() -> ArrayMesh:
+	if not _lock_made.has("ring"):
+		var b := Shapes.Build.new()
+		var pts := []
+		for n in 19:
+			pts.append(Vector3(sin(TAU * n / 18.0) * 0.02, cos(TAU * n / 18.0) * 0.074 - 0.01, sin(TAU * n / 18.0) * 0.074))
+		b.tube(pts, 0.0075, 0.0075, Color("d8322a"), 8)
+		var m := b.done()
+		m.surface_set_material(0, Shapes.material(0.38))
+		_lock_made["ring"] = m
+	return _lock_made["ring"]
 
 
 ## Bügel: liegt um die Stange (Ursprung = Mitte der Stange)
@@ -786,6 +810,8 @@ func _tick_locks(dt: float) -> void:
 			else:
 				lk["state"] = "ready"
 				lk["t"] = 0.0
+		if lk["state"] == "gone" and (lk["tag"] as Node3D).visible:
+			(lk["tag"] as Node3D).visible = false
 		match lk["state"]:
 			"shut", "ready":
 				_swing(lk, dt)
@@ -809,8 +835,8 @@ func _hang(lk: Dictionary) -> void:
 	if node.get_parent() != l.node:
 		node.reparent(l.node, false)
 	node.transform = lk["home"]
-	node.scale = Vector3.ONE
 	node.visible = true
+	(lk["tag"] as Node3D).visible = false
 	(lk["key"] as Node3D).visible = false
 	(lk["bow"] as Node3D).transform = Transform3D()
 	lk["state"] = "shut"
@@ -827,7 +853,7 @@ func _swing(lk: Dictionary, dt: float) -> void:
 		lk["swing"] = 0.0
 		lk["swing_v"] = 0.0
 	var home: Transform3D = lk["home"]
-	(lk["node"] as Node3D).transform = home * Transform3D(Basis(Vector3.BACK, lk["swing"]), Vector3.ZERO)
+	(lk["tag" if lk["state"] == "wink" else "node"] as Node3D).transform = home * Transform3D(Basis(Vector3.BACK, lk["swing"]), Vector3.ZERO)
 
 
 func _watching(lk: Dictionary) -> bool:
@@ -868,6 +894,7 @@ func _drop_lock(lk: Dictionary) -> void:
 	node.global_transform = at
 	lk["state"] = "fall"
 	lk["t"] = 0.0
+	(lk["key"] as Node3D).visible = false
 	lk["v"] = at.basis.z.normalized() * 0.55 + Vector3(0, 0.7, 0)
 	(lk["bow"] as Node3D).position = Vector3(0, 0.03, 0)
 	_glitter.global_position = at.origin + Vector3(0, -0.05, 0) + at.basis.z.normalized() * 0.1
@@ -915,12 +942,14 @@ func _fall(lk: Dictionary, dt: float) -> void:
 	lk["v"] = v
 	var t: float = lk["t"]
 	if t > 1.3:
-		node.scale = Vector3.ONE * maxf(1.0 - smoothstep(1.3, 1.65, t), 0.001)
+		node.scale = Vector3.ONE * 1.25 * maxf(1.0 - smoothstep(1.3, 1.65, t), 0.001)
 	if t > 1.66:
 		node.visible = false
 		node.reparent((lk["leaf"] as Leaf).node, false)
 		node.transform = lk["home"]
 		lk["state"] = "gone" if (lk["leaf"] as Leaf).open else "wink"
+		(lk["tag"] as Node3D).visible = lk["state"] == "wink"
+		lk["swing_v"] = 3.0
 		lk["wink"] = 2.6
 		lk["winks"] = 0
 
@@ -931,6 +960,7 @@ func _wink(lk: Dictionary, dt: float) -> void:
 	if l.open:
 		lk["state"] = "gone"
 		return
+	_swing(lk, dt)
 	lk["wink"] -= dt
 	if lk["wink"] > 0.0 or not l.node.is_visible_in_tree():
 		return
@@ -939,9 +969,12 @@ func _wink(lk: Dictionary, dt: float) -> void:
 		lk["wink"] = 4.2
 		return
 	lk["winks"] += 1
-	_peek(l, PEEK * 2.1)
-	lk["wink"] = 0.42
+	_peek(l, PEEK * 3.0)
+	lk["wink"] = 0.5
+	lk["swing_v"] += 4.0
 	if int(lk["winks"]) < 6:
+		_glitter.global_position = l.node.to_global((lk["home"] as Transform3D) * Vector3(0, -0.15, 0.05))
+		_glitter.restart()
 		k.sfx.play("door_open", l.node.global_position, 0.05, -9.0, 1.25)
 
 
@@ -973,11 +1006,12 @@ static func soft_dot() -> GradientTexture2D:
 func _make_mist() -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.42, 0.42)
+	q.size = Vector2(0.78, 0.78)
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.billboard_keep_scale = true   # sonst stehen noch nicht gestartete Teilchen als schwarzer Fleck da
 	m.vertex_color_use_as_albedo = true
 	m.albedo_texture = soft_dot()
 	q.material = m
@@ -1007,7 +1041,7 @@ func _make_mist() -> CPUParticles3D:
 	var ramp := Gradient.new()
 	ramp.set_color(0, Color(0.86, 0.95, 1.0, 0.0))
 	ramp.set_color(1, Color(0.86, 0.95, 1.0, 0.0))
-	ramp.add_point(0.2, Color(0.88, 0.96, 1.0, 0.3))
+	ramp.add_point(0.2, Color(0.88, 0.96, 1.0, 0.42))
 	p.color_ramp = ramp
 	return p
 

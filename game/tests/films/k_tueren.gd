@@ -166,9 +166,18 @@ func unlock() -> void:
 	await stand(Vector3(0.6, 0, 1.6), Vector3(1.6, 1.2, 4.25), 0.8)
 	f.mark("Rezept fertig: aufgeschlossen")
 	k.house.recipe_finished()
-	await f.wait(6.0)
+	await f.wait(7.5)
 	await stand(Vector3(2.0, 0, 2.7), Vector3(2.0, 1.2, 4.25), 0.5)
 	await click("zum ersten Mal auf", 1.6)
+
+
+## Schloss und Schlüssel aus der Nähe
+func key() -> void:
+	lock_all()
+	await stand(Vector3(2.0, 0, 3.15), Vector3(2.0, 0.85, 4.1), 0.8)
+	f.mark("aufschliessen von nah")
+	k.house.recipe_finished()
+	await f.wait(8.0)
 
 
 func hover() -> void:
@@ -196,12 +205,16 @@ func peer() -> void:
 		k.peers[7]["pos"] = at
 		var h := handle(i)
 		k.peers[7]["yaw"] = atan2(-(h.x - at.x), -(h.z - at.z))
-		f.player(at + Vector3(1.7 if at.x < 1.0 else -1.7, 0, 1.2 if at.z < 2.0 else -1.2), h.lerp(at + Vector3(0, 0.9, 0), 0.5))
+		f.player(at + Vector3(2.1 if at.x < 1.0 else -1.7, 0, 0.35 if at.z < 2.0 else -1.2), h.lerp(at + Vector3(0, 0.9, 0), 0.5))
 		await f.wait(0.6)
 		for note in ["auf", "zu"]:
 			f.mark("andere: %s %s" % [["Kuehlschrank", "Schublade", "Schrank", "Tuer"][["το ψυγείο", "το συρτάρι", "το ντουλάπι", "η πόρτα"].find(job[0])], note])
 			k.perform(7, "door", i)
-			await f.wait(1.4)
+			await f.wait(0.15)
+			if note == "auf" and at.z < 0.0:
+				# am eigenen Gerät macht jeder selbst Platz; hier spielen wir das nach
+				k.peers[7]["pos"] = at + Vector3(0.25, 0, 0.75)
+			await f.wait(1.3)
 	k._remove_peer(7)
 
 
