@@ -45,8 +45,8 @@ void fragment() {
 	float amount = heat * mix(0.16, 0.85, busy) * smoothstep(0.0, 0.5, r + 0.25 * busy);
 	vec2 b = max(bubbles(p, 8.0, 3.0, amount), bubbles(p + 0.37, 13.0, 17.0, amount));
 	ALBEDO = mix(color, vec3(1.0, 0.93, 0.66), clamp(b.x * 0.6 + b.y, 0.0, 1.0));
-	EMISSION = color * 0.3 + vec3(1.0, 0.9, 0.6) * b.y * 0.3;
+	EMISSION = color * 0.42 + vec3(1.0, 0.9, 0.6) * b.y * 0.3;
 	ROUGHNESS = mix(0.06, 0.2, b.x);
 	SPECULAR = 0.75;
-	ALPHA = (0.55 + 0.15 * smoothstep(0.8, 1.0, r) + 0.3 * b.x) * (1.0 - smoothstep(0.985, 1.0, r));
+	ALPHA = (0.78 + 0.1 * smoothstep(0.8, 1.0, r) + 0.12 * b.x) * (1.0 - smoothstep(0.985, 1.0, r));
 }

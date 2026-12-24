@@ -24,9 +24,9 @@ func run(film) -> void:
 	if OS.has_environment("PEER"):
 		who = 7
 		k._peer(7)
-		k.peers[7]["pos"] = Vector3(3.05, 0, -2.55)
+		k.peers[7]["pos"] = Vector3(3.2, 0, -2.6)
 		k.peers[7]["yaw"] = 0.0
-		f.player(Vector3(1.9, 0, -2.0), Vector3(3.1, 0.95, -3.1))
+		f.player(Vector3(2.15, 0, -2.75), Vector3(3.1, 0.95, -3.15))
 	elif OS.get_environment("VIEW") == "close":
 		f.player(stand, spot)
 		f.cam(spot + Vector3(-0.12, 0.42, 0.5), spot + Vector3(0, 0.03, 0.03), 42.0)

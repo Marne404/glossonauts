@@ -554,7 +554,7 @@ func _show_clock(delta: float, c: float, shown: bool, cooked := false) -> void:
 			return
 		_build_clock()
 	_clock.visible = _clock_size > 0.0
-	_number.visible = _clock.visible and shown and not cooked
+	_number.visible = _clock_size > 0.6 and shown and not cooked
 	_word.visible = _number.visible
 	if not _clock.visible:
 		return
