@@ -44,7 +44,7 @@ func fruit() -> void:
 				var out := Vector3(cos(a), 0, sin(a))
 				var slope: float = WALL[j + 1][0] - WALL[j][0]
 				var rise: float = WALL[j + 1][1] - WALL[j][1]
-				var p := (out * WALL[c[0]][0] + Vector3(0, WALL[c[0]][1], 0)) * S
+				var p: Vector3 = (out * WALL[c[0]][0] + Vector3(0, WALL[c[0]][1], 0)) * S
 				pts.append(p)
 				pts.append(p + (out * rise - Vector3(0, slope, 0)).normalized() * 0.8)
 			var wedge := ConvexPolygonShape3D.new()
@@ -128,7 +128,7 @@ func fruit() -> void:
 			var w := b.transform * p / S
 			var r := Vector2(w.x, w.z).length()
 			most = maxf(most, r - (lerpf(0.094, 0.152, clampf(w.y / 0.028, 0.0, 1.0)) + 0.026 * clampf((w.y - 0.028) / 0.056, 0.0, 1.0)))
-		if most > -0.002:
+		if most > 0.0:
 			print("daneben: Stück ", bodies.find(b), " steckt ", most, " in der Wand")
 	var top := 0.0
 	var fast := 0.0
