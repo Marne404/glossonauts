@@ -31,7 +31,7 @@ var bake := 0.0        # gezeigter Garzustand (gleitet zum gemeldeten)
 var hot := 0.0         # die Pizza selbst: blubbert und dampft noch eine Weile
 var _t := 0.0
 var _uid := 0
-var _seen: Object      # Aussehen des Blechs, das schon Ofenlicht bekommt
+var _seen := 0         # Aussehen des Blechs, das schon Ofenlicht bekommt
 var _inside := false
 var _was_cooked := false
 var _glow := 0.0
@@ -370,9 +370,9 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 		k.world.oven["wait"] = 0.3
 	elif it["holder"] != 0 and it.get("oven", false) and float(it.get("grab", 1.0)) < 0.7:
 		k.world.oven["wait"] = 0.3
-	if _seen != it["visual"]:
+	if _seen != (it["visual"] as Node).get_instance_id():
 		# Ofenlicht auch für Blech und Pizza (nur wenn das Aussehen neu gebaut wurde)
-		_seen = it["visual"]
+		_seen = (it["visual"] as Node).get_instance_id()
 		for m in (it["visual"] as Node).find_children("*", "GeometryInstance3D", true, false):
 			(m as GeometryInstance3D).layers = 1 | LAYER
 	# Garzustand: Mitspielende bekommen ihn in Zehnteln, gezeigt wird er stufenlos
@@ -388,7 +388,7 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 	_glow = move_toward(_glow, light * 0.3 if station else 0.0, delta * 1.2)
 	var mat: ShaderMaterial = Pizza.live()
 	# (Blech leer: die Pizza rutscht vielleicht gerade noch auf den Teller, sie bleibt gebacken)
-	if not (it["in"] as Dictionary).is_empty() and (bake != _shown[1] or _seen != it.get("oven_seen")):
+	if not (it["in"] as Dictionary).is_empty() and (bake != _shown[1] or _seen != it.get("oven_seen", 0)):
 		it["oven_seen"] = _seen
 		_shown[1] = bake
 		mat.set_shader_parameter("bake", bake)
