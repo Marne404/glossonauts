@@ -3013,8 +3013,9 @@ func _process(delta: float) -> void:
 	hud.set_held(my_held, Ing.ITEMS[my_held]["gr"] if my_held != "" else "")
 	touch.set_held(UIIcons.icon(my_held) if my_held != "" else null)
 	var bath: Dictionary = house.state["bathroom"]
-	if int(bath["tap"]) == 1 or int(bath["shower"]) == 1:
-		sfx.set_water(house.here != "kitchen", Rooms.center("bathroom"))
+	# zu hören im eigenen Raum und nebenan im Wohnzimmer (nicht im Garten); wer in der Küche steht, hört ihren Hahn
+	if (int(bath["tap"]) == 1 or int(bath["shower"]) == 1) and house.here != "kitchen":
+		sfx.set_water(house.here in ["bathroom", "living"], Rooms.center("bathroom"))
 	else:
 		sfx.set_water(world.water_running() and house.here in ["kitchen", "living"], World.TAP_POS)
 	_aim_stream()
@@ -3025,7 +3026,7 @@ func _process(delta: float) -> void:
 		hud.set_tug(INF, "")
 	sfx.set_radio(int(house.state["living"]["radio"]) == 1, house.rooms["living"].to_global(house.rooms["living"].spots["radio"]))
 	herd.tick(delta)
-	sfx.set_sizzle(herd.sizzle > 0.02, herd.pan_at, herd.sizzle)
+	sfx.set_sizzle(herd.sizzle > 0.02 and house.here in ["kitchen", "living"], herd.pan_at, herd.sizzle)
 	_sync(delta)
 
 
