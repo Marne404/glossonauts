@@ -111,6 +111,8 @@ func _process(delta: float) -> void:
 			_paper.visible = _paper_t >= 0.0
 			_glints.emitting = false
 			_steam.emitting = false
+			_glints.visible = false
+			_steam.visible = false
 			_glints.scale = Vector3.ONE
 			_steam.scale = Vector3.ONE
 	if not _wait.is_empty():
@@ -119,9 +121,12 @@ func _process(delta: float) -> void:
 		_dish_tick(delta)
 	if _steam_t >= 0.0:
 		_steam_t += delta
-		if _steam_t > STEAM_FOR or not _still_there() or not k.world.visible:
+		if _steam_t > STEAM_FOR:
+			_steam.emitting = false
+		if _steam_t > STEAM_FOR + 2.2 or not _still_there() or not k.world.visible:
 			_steam_t = -1.0
 			_steam.emitting = false
+			_steam.visible = false
 	if _paper_t >= 0.0:
 		_paper_tick(delta)
 	if _card_key != "":
@@ -161,7 +166,7 @@ func _flush(papers := true) -> void:
 	_wait = {}
 	_card_key = key
 	k.sfx.play("done", Vector3.INF, 0.0)
-	k.hud.celebrate(m["done"], sub, str(m["icon"]), _face_on_screen(key))
+	k.hud.celebrate(m["done"], sub, str(m["icon"]), _faces(key))
 	k.house._show_wish(key)
 	if papers:
 		var scout: Scout = k.house.npcs[key]["scout"]
@@ -177,24 +182,31 @@ func _card_tick(delta: float) -> void:
 		return
 	_look_in = 0.2
 	if k.hud.celebrating():
-		k.hud.keep_clear(_face_on_screen(_card_key))
+		k.hud.keep_clear(_faces(_card_key))
 		return
 	var key := _card_key
 	_card_key = ""
-	k.house._show_wish(key)
+	if key != "kitchen":
+		k.house._show_wish(key)
 
 
-## Wo auf dem Bildschirm der Kopf der Figur ist (leer: nicht im Bild).
-func _face_on_screen(key: String) -> Rect2:
+## Wo auf dem Bildschirm Gesichter sind: die Figur des Raums und wer mitspielt
+func _faces(key: String) -> Array:
+	var out := []
 	var cam: Camera3D = k.get_viewport().get_camera_3d()
 	if cam == null or k.house.here != key:
-		return Rect2()
-	var at: Vector3 = (k.house.npcs[key]["scout"] as Scout).body_point(Vector3(0, 1.27, 0), "head")
-	if cam.is_position_behind(at) or cam.global_position.distance_to(at) > 6.0:
-		return Rect2()
-	var mid := cam.unproject_position(at)
-	var r := mid.distance_to(cam.unproject_position(at + cam.global_basis.y * 0.33))
-	return Rect2(mid - Vector2(r, r), Vector2(r, r) * 2.0)
+		return out
+	var all: Array = k.peers.values().map(func(p): return p["scout"])
+	if k.house.npcs.has(key):
+		all.append(k.house.npcs[key]["scout"])
+	for scout: Scout in all:
+		var at := scout.body_point(Vector3(0, 1.27, 0), "head")
+		if not scout.is_visible_in_tree() or cam.is_position_behind(at) or cam.global_position.distance_to(at) > 6.0:
+			continue
+		var mid := cam.unproject_position(at)
+		var r := mid.distance_to(cam.unproject_position(at + cam.global_basis.y * 0.33))
+		out.append(Rect2(mid - Vector2(r, r), Vector2(r, r) * 2.0))
+	return out
 
 
 # ---------------------------------------------------------------- Das Gericht
@@ -206,9 +218,12 @@ func _still_there() -> bool:
 ## Alles am Gericht wieder an seinen Platz (auch mitten in der Drehung). steam: es darf weiterdampfen.
 func stop_dish(steam := false) -> void:
 	_dish_t = -1.0
+	# (gleich unsichtbar: sonst blieben sie auf dem leeren Teller des nächsten Rezepts stehen)
 	_glints.emitting = false
+	_glints.visible = false
 	if not steam:
 		_steam.emitting = false
+		_steam.visible = false
 		_steam_t = -1.0
 	if _ware != null:
 		_pose_dish(0.0, 0.0, Vector3.ONE)
@@ -268,12 +283,17 @@ func _start_dish() -> void:
 	var here: bool = k.house.here == "kitchen"
 	if here:
 		k.sfx.play("done", Vector3.INF, 0.0)
-	k.hud.celebrate(k.recipe()["done"], _sub(), "dish_" + _dish_of)
+	k.hud.celebrate(k.recipe()["done"], _sub(), "dish_" + _dish_of, _faces("kitchen"))
+	_card_key = "kitchen"
 	if not here and not k.world.visible:
 		return
+	_glints.visible = true
+	_glints.restart()
 	_glints.emitting = true
 	if _hot:
 		_steam_t = 0.0
+		_steam.visible = true
+		_steam.restart()
 		_steam.emitting = true
 	_throw(World.BOWL_POS, PAPERS, 1.0)
 	_cheer()

@@ -984,9 +984,9 @@ func _place_feedback() -> void:
 	feedback_panel.offset_bottom = bottom
 
 
-## Geschafft: Karte mit Bild und Lob, springt sanft herein und geht von selbst. face = wo auf dem Bildschirm gerade ein Gesicht ist
-## (leer: keins): dorthin kommt sie nicht.
-func celebrate(text: String, sub: String, key: String, face := Rect2()) -> void:
+## Geschafft: Karte mit Bild und Lob, springt sanft herein und geht von selbst. faces = wo auf dem Bildschirm gerade Gesichter sind
+## (Array[Rect2]): dorthin kommt sie nicht.
+func celebrate(text: String, sub: String, key: String, faces: Array = []) -> void:
 	# dieselbe Meldung nicht noch einmal unten zeigen
 	if feedback_tween and feedback_tween.is_valid():
 		feedback_tween.kill()
@@ -1002,7 +1002,7 @@ func celebrate(text: String, sub: String, key: String, face := Rect2()) -> void:
 	for width in [wide, 280.0]:
 		celebrate_text.custom_minimum_size.x = width
 		celebrate_panel.reset_size()
-		at = _celebrate_spot(face, width != wide)
+		at = _celebrate_spot(faces, width != wide)
 		if at.is_finite():
 			break
 	if not at.is_finite():
@@ -1045,11 +1045,12 @@ func end_celebrate() -> void:
 	celebrate_tween.tween_property(celebrate_panel, "modulate:a", 0.0, 0.15)
 
 
-## Das Gesicht ist (weil man sich umschaut oder die Figur geht) unter die Karte geraten: sie gleitet zur Seite.
-func keep_clear(face: Rect2) -> void:
-	if not face.has_area() or not Rect2(_glide_to, celebrate_panel.size).intersects(face):
+## Ein Gesicht ist (weil man sich umschaut oder die Figur geht) unter die Karte geraten: sie gleitet zur Seite.
+func keep_clear(faces: Array) -> void:
+	var card := Rect2(_glide_to, celebrate_panel.size)
+	if not faces.any(func(face: Rect2): return card.intersects(face)):
 		return
-	var to := _celebrate_spot(face, true)
+	var to := _celebrate_spot(faces, true)
 	if not to.is_finite():
 		to = _celebrate_low()
 	if to.distance_to(_glide_to) < 4.0:
@@ -1069,14 +1070,15 @@ func _free_span() -> Vector2:
 
 
 ## Platz oben, unter den Knöpfen: in der Mitte, sonst (sides) rechts oder links außen. INF = überall wäre das Gesicht verdeckt
-func _celebrate_spot(face: Rect2, sides: bool) -> Vector2:
+func _celebrate_spot(faces: Array, sides: bool) -> Vector2:
 	var free := _free_span()
 	var s := celebrate_panel.size
 	var spots := [(free.x + free.y - s.x) / 2.0]
 	if sides:
 		spots.append_array([free.y - s.x, free.x])
 	for x in spots:
-		if not face.has_area() or not Rect2(x, 76.0, s.x, s.y).intersects(face.grow(6.0)):
+		var card := Rect2(x, 76.0, s.x, s.y)
+		if not faces.any(func(face: Rect2): return card.intersects(face.grow(6.0))):
 			return Vector2(x, 76.0)
 	return Vector2.INF
 
