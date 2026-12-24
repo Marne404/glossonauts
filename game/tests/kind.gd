@@ -906,10 +906,13 @@ func _nearest(room: String, things: Array) -> String:
 func talk(room: String) -> bool:
 	var i: int = h.mission[room]
 	var t := now()
+	var ms := Time.get_ticks_msec()
 	var card := await until(func(): return k.hud.celebrate_panel.modulate.a > 0.5, 9.0)
 	note("LOB", "Karte %.1f s nach dem letzten Schritt" % card)
 	snap("Lob")
 	await wait(0.5)
+	while Time.get_ticks_msec() - ms < 1500 and DisplayServer.get_name() == "headless":
+		await frame()   # (ohne Bild läuft das Spiel schneller als die Uhr)
 	var ok := await click({"use": room + "/npc"}, "Figur ansprechen", func(): return h.mission[room] != i or not h.finished[room])
 	note("WEITER", "%.1f s vom letzten Schritt bis zum neuen Auftrag" % (now() - t))
 	return ok
