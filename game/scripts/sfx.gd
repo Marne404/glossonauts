@@ -119,7 +119,7 @@ func toggle() -> bool:
 	return enabled
 
 
-## at = Ort in der Küche (Vector3.INF: überall gleich laut, z. B. Oberfläche und Erfolg).
+## at = Ort in der Küche (Vector3.INF: überall gleich laut, z. B. Oberfläche und Erfolg). pitch = Tonhöhe (2 = eine Oktave höher).
 func play(sound: String, at := Vector3.INF, pitch_var := 0.06, gain_db := 0.0, pitch := 1.0) -> void:
 	if sound == "scoop":
 		for wait: float in SCOOP:

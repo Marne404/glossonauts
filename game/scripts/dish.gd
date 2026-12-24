@@ -10,6 +10,7 @@ extends RefCounted
 const Items := preload("res://scripts/items.gd")
 const Shapes := preload("res://scripts/shapes.gd")
 const OvenPizza := preload("res://scripts/kitchen_fx/ofen_pizza.gd")
+const Bahn := preload("res://scripts/kitchen_fx/ruehrbahn.gd")
 
 const HERB := Color(0.27, 0.45, 0.16)
 const SALT := Color(0.98, 0.98, 0.98)
@@ -45,10 +46,14 @@ static func build(rec: Dictionary, done: Dictionary, finished: bool) -> Node3D:
 				_pizza(root, done, finished)
 		"fruit":
 			_fruit(full, done)
+			if finished:
+				_stirred(full)
 		"fries":
 			_fries(full, done)
 		"tzatziki":
 			_tzatziki(root, done, finished)
+			if finished:
+				_stirred(root)
 	return Items.bake(root)
 
 
@@ -202,12 +207,12 @@ static func _fries(p: Node3D, done: Dictionary) -> void:
 static func _tzatziki(p: Node3D, done: Dictionary, finished: bool) -> void:
 	var top := 0.004
 	if done.has("giaourti"):
-		_at(p, Shapes.node("cream"), Vector3.ZERO)
+		_at(p, Bahn.cream() if finished else Shapes.node("cream"), Vector3.ZERO)
 		top = 0.041
 	if done.has("angouri"):
-		# geriebene Gurke: Schale dunkel, Fruchtfleisch hell; zusammengerührt auch bis an den Rand
-		Items.specks(p, 46 if finished else 34, 0.105 if finished else 0.075, top, Items.CUKE_SKIN, Vector3(0.013, 0.003, 0.0045), 11, 0.005)
-		Items.specks(p, 46 if finished else 40, 0.105 if finished else 0.075, top, Items.CUKE_FLESH, Vector3(0.014, 0.004, 0.006), 12, 0.006)
+		# geriebene Gurke: Schale dunkel, Fruchtfleisch hell; beim Umrühren verteilt sie sich bis an den Rand (_stirred)
+		Items.specks(p, 34, 0.075, top, Items.CUKE_SKIN, Vector3(0.013, 0.003, 0.0045), 11, 0.005)
+		Items.specks(p, 40, 0.075, top, Items.CUKE_FLESH, Vector3(0.014, 0.004, 0.006), 12, 0.006)
 	if done.has("skordo"):
 		Items.specks(p, 22, 0.08, top + 0.003, Items.GARLIC.darkened(0.06), Vector3(0.007, 0.004, 0.005), 13, 0.004)
 	for id in ["alati", "piperi"]:
@@ -261,6 +266,22 @@ static func _put_olives(p: Node3D, what: String, spots: Array[Transform3D]) -> v
 		var m := Items.form(what)
 		m.transform = xf
 		p.add_child(m)
+
+
+## Umgerührt: jedes Stück liegt dort, wohin der Löffel es geschoben hat (Ende der Spur, siehe kitchen_fx/ruehrbahn.gd).
+static func _stirred(p: Node3D) -> void:
+	var n := 0
+	for c in p.get_children():
+		if c is MultiMeshInstance3D:
+			var mm := (c as MultiMeshInstance3D).multimesh
+			for i in mm.instance_count:
+				if n < Bahn.count("yogurt"):
+					mm.set_instance_transform(i, Bahn.speck_now(n, mm.get_instance_transform(i), Bahn.STILL))
+				n += 1
+		elif not c is MeshInstance3D:
+			if n < Bahn.count("fruit"):
+				(c as Node3D).transform = Bahn.fruit_at(n, Bahn.STILL)
+			n += 1
 
 
 # ---------------------------------------------------------------- Hilfen

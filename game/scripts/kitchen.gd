@@ -40,6 +40,7 @@ const AimWord := preload("res://scripts/kitchen_fx/wort.gd")
 const Ofen := preload("res://scripts/kitchen_fx/ofen.gd")
 const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 const Giessen := preload("res://scripts/kitchen_fx/giessen.gd")
+const Umruehren := preload("res://scripts/kitchen_fx/umruehren.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 
@@ -75,6 +76,8 @@ var holding
 var geben
 ## Backofen: Klappe, Licht, Backen, Küchenuhr (kitchen_fx/ofen.gd)
 var ofen
+## Umrühren mit dem Löffel (kitchen_fx/umruehren.gd)
+var mixing := Umruehren.new()
 ## Anrichten: Pfanne/Blech über dem Geschirr kippen (kitchen_fx/anrichten.gd)
 var serving := Anrichten.new()
 ## Kochen auf dem Herd (kitchen_fx/herd.gd)
@@ -180,6 +183,7 @@ func _ready() -> void:
 	holding.k = self
 	geben = Geben.new()
 	geben.k = self
+	mixing.k = self
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
 	add_child(MenuView.new(self))
@@ -1924,24 +1928,30 @@ func _mix(who: int, uid: int) -> void:
 	if steps.has(str(si)):
 		_nope(who, "Αυτό το έχουμε ήδη!")
 		return
-	if _not_yet(who, si):
+	if mixing.running() or _not_yet(who, si):
 		return
 	_tell(who, "%s." % rec["steps"][si]["text"])
-	var node: RigidBody3D = it["node"]
 	it["busy"] = true
-	_reach_fx(who, World.BOWL_POS + Vector3(0, 0.2, 0))
-	var centre := World.BOWL_POS + Vector3(0, 0.07, 0)
-	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, centre + Vector3(0.05, 0, 0), 0.4, 0.15)
-	tw.tween_method(func(a: float):
-		node.global_position = centre + Vector3(cos(a), 0, sin(a)) * 0.05
-		bowl_contents.rotation.y = -a * 0.35, 0.0, TAU * 3.0, 1.5)
-	tw.tween_callback(func():
-		it["busy"] = false
-		if it["holder"] == 0:
-			_settle(uid, node.global_position + Vector3(0, 0.2, 0))
-		if not _mark(si, who):
-			_tell(who, "Μπράβο!", _hint()))
+	_event_all("mix", World.BOWL_POS, "%d|%d" % [who, uid])
+
+
+## Fertig gerührt (nur beim Host, siehe kitchen_fx/umruehren.gd). Das Rezept könnte inzwischen gewechselt haben.
+func _mixed(who: int) -> void:
+	var si := Ing.find_step(recipe(), "mix")
+	if si < 0 or steps.has(str(si)) or _blocking(si) >= 0:
+		return
+	if not _mark(si, who):
+		_tell(who, "Μπράβο!", _hint())
+
+
+## Der Löffel ist wieder frei: zurück in die Hand oder, wenn der Spieler inzwischen weg ist, auf den Tisch.
+func _mix_over(uid: int) -> void:
+	if not items.has(uid):
+		return
+	var it: Dictionary = items[uid]
+	it["busy"] = false
+	if it["holder"] == 0:
+		_settle(uid, it["node"].global_position + Vector3(0, 0.2, 0))
 
 
 ## Ein durchgehender Strahl (Wasser im Garten, house.gd; das Gießen in der Küche macht kitchen_fx/giessen.gd): läuft aus der Öffnung nach unten, steht kurz, wird dünner und
@@ -2302,6 +2312,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 				if online_role == "client":
 					holding.open_door(int(p[1]), int(p[0]))
 				doors_fx.rattle(int(p[0]), int(p[1]))
+		"mix":
+			mixing.begin(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
 		"serve":
 			serving.begin(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
 		"act":
@@ -2455,6 +2467,8 @@ func _refresh_bowl() -> void:
 	var rec := recipe()
 	var on_plate: bool = rec["dish"] == "plate"
 	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
+	if done.size() < (rec["items"] as Array).size():
+		mixing.cancel()
 	bowl_contents.rotation.y = serving.yaw
 	bowl_contents.add_child(Dish.build(rec, done, _dish_finished()))
 	if done.size() > _done_count and not serving.active():
@@ -2903,6 +2917,7 @@ func _process(delta: float) -> void:
 			if source_grabs.has(id):
 				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
 	ofen.tick(delta)
+	mixing.tick(delta)
 	serving.tick(delta)
 	var my_held := ""
 	for uid in items:

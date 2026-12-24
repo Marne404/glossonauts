@@ -102,3 +102,7 @@ holding.release(who)                           # früher loslassen
 - Modelle und Räume: `tools/film.sh haus_raeume` (Rundblick und Messung), `haus_nah` (jedes Ding, jeder Zustand; `ROOMS=garden SHOTS="Baum,Korb"`),
   `haus_teddy` (Verstecke), `standfest_test.gd` (nichts schwebt). Kartenbilder ohne Web-Build: `tools/icons.gd`.
 - Nach jedem Umwandeln der BloxBits-Pakete einmal `tools/bloxbits_teile.gd` laufen lassen (Baum ohne Äpfel, Kanne mit eigenem Wasser).
+- **Umrühren:** `scripts/kitchen_fx/umruehren.gd` (Löffel, Hände, Klang) und `ruehrbahn.gd` (Weg, Spuren, Joghurtfläche mit `shaders/yogurt.gdshader`).
+  Wohin Obst und Krümel purzeln, ist vorher ausgerechnet: ändern sich in `dish.gd` Anzahl oder Reihenfolge der Stücke von Obstsalat oder Tzatziki oder
+  der Weg des Löffels, einmal `tools/ruehren_backen.gd` laufen lassen (Aufruf steht oben in der Datei). Film: `PART=tour tools/film.sh k_umruehren`,
+  Test: `tools/test.sh umruehren_test`. `player.lean` beugt den eigenen Blick kurz vor (zurück auf `Vector3.ZERO` stellen!).
