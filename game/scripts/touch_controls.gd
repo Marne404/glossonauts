@@ -238,6 +238,10 @@ func _process(delta: float) -> void:
 func _touch_down(index: int, pos: Vector2) -> void:
 	if _over_blocker(pos):
 		return
+	if _role.get(index) == "joy":
+		# das Loslassen kam nie an (iPad, Geste vom Rand): sonst liefe man ewig weiter
+		move = Vector2.ZERO
+		_role.erase(index)
 	var role := "look"
 	if pos.distance_to(_act_at()) < _act_r() * 1.2:
 		role = "act"

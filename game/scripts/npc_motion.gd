@@ -45,6 +45,9 @@ const SIT_H := 0.106
 ## Schilder: Abstand Scheitel – Name, Name – Wunsch
 const TAG_UP := 0.29
 const WISH_UP := 0.2
+## So weit dürfen die Schilder von nahem herunterrutschen (m); so viele Bildpunkte oben gehören den Knöpfen
+const SIGN_DOWN := 0.22
+const SIGN_TOP := 54.0
 ## Duschwanne: Boden darin, Schwelle
 const TRAY := Rect2(1.78, 1.78, 1.14, 1.14)
 const TRAY_Y := 0.17
@@ -113,6 +116,10 @@ var _was_far := true
 var _mood := ""
 var _stand_yaw := INF              # zu den Spielenden gedreht (INF = Drehung aus POSES)
 var _alone := 0.0
+var _down := 0.0                  # so weit sind Name und Wunsch gerade heruntergerutscht
+var _seen := Vector2.ONE           # Deckkraft von Name und Wunsch
+var _wish_text := ""
+var _wish_h := 0.0
 var turn_wish := INF               # Auftrag: im Stehen dorthin drehen (Drehung im Raum), geht vor allem anderen
 var _look_at := Vector3.INF       # vom Auftrag gewünschter Blickpunkt
 var _look_for := 0.0
@@ -967,6 +974,45 @@ func _labels(delta: float) -> void:
 	var who: Dictionary = Rooms.PEOPLE[key]
 	(n["tag"] as Label3D).text = who["gr"] if house.npc_aimed == key else who["name"]
 	(n["wish"] as Node3D).position = _tag + Vector3(0, WISH_UP, 0)
+	_keep_in_view(delta)
+
+
+## Steht man nah davor, werden Name und Wunsch kleiner und rutschen bis dicht über den Scheitel herunter, damit sie weder oben aus dem
+## Bild laufen noch hinter den Knöpfen stehen. Passt es auch so nicht mehr (ganz nah), blenden sie aus: nie ein halbes Wort, nie im Gesicht.
+func _keep_in_view(delta: float) -> void:
+	var tag: Label3D = n["tag"]
+	var wish: Label3D = n["wish"]
+	var cam: Camera3D = house.get_viewport().get_camera_3d()
+	if house.here != key or cam == null:
+		return
+	var at := node.to_global(_tag)
+	var way := (cam.global_position - at) * Vector3(1, 0, 1)
+	# von nahem vor den Haaren und der Mütze, sonst steckte die Schrift darin
+	at += way.normalized() * minf(0.3, way.length() * 0.35) * (1.0 - smoothstep(2.0, 3.0, way.length()))
+	var local := cam.to_local(at)
+	var deep := maxf(-local.z, 0.3)
+	# auf dem Bildschirm immer gleich groß, bis quer durch den Garten
+	var small := clampf(deep / 3.8, 0.3, 1.6)
+	if _wish_text != wish.text:
+		_wish_text = wish.text
+		_wish_h = wish.font.get_multiline_string_size(wish.text, HORIZONTAL_ALIGNMENT_CENTER, wish.width, wish.font_size).y * wish.pixel_size if wish.text != "" else 0.0
+	# oberster Rand, an dem noch Schrift stehen darf (unter den Knöpfen)
+	var edge := deep * tan(deg_to_rad(cam.fov) * 0.5) * (1.0 - 2.0 * SIGN_TOP / house.get_viewport().get_visible_rect().size.y)
+	var tag_top := local.y + 0.08 * small - edge
+	var wish_top := local.y + (WISH_UP + _wish_h) * small - edge
+	var ease_in := 1.0 - exp(-9.0 * delta) if delta > 0.0 else 1.0
+	_down = lerpf(_down, clampf(tag_top if _wish_h == 0.0 or wish_top > SIGN_DOWN + 0.03 else wish_top, 0.0, SIGN_DOWN), ease_in)
+	at -= cam.global_basis.y * _down
+	_seen.x = move_toward(_seen.x, 0.0 if tag_top > SIGN_DOWN + 0.1 else 1.0, delta * 6.0)
+	_seen.y = move_toward(_seen.y, 0.0 if wish_top > SIGN_DOWN + 0.03 else 1.0, delta * 6.0)
+	tag.scale = Vector3.ONE * lerpf(small, 1.0, 0.25 if small < 1.0 else 0.0) * smoothstep(0.35, 0.8, deep) + Vector3.ONE * 0.001
+	tag.modulate.a = _seen.x
+	tag.outline_modulate.a = _seen.x
+	wish.scale = Vector3.ONE * small * smoothstep(0.35, 0.8, deep) + Vector3.ONE * 0.001
+	wish.modulate.a = _seen.y
+	wish.outline_modulate.a = _seen.y
+	tag.global_position = at
+	wish.global_position = at + cam.global_basis.y * WISH_UP * small
 
 
 ## Klickfläche passend zur Haltung

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # hidden.sh befehl… : führt etwas (z. B. godot) in einem unsichtbaren Compositor aus – kein Fenster auf dem Monitor.
-# Höchstens SLOTS (Standard 3) gleichzeitig auf diesem Rechner, der Rest wartet.
+# Höchstens SLOTS (Standard 2) gleichzeitig auf diesem Rechner, der Rest wartet.
 set -u
+[[ -n "${GLOSSO_BOX:-}" ]] || exec "$(dirname "$0")/box.sh" "$0" "$@"   # eigener Speicherbereich, siehe box.sh
 export TMPDIR=${TMPDIR:-$HOME/.cache/glossonauts-tmp}; mkdir -p "$TMPDIR"   # nicht /tmp: das liegt im Arbeitsspeicher
 for n in $(seq 600); do
-	for i in $(seq "${SLOTS:-3}"); do
+	for i in $(seq "${SLOTS:-2}"); do
 		exec 9> "/tmp/glosso-slot-$i"
 		flock -n 9 && break 2
 	done

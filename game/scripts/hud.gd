@@ -29,6 +29,7 @@ var step_rows: Array = []
 var progress: ProgressBar
 var progress_label: Label
 var recipe_title: Label
+const TITLE_WIDTH := 150.0
 var recipe_count: Label
 var recipe_icon: TextureRect
 var recipe_rows: VBoxContainer
@@ -206,7 +207,7 @@ func _process(delta: float) -> void:
 ## deshalb öffnet ein Tippen darauf unsere eigene Tastatur.
 func _input(event: InputEvent) -> void:
 	var t := event as InputEventScreenTouch
-	if t == null or not t.pressed or not menu.visible or keypad.visible:
+	if t == null or not t.pressed or not menu.visible or overlay or keypad.visible:
 		return
 	if code_edit.get_global_rect().grow(8).has_point(t.position):
 		_open_keypad()
@@ -726,7 +727,12 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 	recipe = r
 	recipe_index = index
 	recipe_title.text = r["name"]
-	recipe_title.add_theme_font_size_override("font_size", 20 if is_mission else 24)
+	# ein langes Wort (Φρουτοσαλάτα) bricht nicht um: kleiner, damit es nicht unter den Pfeil läuft
+	var big := 20 if is_mission else 24
+	for word in str(r["name"]).split(" "):
+		while big > 15 and UI.display_font().get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > TITLE_WIDTH:
+			big -= 1
+	recipe_title.add_theme_font_size_override("font_size", big)
 	recipe_count.text = count_text
 	recipe_icon.texture = UI.icon(icon)
 	for row in recipe_rows.get_children():
@@ -813,9 +819,10 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 		var row := UI.panel(box, row_style)
 		recipe_rows.add_child(row)
 		step_rows.append({"row": row, "style": row_style, "text": text, "badge": badge, "num": num, "mark": mark,
-			"count": count, "who": who, "items": list, "fold": fold if step.has("items") else null, "keys": keys, "open": false})
+			"count": count, "who": who, "items": list if step.has("items") else null, "fold": fold if step.has("items") else null, "keys": keys, "open": false})
 		if not step.has("items"):
 			fold.free()
+			list.free()
 	progress.max_value = Ing.all_keys(r).size()
 	refresh({}, {}, competitive)
 	# neue Karte: das Bild federt, die Schritte erscheinen kurz nacheinander von oben nach unten
@@ -1079,7 +1086,7 @@ func _place_feedback() -> void:
 	feedback_panel.offset_left = shift - w / 2.0
 	feedback_panel.offset_right = shift + w / 2.0
 	# neben der Karte läge sie auf „Κρατάω: …“ – dann ein Stück höher
-	var bottom := -132.0 if shift > 0.0 and held_panel.visible else -84.0
+	var bottom := -270.0 if touch_mode else -132.0 if shift > 0.0 and held_panel.visible else -84.0
 	feedback_panel.offset_top = bottom - feedback_panel.size.y
 	feedback_panel.offset_bottom = bottom
 

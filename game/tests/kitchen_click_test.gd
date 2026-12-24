@@ -12,7 +12,8 @@ func aim(from: Vector3, target: Vector3) -> Dictionary:
 	player.position = from
 	var d := target - (from + Vector3(0, 1.6, 0))
 	player.rotation.y = atan2(-d.x, -d.z)
-	player.camera.rotation.x = atan2(d.y, Vector2(d.x, d.z).length())
+	player.pitch = atan2(d.y, Vector2(d.x, d.z).length())
+	player.camera.rotation.x = player.pitch
 	await physics_frame
 	await physics_frame
 	return player.look_hit()

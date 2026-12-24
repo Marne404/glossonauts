@@ -837,6 +837,12 @@ func _tick_locks(dt: float) -> void:
 func _hang(lk: Dictionary) -> void:
 	var node: Node3D = lk["node"]
 	var l: Leaf = lk["leaf"]
+	if not l.open and l.goal > 0.0:
+		# stand einladend einen Spalt offen und ist nun wieder verschlossen
+		l.goal = 0.0
+		l.t = 0.0
+		l.busy = true
+		l.there = false
 	if node.get_parent() != l.node:
 		node.reparent(l.node, false)
 	node.transform = lk["home"]

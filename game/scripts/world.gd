@@ -535,27 +535,6 @@ const GRASS_WEB_TINT := 0.62
 const PLANTS_WEB_TINT := 0.82
 
 
-## Alle Materialien unter node mit k abdunkeln (eigene Kopien, die Vorlagen bleiben unverändert).
-func _tint(node: Node, k: float) -> void:
-	var list := node.find_children("*", "MeshInstance3D", true, false)
-	if node is MeshInstance3D:
-		list.append(node)
-	for m in list:
-		var mi := m as MeshInstance3D
-		if mi.material_override is BaseMaterial3D:
-			var o := (mi.material_override as BaseMaterial3D).duplicate() as BaseMaterial3D
-			o.albedo_color = Color(o.albedo_color * k, o.albedo_color.a)
-			mi.material_override = o
-			continue
-		for i in mi.mesh.get_surface_count():
-			var src := mi.get_active_material(i) as BaseMaterial3D
-			if src == null:
-				continue
-			var dup := src.duplicate() as BaseMaterial3D
-			dup.albedo_color = Color(dup.albedo_color * k, dup.albedo_color.a)
-			mi.set_surface_override_material(i, dup)
-
-
 ## Modell an pos, um yaw gedreht, auf size (längste Seite) gebracht, mit der Unterseite auf pos.
 func _deco(path: String, pos: Vector3, yaw: float, size: float) -> Node3D:
 	var holder := Node3D.new()
@@ -748,27 +727,26 @@ func dresser_top(holder: Node3D) -> float:
 	return Items.bounds(holder, Transform3D()).size.y * 1.077 / 1.618
 
 
-## Fliesen: weiß mit blauem Rand und kleiner Blume in der Mitte (64×64, wird wiederholt).
+## Fliesen: weiß mit blauem Rand und kleiner Blume in der Mitte (128×128 mit weichen Kanten, wird wiederholt).
+## Gerechnet wird nur ein Viertel, der Rest ist gespiegelt.
 func _tile_texture() -> ImageTexture:
-	var img := Image.create(64, 64, true, Image.FORMAT_RGBA8)
+	var img := Image.create(128, 128, true, Image.FORMAT_RGBA8)
 	var blue := Color("2f6db5")
 	var light := Color("8fb9e6")
 	for y in 64:
 		for x in 64:
-			var c := Color(0.99, 0.98, 0.96)
-			var edge := mini(mini(x, 63 - x), mini(y, 63 - y))
-			if edge < 2:
-				c = Color(0.86, 0.86, 0.84)   # Fuge
-			elif edge < 5:
-				c = blue
-			var d := Vector2(x - 31.5, y - 31.5)
+			# in Einheiten einer 64er-Fliese
+			var p := Vector2(x + 0.5, y + 0.5) * 0.5
+			var edge := minf(p.x, p.y)
+			var c := Color(0.86, 0.86, 0.84).lerp(blue, smoothstep(1.6, 2.4, edge))   # Fuge, Rand
+			c = c.lerp(Color(0.99, 0.98, 0.96), smoothstep(4.6, 5.4, edge))
+			var d := p - Vector2(32, 32)
 			var r := d.length()
-			var ang := atan2(d.y, d.x)
-			if r < 13.0 + 4.0 * cos(ang * 4.0):
-				c = light if r > 5.0 else blue
-			if r < 3.0:
-				c = UI.SUN
-			img.set_pixel(x, y, c)
+			c = c.lerp(light, smoothstep(0.5, -0.5, r - 13.0 - 4.0 * cos(d.angle() * 4.0)))
+			c = c.lerp(blue, smoothstep(5.5, 4.5, r))
+			c = c.lerp(UI.SUN, smoothstep(3.4, 2.6, r))
+			for q in [Vector2i(x, y), Vector2i(127 - x, y), Vector2i(x, 127 - y), Vector2i(127 - x, 127 - y)]:
+				img.set_pixelv(q, c)
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 

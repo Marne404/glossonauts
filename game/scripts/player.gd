@@ -64,9 +64,17 @@ var _dip_v := 0.0
 var _lunge := Vector3.ZERO
 ## Vorbeugen (im Raum des Spielers): zum Umrühren ein Stück über den Tisch (kitchen_fx/umruehren.gd)
 var lean := Vector3.ZERO
+## Führt gerade jemand das Vorbeugen (jedes Bild neu setzen)? Sonst richtet sich der Blick von selbst weich auf.
+var leaning := false
+## Richtung zur Sonne (world.gd _build_light: Drehung -34°, 62°)
+const TO_SUN := Vector3(0.732, 0.559, 0.389)
 var _glow := 0.18
 var _outside := false
 var _dark := 0.0
+## Im Garten: 1 = im Schatten (dort leuchten die Hände etwas mehr, sonst wären sie graubraun)
+var _shade := 0.0
+var _shade_goal := 0.0
+var _shade_in := 0.0
 var _skin := Color.WHITE
 var _outfit := Color.WHITE
 
@@ -187,7 +195,20 @@ func _shine() -> void:
 	for h in hands:
 		mats.append_array(h["mats"])
 	for m: ShaderMaterial in mats:
-		m.set_shader_parameter("emission", lerpf(0.05 if _outside else _glow, 0.03, _dark))
+		m.set_shader_parameter("emission", lerpf(lerpf(0.05, 0.75, _shade) if _outside else _glow, 0.03, _dark))
+
+
+## Steht man im Garten gerade unter dem Baum oder im Schatten des Hauses? Fünfmal je Sekunde ein Strahl zur Sonne.
+func _find_shade(delta: float) -> void:
+	_shade_in -= delta
+	if _shade_in <= 0.0:
+		_shade_in = 0.2
+		var from := camera.global_position - Vector3(0, 0.3, 0)
+		var ray := PhysicsRayQueryParameters3D.create(from, from + TO_SUN * 9.0, 1 | 4, [get_rid()])
+		_shade_goal = 0.0 if get_world_3d().direct_space_state.intersect_ray(ray).is_empty() else 1.0
+	if _shade != _shade_goal:
+		_shade = move_toward(_shade, _shade_goal, delta * 4.0)
+		_shine()
 
 
 ## Mitte der rechten Handfläche in der Welt
@@ -219,12 +240,17 @@ func _process(delta: float) -> void:
 		pitch = clampf(pitch - look.y, -1.2, 1.2)
 		camera.rotation.x = pitch + nod
 	hand_time -= delta
+	if not leaning:
+		lean = lean.move_toward(Vector3.ZERO, delta * 0.9)
+	leaning = false
 	# leichtes Atmen und Mitschwingen beim Gehen
 	_t += delta
 	var walk := clampf(Vector2(velocity.x, velocity.z).length() / SPEED, 0.0, 1.0)
 	_bob_w = lerpf(_bob_w, walk, 1.0 - exp(-6.0 * delta))
 	_bob += delta * 9.0 * _bob_w
 	_springs(delta)
+	if _outside:
+		_find_shade(delta)
 	# Der Blick wippt beim Gehen ganz leicht mit (kaum sichtbar, aber die Bewegung fühlt sich echter an)
 	camera.position = Vector3(cos(_bob) * 0.006 * _bob_w, EYE - absf(sin(_bob)) * 0.014 * _bob_w + _dip, 0) + lean
 	if int(_bob / PI) != _steps:

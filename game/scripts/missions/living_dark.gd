@@ -17,7 +17,6 @@ var _lit_t := 99.0       # Zeit seit dem letzten Umschalten
 var _cue := 99           # nächster Teil der Reaktion auf das Licht
 var _halo: MeshInstance3D
 var _halo_mat: StandardMaterial3D
-var _halo_w := 0.0
 var _fly: Node3D
 var _fly_mat: StandardMaterial3D
 var _wings: Array[Node3D] = []
@@ -61,7 +60,6 @@ func tick(delta: float) -> void:
 				scout.react("flinch", Vector3.ZERO, true)
 	_react()
 	var night := 1.0 - smoothstep(0.0, 0.35, _lit_t) if _lit else smoothstep(0.0, 0.5, _lit_t)
-	_halo_w = night
 	_halo.visible = night > 0.01
 	if _halo.visible:
 		_halo_mat.albedo_color = Color(1.0, 0.7, 0.28, night * (0.36 + 0.14 * sin(t * 2.6)))

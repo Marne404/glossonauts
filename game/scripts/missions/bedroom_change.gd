@@ -266,6 +266,9 @@ func hands(delta: float) -> bool:
 			_undo()
 		else:
 			_change(delta)
+			if _sure and _u > 1.3:
+				# das Gereichte ist längst weggeräumt: nimmt jemand es wieder aus dem Schrank und legt es hin, sieht man es
+				house.fx_hides.erase(_id)
 	elif settled():
 		_before(delta)
 	_cloth(delta)
@@ -278,7 +281,7 @@ func _watch_gift() -> void:
 		return
 	for uid in k.items:
 		var it: Dictionary = k.items[uid]
-		if it["busy"] and int(it["holder"]) == 0 and NEW.has(it["id"]):
+		if it["busy"] and int(it["holder"]) == 0 and NEW.has(it["id"]) and given(it["id"]):
 			_start(it["id"], (it["node"] as Node3D).global_position)
 			return
 

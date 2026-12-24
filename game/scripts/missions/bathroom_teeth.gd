@@ -400,6 +400,10 @@ func _tick_body(delta: float) -> void:
 	var b := _bt() if _give != INF else -INF
 	var f := t - _fin if _fin != INF else -INF
 	if not ready or (_give == INF and not _waiting()) or f > 6.0:
+		if _first("calm", f > 6.0):
+			# auch wenn man währenddessen draußen war
+			_mouth_clean()
+			quiet(false)
 		if _turned:
 			_turn_back()
 		return
@@ -556,13 +560,17 @@ func _tick_puddle() -> void:
 
 
 ## Saubere Zähne: breites Lächeln, zwei kleine Funken, dann der Jubel; das Lächeln bleibt
-func _smile(f: float) -> void:
+func _mouth_clean() -> void:
 	scout.bow = Vector3.ZERO
 	_foam_w = 0.0
 	_foam.visible = false
 	_bubbles.emitting = false
 	for i in 2:
 		_puff(i, 0.0)
+
+
+func _smile(f: float) -> void:
+	_mouth_clean()
 	var wide := smoothstep(0.05, 0.3, f)
 	var face := {"mouth": "grin", "blush": 0.5}
 	if f < 1.7 or f > 3.8:

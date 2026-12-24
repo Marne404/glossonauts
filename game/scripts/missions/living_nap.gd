@@ -109,7 +109,7 @@ func tick(delta: float) -> void:
 func _pillow(delta: float) -> void:
 	(room._parts["cushion"] as Node3D).visible = false
 	var uid := _flying()
-	if uid and phase in ["none", "warm"]:
+	if uid and phase in ["none", "warm"] and given("maxilari"):
 		phase = "fly"
 		fly_t = 0.0
 		var it: Dictionary = k.items[uid]

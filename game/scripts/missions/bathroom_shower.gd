@@ -447,6 +447,11 @@ func _catch_up() -> void:
 	_tuft_on = false
 	_towel.visible = false
 	_fly = {}
+	_bubble_rain(false, false)
+	_suds.emitting = false
+	_blob.visible = false
+	if not _at_work():
+		drop_prop()
 
 
 func _bubble_rain(inside: bool, outside: bool) -> void:
@@ -531,9 +536,9 @@ func _items(delta: float) -> void:
 	if prop == null and not _at_work():
 		for uid in k.items:
 			var it: Dictionary = k.items[uid]
-			if it["id"] == "petseta" and it["holder"] == 0 and it["busy"] and stage in [OUT, SHAKE, COLD]:
+			if it["id"] == "petseta" and it["holder"] == 0 and it["busy"] and stage in [OUT, SHAKE, COLD] and given("petseta"):
 				_reach = true
-			if it["id"] in ["sapouni", "sampouan"] and it["holder"] == 0 and it["busy"]:
+			if it["id"] in ["sapouni", "sampouan"] and it["holder"] == 0 and it["busy"] and given(it["id"]):
 				take_prop(it["id"])
 				prop_auto = false
 				_fly = {"from": room.to_local((it["node"] as Node3D).global_position), "t": 0.0, "home": false}
@@ -699,6 +704,7 @@ func _clean() -> void:
 	if _once("cheer") and s < 0.5:
 		scout.play_emote("cheer")
 	if hair and _once("neat", 2.1):
+		hair.wetness(0.0)
 		hair.muss(0.0)
 	# blitzblank: kurze Sterne auf dem Kopf, erst viele, dann ab und zu einer
 	var cam := get_viewport().get_camera_3d()

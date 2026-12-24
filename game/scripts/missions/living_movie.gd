@@ -50,6 +50,7 @@ func _hand_over() -> void:
 	scout.rotation.y = 0.0
 	_turned = 0.0
 	_turn_v = 0.0
+	scout.turn_rate = 0.0
 
 
 func tick(delta: float) -> void:
