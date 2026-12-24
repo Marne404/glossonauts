@@ -377,6 +377,7 @@ func tick(delta: float) -> void:
 		_acts[i]["t"] += delta
 		if _acts[i]["t"] > _acts[i]["for"]:
 			_acts.remove_at(i)
+	_spare()
 	for key in npcs:
 		_fx_tick(key, delta)
 		_move_npc(key, delta)
@@ -389,6 +390,26 @@ func tick(delta: float) -> void:
 			if hide_game["t"] > HINT_AFTER:
 				hide_game["hint"] = true
 				_changed_hide()
+
+
+## Wohnzimmer und Garten sieht man immer beide (Fenster). Wer im Nebenraum hinter dem Rücken des Spielers steht, bewegt sich nicht:
+## das ist im Wohnzimmer und im Garten sonst gut ein Drittel der Rechenzeit.
+func _spare() -> void:
+	var cam := get_viewport().get_camera_3d()
+	for key in npcs:
+		var off := false
+		if cam != null and key != here and _visible.has(key) and npcs[key]["motion"].settled:
+			off = _behind(cam, (npcs[key]["node"] as Node3D).global_position)
+		(npcs[key]["scout"] as Scout).away = off
+	var dog: Node3D = rooms["garden"].dog
+	if dog != null:
+		dog.away = cam != null and here != "garden" and _behind(cam, dog.global_position)
+
+
+## Sicher außerhalb des Bildes (auch auf breiten Schirmen und mit etwas Abstand zum Rand)
+func _behind(cam: Camera3D, at: Vector3) -> bool:
+	var to := at + Vector3(0, 0.8, 0) - cam.global_position
+	return to.length() > 2.0 and to.normalized().dot(-cam.global_basis.z) < 0.15
 
 
 ## Licht zwischen Tag (_dim = 1) und Nacht (0). Die Sonne geht erst aus, dann kommt (draußen) der Mond.

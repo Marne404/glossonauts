@@ -79,6 +79,8 @@ var talk := 0.0
 var look := DEFAULT_LOOK.duplicate()
 ## Holds the current pose (studio filmstrips animate by hand)
 var frozen := false
+## Hinter dem Rücken des Spielers im Nebenraum (house.gd _spare): so lange steht die Bewegung still
+var away := false
 ## Face parameters forced on top of everything (studio, tests)
 var face_override := {}
 ## true: StandardMaterial3D instead of the toon shader and no merging (for glTF export)
@@ -943,10 +945,12 @@ func _merge_parts(node: Node3D, parts: Array, casts: bool) -> void:
 		var arr := mi.mesh.surface_get_arrays(0)
 		var xf := mi.transform
 		var base := verts.size()
-		for v in arr[Mesh.ARRAY_VERTEX]:
-			verts.append(xf * v)
-		for n in arr[Mesh.ARRAY_NORMAL]:
-			norms.append((xf.basis * n).normalized())
+		verts.append_array(xf * (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+		if xf.basis.is_equal_approx(xf.basis.orthonormalized()):
+			norms.append_array(Transform3D(xf.basis, Vector3.ZERO) * (arr[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+		else:
+			for n in arr[Mesh.ARRAY_NORMAL]:
+				norms.append((xf.basis * n).normalized())
 		for i in arr[Mesh.ARRAY_INDEX]:
 			idx.append(base + i)
 		var role: String = mi.get_meta("role")
@@ -1055,7 +1059,7 @@ func _kick(key: String, impulse: float) -> void:
 
 
 func _process(delta: float) -> void:
-	if is_visible_in_tree() and not frozen:
+	if is_visible_in_tree() and not frozen and not away:
 		animate(minf(delta, 0.05))
 
 
