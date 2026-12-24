@@ -39,7 +39,7 @@ const PuzzleBoard := preload("res://scripts/puzzle_board.gd")
 ## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
 const TALK_AFTER := 1500
 ## Hauswand zum Garten im Browser (siehe _calm_outside)
-const OUTSIDE_TINT := Color(0.84, 0.82, 0.78)
+const OUTSIDE_TINT := Color(0.81, 0.81, 0.82)
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
 const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
@@ -212,16 +212,21 @@ func _calm_outside(mi: MeshInstance3D) -> void:
 		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 		if index.is_empty():
 			index = PackedInt32Array(range(normals.size()))
-		var sides := [PackedInt32Array(), PackedInt32Array()]
+		var inner := PackedInt32Array()
+		var outer := PackedInt32Array()
 		for t in range(0, index.size(), 3):
 			var n := turn * (normals[index[t]] + normals[index[t + 1]] + normals[index[t + 2]])
-			var side := 1 if n.normalized().z > 0.3 else 0
+			var out_there := n.normalized().z > 0.3
 			for j in 3:
-				(sides[side] as PackedInt32Array).append(index[t + j])
+				if out_there:
+					outer.append(index[t + j])
+				else:
+					inner.append(index[t + j])
 		for side in 2:
-			if (sides[side] as PackedInt32Array).is_empty():
+			var faces := outer if side == 1 else inner
+			if faces.is_empty():
 				continue
-			arrays[Mesh.ARRAY_INDEX] = sides[side]
+			arrays[Mesh.ARRAY_INDEX] = faces
 			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			var m := mat
 			if side == 1:
