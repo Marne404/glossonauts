@@ -43,6 +43,10 @@ func mixed(i: int) -> bool:
 
 ## (Drehen darf sie sich: das fertige Gericht feiert, siehe feier.gd.) Nichts darf hängen bleiben: Schüssel sichtbar, keine Bühne, Kamera gerade, kein Ding in Arbeit
 func tidy(label: String) -> void:
+	# der Blick richtet sich weich auf (player.gd), höchstens eine halbe Sekunde lang
+	var end := Time.get_ticks_msec() + 700
+	while k.player.lean != Vector3.ZERO and not k.mixing.running() and Time.get_ticks_msec() < end:
+		await process_frame
 	var busy := 0
 	for uid in k.items:
 		if k.items[uid]["busy"]:
@@ -86,7 +90,7 @@ func go() -> void:
 		check("Schritt erledigt nach 2,1 s", mixed(i))
 		check("Löffel wieder in der Hand", k.held_by(1) == uid and not k.items[uid]["busy"])
 		await wait(0.4)
-		tidy(Ing.RECIPES[i]["key"])
+		await tidy(Ing.RECIPES[i]["key"])
 		k.perform(1, "bowl", null)
 		check("schon gerührt: kein zweites Mal", not k.mixing.running())
 	# weglaufen
@@ -98,7 +102,7 @@ func go() -> void:
 	check("weggelaufen: Löffel sofort wieder frei", not k.items[uid]["busy"] and k.held_by(1) == uid)
 	await wait(1.6)
 	check("weggelaufen: Schritt zählt trotzdem", mixed(3))
-	tidy("weggelaufen")
+	await tidy("weggelaufen")
 	k.player.global_position = TABLE
 	# Rezept wechseln
 	dish(5)
@@ -106,7 +110,7 @@ func go() -> void:
 	await wait(0.7)
 	k._set_recipe(2)
 	await wait(0.1)
-	tidy("Rezept gewechselt")
+	await tidy("Rezept gewechselt")
 	await wait(1.6)
 	check("Rezept gewechselt: kein fremder Schritt abgehakt", k.steps.is_empty())
 	check("Löffel noch in der Hand", k.held_by(1) == uid)
@@ -120,7 +124,7 @@ func go() -> void:
 		await wait(pause)
 		k.reset()
 		await wait(0.1)
-		tidy("von vorn nach %.2f s" % pause)
+		await tidy("von vorn nach %.2f s" % pause)
 		check("alles leer", k.items.is_empty() and k.steps.is_empty())
 	await wait(2.0)
 	# die andere geht
@@ -135,7 +139,7 @@ func go() -> void:
 	k._drop_items_of(8)
 	k._remove_peer(8)
 	await wait(2.6)
-	tidy("Mitspielerin gegangen")
+	await tidy("Mitspielerin gegangen")
 	check("ihr Löffel liegt frei herum", k.items.size() == 1 and k.items.values()[0]["holder"] == 0)
 	# Gerät einer Mitspielerin: Zustand und Ereignis vom Host, der Löffel folgt der eigenen Bewegung
 	k.reset()
@@ -160,7 +164,7 @@ func go() -> void:
 	k._apply_snapshot(after)
 	await wait(1.6)
 	check("Client: Schritt kommt vom Host", mixed(5) and k.held_by(9) == uid)
-	tidy("Client")
+	await tidy("Client")
 	k.online_role = ""
 	print("FAILED: ", failed)
 	quit(1 if failed else 0)

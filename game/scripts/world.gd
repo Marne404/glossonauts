@@ -134,6 +134,7 @@ func _animate_water(delta: float) -> void:
 func set_door(index: int, open: bool, instant := false) -> void:
 	var d: Dictionary = doors[index]
 	if d["is_open"] != open and not instant:
+		d["moved_ms"] = Time.get_ticks_msec()
 		door_moved.emit(index, open)
 	d["is_open"] = open
 	for node in d.get("show", []):

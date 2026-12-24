@@ -9,8 +9,8 @@ for t in "$@"; do
 	log=$(mktemp)
 	fix=""; [[ $t == figur_test || $t == chaos_test || $t == spuren_test ]] && fix="--fixed-fps 30"
 	timeout "${LIMIT:-400}" godot --headless $fix --path . -s "res://tests/$t.gd" > "$log" 2>&1 8>&-; rc=$?
-	grep -A3 -E '^FAIL|SCRIPT ERROR|Parse Error' "$log" | head -40
-	n=$(grep -cE '^FAIL|SCRIPT ERROR|Parse Error' "$log")
+	grep -A3 -E '^FAIL |SCRIPT ERROR|Parse Error' "$log" | head -40
+	n=$(grep -cE '^FAIL |SCRIPT ERROR|Parse Error' "$log")
 	echo "$t: $(grep -c ^PASS "$log") bestanden, $n Fehler, Ende $rc"
 	[[ $n == 0 && $rc == 0 ]] || bad=1
 	rm -f "$log"; exec 8>&-

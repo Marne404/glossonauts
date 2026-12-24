@@ -815,6 +815,9 @@ func _interact(hit: Dictionary) -> void:
 		# Doppelklick (machen viele Kinder überall): der zweite schließt nicht gleich wieder, was der erste geöffnet hat
 		var now := Time.get_ticks_msec()
 		var again: bool = body == _switched and now - _switched_ms < DOUBLE_CLICK
+		# ebenso, wenn eben erst jemand anderes sie bewegt hat: der Klick galt noch dem alten Bild
+		if kind == "door" and now - int(world.doors[int(body.get_meta("door"))].get("moved_ms", -10000)) < DOUBLE_CLICK:
+			again = true
 		if again:
 			return
 		_switched = body
