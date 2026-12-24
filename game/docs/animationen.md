@@ -5,6 +5,8 @@
   `mission_fx.gd` erweitert (dort steht jeder Einstiegspunkt: `begin, step_done, act, tick, hands, finish, end` und das Werkzeug
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
+  Schneiden: `kitchen_fx/schneiden.gd` (Tabelle `PLAN`: Stücke, Takt, Lage, Schnittfläche je Zutat; neue Zutat mit `cut` = eine Zeile).
+  Film: `ONLY=angouri,psomi tools/film.sh k_schneiden` (`CAM=close`, `PEER=1`, `CLIENT=2` = Gerät einer Mitspielerin, `TWO=1`, `MESS=1`).
   Streuen und Schütten aus dem Glas: `kitchen_fx/streuen.gd` (läuft auf jedem Gerät selbst, der Host zählt nur `ARRIVE` und `GONE`). Wo Körner und
   Oliven liegen, steht in `dish.gd` (`sprinkle`, `olive_spots`), dorthin fallen sie. Ansehen: `tools/film.sh k_streuen`, prüfen: `tools/test.sh streuen_test`.
 - **Anrichten:** `scripts/kitchen_fx/anrichten.gd` (Ereignis „serve“; führt Gefäß und Essen auf jedem Gerät selbst, der Abgleich lässt es solange in Ruhe).

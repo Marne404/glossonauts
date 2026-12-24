@@ -41,6 +41,7 @@ const Ofen := preload("res://scripts/kitchen_fx/ofen.gd")
 const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 const Giessen := preload("res://scripts/kitchen_fx/giessen.gd")
 const Umruehren := preload("res://scripts/kitchen_fx/umruehren.gd")
+const Chopping := preload("res://scripts/kitchen_fx/schneiden.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 
@@ -78,6 +79,8 @@ var geben
 var ofen
 ## Umrühren mit dem Löffel (kitchen_fx/umruehren.gd)
 var mixing := Umruehren.new()
+## Messer, Stücke und Hände beim Schneiden (kitchen_fx/schneiden.gd)
+var chopping: Chopping
 ## Anrichten: Pfanne/Blech über dem Geschirr kippen (kitchen_fx/anrichten.gd)
 var serving := Anrichten.new()
 ## Kochen auf dem Herd (kitchen_fx/herd.gd)
@@ -184,6 +187,9 @@ func _ready() -> void:
 	geben = Geben.new()
 	geben.k = self
 	mixing.k = self
+	chopping = Chopping.new()
+	chopping.k = self
+	add_child(chopping)
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
 	add_child(MenuView.new(self))
@@ -1625,17 +1631,18 @@ func _cut(who: int, uid: int) -> void:
 		return
 	_tell(who, "Κόβω %s." % d["acc"])
 	var node: RigidBody3D = it["node"]
-	node.global_position = _hand_anchor(who)
-	node.global_rotation = Vector3.ZERO
+	var at: Vector3 = chopping.place(it)
 	it["busy"] = true
 	it["cutting"] = true
-	_reach_fx(who, World.BOARD_POS)
+	# Messer, Hände und Stücke zeigt jedes Gerät selbst (kitchen_fx/schneiden.gd); hier nur der Weg aufs Brett und das Ergebnis
+	_event_all("chop", at, "%d|%d" % [who, uid])
+	var from := node.global_position
+	var q0 := node.global_basis.get_rotation_quaternion()
 	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, World.BOARD_POS, 0.35, 0.15)
-	for i in 3:
-		tw.tween_callback(_event_all.bind("chop", World.BOARD_POS, str(it["id"])))
-		tw.tween_callback(_reach_fx.bind(who, World.BOARD_POS + Vector3(0, 0.12, 0)))
-		tw.tween_interval(0.3)
+	tw.tween_method(func(t: float):
+		node.global_position = from.lerp(at, t) + Vector3(0, sin(t * PI) * 0.1, 0)
+		node.quaternion = q0.slerp(Quaternion.IDENTITY, t), 0.0, 1.0, Chopping.LAND).set_trans(Tween.TRANS_SINE)
+	tw.tween_interval(Chopping.seconds(it["id"]) - Chopping.LAND)
 	tw.tween_callback(func():
 		_set_cut(it, true)
 		it["busy"] = false
@@ -1648,17 +1655,11 @@ func _cut(who: int, uid: int) -> void:
 			_tell(who, "Μπράβο!", _item_hint(it)))
 
 
-## Ein Schnitt: das Messer hackt, Stückchen in der Farbe der Zutat springen weg, es klackt.
-func _chop_fx(at: Vector3, id: String) -> void:
-	var knife: Node3D = world.knife
-	var rest := Vector3(0.5, World.COUNTER_Y + 0.025, -3.3)
-	var tw := knife.create_tween()
-	tw.tween_property(knife, "position", at + Vector3(0.04, 0.2, 0), 0.12)
-	tw.tween_property(knife, "position", at + Vector3(0.04, 0.03, 0), 0.08)
-	tw.tween_callback(func():
-		sfx.play("chop", at, 0.1)
-		_bits(at + Vector3(0, 0.04, 0), Ing.ITEMS[id]["color"] if Ing.ITEMS.has(id) else Color.WHITE))
-	tw.tween_property(knife, "position", rest, 0.1)
+## Schneiden zeigen: `extra` = "wer|Nummer des Dings", `at` = sein Platz auf dem Brett
+func _chop_fx(at: Vector3, extra: String) -> void:
+	var p := extra.split("|")
+	if p.size() == 2:
+		chopping.start(int(p[0]), int(p[1]), at)
 
 
 ## Ein paar kleine Stückchen, die kurz hochspringen (Schneiden, Hineinlegen).

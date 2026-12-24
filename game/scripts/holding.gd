@@ -21,6 +21,8 @@ const SWING := 0.5
 ## Weiter reicht kein Arm: Entferntes kommt der Hand das letzte Stück entgegen
 const ARM := 1.15
 const ARM_SCOUT := 0.4
+## So weit weg lässt die Hand auch ein Ding los, an dem noch gearbeitet wird
+const AWAY := 1.9
 ## Bewegung beim Werfen relativ zur Haltung (Blickrichtung = -Z): ausholen, loslassen, ausschwingen
 const SWING_PATH := [[0.0, Vector3.ZERO], [0.1, Vector3(0.05, 0.12, 0.13)], [WIND, Vector3(-0.06, 0.2, -0.2)],
 	[0.31, Vector3(-0.13, 0.02, -0.2)], [SWING, Vector3(-0.1, -0.3, -0.02)]]
@@ -264,6 +266,8 @@ func _in_hand(who: int) -> int:
 	for uid in k.items:
 		var it: Dictionary = k.items[uid]
 		if it["holder"] == who or it.get("wind", 0) == who:
+			if it["busy"] and it.get("wind", 0) == 0 and (it["node"] as Node3D).global_position.distance_to(_shoulder(who)) > AWAY:
+				continue   # mitten in der Arbeit weggegangen: kein meterlanger Arm
 			return uid
 		if it.get("hand", 0) == who and it["busy"]:
 			# weiter weg, als der Arm reicht: loslassen
