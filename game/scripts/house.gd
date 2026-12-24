@@ -787,6 +787,7 @@ func _unlock() -> String:
 		if unlocked.has(r["from"]) and n >= int(r["need"]):
 			unlocked[key] = true
 			got = key
+			k._house_dirty = true
 			save_progress()
 	return got
 
@@ -804,6 +805,7 @@ func may_open(who: int, index: int) -> bool:
 		return true
 	if open_all or (k.online_role == "host" and who == k.my_id):
 		unlocked[into] = true
+		k._house_dirty = true
 		save_progress()
 		return true
 	k._nope(who, "Η πόρτα είναι κλειδωμένη.", Rooms.ROOMS[into]["locked"])
