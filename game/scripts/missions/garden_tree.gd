@@ -13,7 +13,7 @@ const World := preload("res://scripts/world.gd")
 
 const TUG := 0.24        # ziehen, bis der Stiel nachgibt
 const FLY := 0.6         # Flug
-const GAP := 0.42        # mindestens so weit auseinander landen zwei Äpfel
+const GAP := 0.3         # mindestens so weit auseinander landen zwei Äpfel
 const PULL := 0.24       # so weit gibt der Ast nach (m)
 const REACH := 0.55      # so weit um den Apfel herum biegt er sich mit (m)
 const SMALL := 0.125     # Apfel im Korb (house.decorate)
