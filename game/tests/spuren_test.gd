@@ -20,6 +20,7 @@ func _init() -> void:
 	await laid_down()
 	await rubber_arms()
 	await next_mission()
+	await long_frames()
 	await kitchen()
 	await gone_and_back()
 	print("RESULT: ", "OK" if failed == 0 else "%d FAIL" % failed)
@@ -83,6 +84,15 @@ func rubber_arms() -> void:
 		t += root.get_process_delta_time()
 	await start("bathroom", "teeth")
 	check("Kämmen abgebrochen: die Arme sind wieder normal lang", t < 20.0 and range(2).all(func(i): return range(3).all(func(j): return sc._arms[i][j].position.is_equal_approx(rest[i][j]))))
+
+
+## Ein paar sehr lange Bilder (iPad): keine Feder darf sich aufschaukeln
+func long_frames() -> void:
+	var f := await start("living", "games")
+	f._weight_v = -1.1
+	for n in 40:
+		f._catch(0.133)
+	check("lange Bilder: der Controller federt aus (%.2f)" % f._weight, absf(f._weight) < 0.1)
 
 
 func next_mission() -> void:

@@ -1230,6 +1230,8 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 		t += dt
 		end = next
 		flight = t
+	if normal == Vector3.ZERO:
+		normal = Vector3.UP   # der Wurf begann schon in etwas drin
 	var speed := (v + g * flight).length()
 	it["holder"] = 0
 	it["busy"] = true
@@ -2486,6 +2488,7 @@ func _remove_item(uid: int) -> void:
 
 
 func _clear_items() -> void:
+	put_fx.cancel()
 	mixing.cancel()
 	serving.cancel()
 	for uid in items.keys():
@@ -2751,6 +2754,7 @@ func _set_mode(on: bool) -> void:
 	competitive = on
 	feier.next()
 	if on:
+		put_fx.cancel()
 		serving.cancel()
 		done.clear()
 		steps.clear()

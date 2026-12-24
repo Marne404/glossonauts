@@ -449,8 +449,8 @@ func _things(c: Array, mid: Vector3, delta: float) -> void:
 		# hängt über der unteren Hand und schwingt beim Rubbeln nach
 		var v := (under - _last) / maxf(delta, 0.001)
 		_last = under
-		_swing_v += (-_swing * 160.0 - _swing_v * 9.0 - clampf(v.dot(scout.global_basis.z), -1.5, 1.5) * 22.0) * delta
-		_swing = clampf(_swing + _swing_v * delta, -0.6, 0.6)
+		_swing_v += (-_swing * 160.0 - _swing_v * 9.0 - clampf(v.dot(scout.global_basis.z), -1.5, 1.5) * 22.0) * minf(delta, 0.05)
+		_swing = clampf(_swing + _swing_v * minf(delta, 0.05), -0.6, 0.6)
 		var b := scout.global_basis.orthonormalized() * Basis(Vector3.RIGHT, _swing * 0.6) * Basis(Vector3.UP, 0.12 * sin(act_t * 6.0))
 		var s := 1.0 - fold
 		_towel.visible = s > 0.02

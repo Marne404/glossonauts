@@ -192,8 +192,10 @@ func _controller() -> Dictionary:
 ## Der Controller fliegt nicht aufs Sofa, sondern in seine Hände. Werfen und Ablegen sehen im Stand genauso aus (busy, niemand
 ## hält ihn); übergeben wird er nur, wenn keiner ausholt und er sich geradewegs zum Sofa bewegt.
 func _catch(delta: float) -> void:
-	_weight_v += (-_weight * 260.0 - _weight_v * 16.0) * delta
-	_weight += _weight_v * delta
+	# (bei langen Bildern schaukelt sich eine steife Feder sonst auf)
+	var d := minf(delta, 0.05)
+	_weight_v += (-_weight * 260.0 - _weight_v * 16.0) * d
+	_weight += _weight_v * d
 	if _fly_t >= 0.0:
 		_fly_t += delta
 		if _has() and _fly_t >= FLIGHT:
