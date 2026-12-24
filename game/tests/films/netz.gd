@@ -17,7 +17,7 @@ class Slow extends "res://scripts/net.gd":
 		get_tree().create_timer(lag).timeout.connect(func(): other._on_message(me, JSON.parse_string(text)))
 
 
-func both(at: Vector3, look: Vector3, off := Vector3(0.75, 0, 0.35)) -> void:
+func both(at: Vector3, look: Vector3, off := Vector3(1.25, 0, 0.0)) -> void:
 	var mine := at if who == 2 else at + off
 	f.player(mine, look)
 	if who == 1:
@@ -96,25 +96,25 @@ func run(film) -> void:
 			"giessen", "streuen":
 				host.request("recipe", 0)
 				done_before(4)
-				await both(table, bowl)
+				await both(table, bowl, Vector3(1.2, 0, -0.95))
 				await take("ladi" if part == "giessen" else "rigani")
 				await todo("bowl", null, 3.2)
 			"obst":
 				host.request("recipe", 3)
-				await both(table, bowl)
+				await both(table, bowl, Vector3(1.2, 0, -0.95))
 				await take("milo")
 				await ready_item(true, true)
 				await todo("bowl", null, 1.6)
 			"ruehren":
 				host.request("recipe", 5)
 				done_before(5)
-				await both(table, bowl)
+				await both(table, bowl, Vector3(1.2, 0, -0.95))
 				await take("koutali")
 				await todo("bowl", null, 3.2)
 			"herd":
 				host.request("recipe", 1)
 				var spot: Vector3 = f.World.BURNERS[0]
-				await both(Vector3(spot.x, 0, -2.5), spot, Vector3(-0.8, 0, 0.5))
+				await both(Vector3(spot.x, 0, -2.5), spot, Vector3(-1.2, 0, 0.0))
 				await take("tigani")
 				done_before(1)
 				await todo("place", [spot.x, spot.y, spot.z], 1.3)
@@ -124,11 +124,11 @@ func run(film) -> void:
 					await todo("into", Cook.find(host, "tigani"), 1.5)
 				await todo("door", host.world.switches["hob"], 7.2)
 				await todo("pick", Cook.find(host, "tigani"), 1.0)
-				await both(table, bowl)
+				await both(table, bowl, Vector3(1.2, 0, -0.95))
 				await todo("bowl", null, 3.6)
 			"ofen":
 				host.request("recipe", 2)
-				await both(Vector3(3.0, 0, -2.0), Vector3(3.32, 0.4, -3.3), Vector3(-0.8, 0, 0.4))
+				await both(Vector3(3.0, 0, -2.0), Vector3(3.32, 0.4, -3.3), Vector3(-1.3, 0, -0.2))
 				await take("tapsi")
 				done_before(4)
 				var tray: Dictionary = host.items[Cook.find(host, "tapsi")]
@@ -140,7 +140,7 @@ func run(film) -> void:
 				await todo("door", host.world.switches["oven"], 9.0)
 				await todo("door", host.world.oven_flap, 1.2)
 				await todo("pick", Cook.find(host, "tapsi"), 1.2)
-				await both(table, bowl)
+				await both(table, bowl, Vector3(1.2, 0, -0.95))
 				await todo("bowl", null, 3.4)
 			"geben":
 				host.reset()

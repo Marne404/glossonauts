@@ -349,12 +349,11 @@ func see() -> Dictionary:
 	for key in h.rooms:
 		out["raum " + key] = JSON.stringify([sorted(b["s"][key]), b["m"][key][0], b["m"][key][1], sorted(h.steps[key]), b["n"][key]])
 		var f = h.fx.get(key)
-		out["animation " + key] = "%s %s, Ding %s" % [f.m["key"] if f != null else "-", h._fx_seen.get(key, {}).get("done"), f.prop_id if f != null else ""]
+		out["animation " + key] = "%s %s" % [f.m["key"] if f != null else "-", h._fx_seen.get(key, {}).get("done")]
 		var node: Node3D = h.npcs[key]["node"]
 		if (h.rooms[key] as Node3D).visible:
 			out["figur " + key] = [node.position.x, node.position.y, node.position.z]
-			out["haltung " + key] = "%s, wartet %s, hält %s, Satz %s" % [h.npcs[key]["motion"].posture, h.npcs[key]["motion"].settled, h.npcs[key]["visual_id"], h.npcs[key]["wish"].text]
-	out["versteckt"] = str(h.fx_hides.keys())
+			out["haltung " + key] = "%s, wartet %s, hält %s, Satz %s, Ding %s" % [h.npcs[key]["motion"].posture, h.npcs[key]["motion"].settled, h.npcs[key]["visual_id"], h.npcs[key]["wish"].text, f.prop_id if f != null else ""]
 	out["suchspiel"] = JSON.stringify([b["hd"], h.hide_text(), "%s %d tanzt %s" % [h.teddy.room(), h.teddy._i, h.teddy.dancing()]])
 	out["puzzle"] = JSON.stringify(b["pz"])
 	out["offen"] = str(sorted(h.unlocked))
@@ -450,9 +449,9 @@ func watch() -> void:
 		late("%s liegt da und lässt sich nicht nehmen" % name, it["holder"] == 0 and not it["busy"] and not hidden and node.collision_layer == 0, 1.5)
 		# (über dem Zaun darf der Ball kurz sein)
 		late("%s ist unter dem Boden oder weit weg" % name, node.global_position.y < -0.1 or node.global_position.y > 5.0 or not Rooms.inside(node.global_position), 6.0)
-		if it["holder"] != 0 and not it["busy"] and k._present(it["holder"]):
-			var p: Vector3 = k._player_pos(it["holder"])
-			late("%s ist weit weg von seiner Hand" % name, Vector2(p.x - node.global_position.x, p.z - node.global_position.z).length() > 1.4, 2.0)
+		var p: Vector3 = k._player_pos(it["holder"])
+		late("%s ist weit weg von seiner Hand" % name, it["holder"] != 0 and not it["busy"] and k._present(it["holder"])
+			and Vector2(p.x - node.global_position.x, p.z - node.global_position.z).length() > 1.4, 2.0)
 		if it["holder"] == 0 and not it["busy"]:
 			late("%s wird noch geführt, obwohl es liegt" % name, it.has("led") or it.has("below") or it.get("wind", 0) != 0, 2.0)
 		if Ing.is_single(it["id"]):
@@ -462,7 +461,8 @@ func watch() -> void:
 		if w.contains("(") and not seen.has(w.get_slice(" ", 0)):
 			since.erase(w)
 	for key in h.fx_hides:
-		late("%s bleibt versteckt" % key, true, 12.0)
+		# (steht niemand im Raum, ruht die Animation dort)
+		late("%s bleibt versteckt" % key, (h.rooms[str(Ing.ITEMS[key].get("room", "living"))] as Node3D).visible, 12.0)
 	for w in since.keys():
 		if w.ends_with("bleibt versteckt") and not h.fx_hides.has(w.get_slice(" ", 0)):
 			since.erase(w)
@@ -1256,7 +1256,8 @@ func part_reset() -> void:
 			var name := "%s, dann %s" % [what, {"reset": "von vorn", "recipe": "anderes Rezept", "mode": "Wettkampf"}[how]]
 			check("%s: niemand steckt fest %s" % [name, k.items.values().map(func(it): return [it["id"], it["holder"], it["busy"]])], k.items.values().all(func(it): return not it["busy"]))
 			if how != "reset":
-				check("%s: das Rezept fängt leer an %s %s" % [name, k.done, k.steps], k.done.is_empty() and k.steps.keys().all(func(s): return not s.contains(":")))
+				check("%s: das Rezept fängt leer an %s %s" % [name, k.done, k.steps], k.done.is_empty() and k.items.values().all(func(it): return it["in"].is_empty())
+					and k.steps.keys().all(func(s): return k.recipe()["steps"][int(s)]["do"] in ["wash", "cut", "set"]))
 			await same(name, 8)
 			if how == "mode":
 				k.request("mode", false)
