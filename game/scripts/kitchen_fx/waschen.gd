@@ -132,12 +132,15 @@ func start(who: int, uid: int) -> void:
 	var eye: Vector3 = k._player_pos(who)
 	var ahead := (World.SPOUT_POS - eye) * Vector3(1, 0, 1)
 	ahead = ahead.normalized() if ahead.length() > 0.2 else Vector3.FORWARD
-	var j := {"who": who, "t": 0.0, "from": node.global_transform.orthonormalized(), "eye": eye, "flick": 0, "poured": 0,
+	var j := {"who": who, "grip": g, "near": 0.0, "t": 0.0, "from": node.global_transform.orthonormalized(), "eye": eye, "flick": 0, "poured": 0,
 		"frame": Basis.looking_at(ahead, Vector3.UP), "size": g["size"], "full": g["size"], "kind": g["kind"], "dir": g["dir"], "at": g["at"],
 		"yaw": node.global_rotation.y, "side": 0.1 if not jobs.is_empty() else 0.0, "top": 0.0, "touch": -1.0}
 	if j["side"] == 0.0:
 		_feet.position = Vector3(World.SPOUT_POS.x, World.COUNTER_Y - World.SINK_DEPTH + 0.008, World.SPOUT_POS.z)
 		_feet.emission_box_extents = Vector3(clampf(maxf(j["size"].x, j["size"].z) * 0.36, 0.016, 0.075), 0.0, 0.02)
+	if who != k.my_id:
+		# der kurze Arm der Figur reicht nur bis vor den Strahl: das Wasser trifft das Ding dann weiter hinten
+		j["near"] = clampf(minf(g["size"].x, g["size"].z) * 0.37, 0.02, 0.08)
 	it["busy"] = true
 	it["below"] = true
 	if who == k.my_id:
@@ -248,6 +251,9 @@ func _move(it: Dictionary, j: Dictionary) -> void:
 	var goal := _pose(j, maxf(t - COME, 0.0))
 	if t < COME:
 		var from: Transform3D = j["from"]
+		if j["who"] != k.my_id and k.peers.has(j["who"]):
+			# die Figur geht noch einen Schritt heran: das Ding geht mit ihrer Hand mit
+			from.origin = k.holding.hold_xf(j["who"], j["grip"]).origin
 		var e := smoothstep(0.0, 1.0, t / COME)
 		# flach von vorn über den Beckenrand, erst zum Schluss hinein
 		var at := from.origin.lerp(goal.origin, e) + Vector3(0, sin(e * PI) * 0.05, 0)
@@ -288,11 +294,12 @@ func _pose(j: Dictionary, t: float) -> Transform3D:
 			* Basis(Vector3.UP, float(j["yaw"]) + turned * TAU / 3.0)
 	var high := maxf(World.SPOUT_POS.y - GAP - size.y * 0.5, World.COUNTER_Y - World.SINK_DEPTH + size.y * 0.5 + 0.02)
 	var mid := Vector3(World.SPOUT_POS.x, high, World.SPOUT_POS.z)
-	mid += frame * Vector3(sway * 0.014 - float(j["side"]), absf(nod) * 0.006, nod * 0.008)
+	mid += frame * Vector3(sway * 0.014 - float(j["side"]), absf(nod) * 0.006, nod * 0.008 + float(j["near"]))
 	mid += frame * Vector3(flick * 0.035, 0.05 * lift - absf(flick) * 0.035, 0.15 * lift)
 	# so hoch trifft der Strahl: senkrecht über der Mitte
 	var up := basis.inverse() * Vector3.UP / (size * 0.5).max(Vector3.ONE * 0.01)
-	j["top"] = mid.y + 0.94 / up.length()
+	var off := float(j["near"]) / maxf(minf(size.x, size.z) * 0.5, 0.01)
+	j["top"] = mid.y + 0.94 / up.length() * sqrt(maxf(1.0 - off * off, 0.05))
 	return Transform3D(basis, mid - basis * inner)
 
 

@@ -235,6 +235,10 @@ func _pose(who: int, delta: float) -> void:
 			var base: Vector3 = p["pos"] + Basis(Vector3.UP, p["yaw"]) * Vector3(0.2 if h == 1 else -0.2, 0, 0)
 			var to: Vector3 = (goals[h]["touch"] - base) * Vector3(1, 0, 1)
 			step = to.normalized() * clampf(to.length() - 0.4, 0.0, 0.33)
+			if uid and k.items[uid].has("below"):
+				# an die Spüle: ganz heran, bis der Bauch an der Platte ist
+				step = to.normalized() * clampf(to.length() - 0.4, 0.0, 1.2)
+				step.z = maxf(step.z, k.World.COUNTER_FRONT + 0.09 - p["pos"].z)
 	p["step"] = (p.get("step", Vector3.ZERO) as Vector3).lerp(step, 1.0 - exp(-9.0 * delta))
 	for h in 2:
 		scout.hand_goal[h] = {"pos": goals[h]["touch"], "w": 1.0, "open": goals[h].get("open", false)} if not goals[h].is_empty() else {}

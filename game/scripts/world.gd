@@ -54,6 +54,8 @@ var common: Array[Node] = []
 signal door_moved(index: int, open: bool)
 ## Ein letzter Tropfen aus dem Hahn trifft unten auf
 signal dripped(at: Vector3)
+## Vorderkante der Arbeitsplatte
+const COUNTER_FRONT := -3.06
 const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
 ## Das Abtropfgestell mit den Tellern
 const RACK_POS := Vector3(0.5, COUNTER_Y, -3.74)
