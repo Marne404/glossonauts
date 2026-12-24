@@ -1,17 +1,61 @@
 extends RefCounted
 ## Schneiden auf dem Brett: jede Zutat, wie die Spielerin es sieht.
 ## ONLY=angouri,psomi nur diese · PEER=1 eine andere Figur schneidet · CAM=close nah von der Seite · AT=0.4,-2.5 anderer Standort
+## CLIENT=2: gefilmt wird das Gerät einer Mitspielerin, die selbst schneidet (CLIENT=1: die Lehrkraft schneidet), 80 ms verzögert
+## TWO=1 zwei schneiden zugleich
 ## MESS=1 wie ein ungeduldiges Kind: doppelt klicken, weggehen, werfen, Rezept wechseln, von vorn, Mitspielerin geht
 
 const ALL := ["angouri", "ntomata", "kremmydi", "psomi", "tyri", "salami", "milo", "karpouzi", "banana", "portokali", "patata", "skordo", "piperia"]
 
 var f
 var who := 1
+## Hier wird geschnitten (ohne CLIENT dasselbe wie f.k)
+var host: Node3D
+
+
+## Verbindung ohne Netz: die Nachricht kommt nach 80 ms bei der anderen Küche an
+class Wire extends "res://scripts/net.gd":
+	var other: Node3D
+	var me := 1
+
+	func online() -> bool:
+		return true
+
+	func send(data: Dictionary, _to := 0) -> void:
+		var text := JSON.stringify(data)
+		get_tree().create_timer(0.08).timeout.connect(func(): other._on_message(me, JSON.parse_string(text)))
+
+
+func connect_two() -> void:
+	var box := SubViewport.new()
+	box.own_world_3d = true
+	box.size = Vector2i(8, 8)
+	f.root.add_child(box)
+	host = load("res://scenes/kitchen.tscn").instantiate()
+	host.no_save = true
+	box.add_child(host)
+	await f.wait(0.4)
+	host._start_playing()
+	for pair in [[host, f.k, 1, "host"], [f.k, host, 2, "client"]]:
+		var w := Wire.new()
+		w.other = pair[1]
+		w.me = pair[2]
+		pair[0].add_child(w)
+		pair[0].net = w
+		pair[0].my_id = pair[2]
+		pair[0].online_role = pair[3]
+	f.k.net.send({"hello": true, "v": f.k.VERSION, "look": {}})
+	await f.wait(0.5)
 
 
 func stand(at: Vector3, look: Vector3) -> void:
 	if who == f.k.my_id:
 		f.player(at, look)
+		return
+	if host != f.k:
+		host.player.global_position = at
+		host.player.rotation.y = atan2(-(look.x - at.x), -(look.z - at.z))
+		f.cam(Vector3(1.0, 1.55, -3.45), Vector3(0.05, 1.02, -3.0), 52.0)
 		return
 	f.k.peers[who]["pos"] = at
 	f.k.peers[who]["yaw"] = atan2(-(look.x - at.x), -(look.z - at.z))
@@ -19,22 +63,27 @@ func stand(at: Vector3, look: Vector3) -> void:
 
 
 func give(id: String) -> void:
-	var old: int = f.k.held_by(who)
+	var old: int = host.held_by(who)
 	if old:
-		f.k._remove_item(old)
-	f.k.perform(who, "take", id)
+		host._remove_item(old)
+	host.perform(who, "take", id)
 	await f.wait(0.6)
-	var uid: int = f.k.held_by(who)
+	var uid: int = host.held_by(who)
 	if uid == 0:
 		print("FILM_ERROR nicht in der Hand: ", id)
 	else:
-		f.k.items[uid]["washed"] = true
+		host.items[uid]["washed"] = true
 
 
 func run(film) -> void:
 	f = film
 	var k = f.k
-	who = k.my_id
+	host = k
+	if OS.has_environment("CLIENT"):
+		await connect_two()
+		k = host
+		k._set_recipe(0)
+	who = int(OS.get_environment("CLIENT")) if OS.has_environment("CLIENT") else k.my_id
 	f.player_view()
 	if OS.has_environment("PEER"):
 		who = 7
@@ -62,6 +111,14 @@ func run(film) -> void:
 			await give(id)
 		f.mark(id)
 		k.perform(who, "cut", null)
+		if OS.has_environment("TWO"):
+			k._peer(8)
+			k.peers[8]["pos"] = Vector3(0.75, 0, -2.6)
+			k.peers[8]["yaw"] = 0.5
+			k.perform(8, "take", "piperia")
+			k.items[k.held_by(8)]["washed"] = true
+			await f.wait(0.3)
+			k.perform(8, "cut", null)
 		await f.wait(2.2)
 		var uid: int = k.held_by(who)
 		if uid == 0 or not k.items[uid]["cut"] or k.items[uid]["busy"]:
