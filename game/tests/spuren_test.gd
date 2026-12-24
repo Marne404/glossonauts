@@ -57,7 +57,20 @@ func laid_down() -> void:
 			await process_frame
 			fooled = fooled or c[3].call(f)
 		check("%s/%s: %s hingelegt, niemand hält es für übergeben" % [c[0], c[1], c[2]], not fooled and held() == "")
-		await wait(0.5)
+		await wait(1.5)
+		# … und wirklich übergeben: dann geht es gleich los
+		for uid in k.items:
+			if k.items[uid]["id"] == c[2]:
+				k.request("pick", uid)
+		await wait(0.6)
+		var step: Dictionary = h.current(c[0])["steps"][h._current_step(c[0])]
+		await use(c[0], Rooms.step_things(step)[0], 0.0)
+		var seen := false
+		for n in 20:
+			await process_frame
+			seen = seen or c[3].call(f)
+		check("%s/%s: %s übergeben, die Animation beginnt" % [c[0], c[1], c[2]], seen)
+		await wait(4.0)
 
 
 func rubber_arms() -> void:
