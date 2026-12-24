@@ -1,6 +1,6 @@
 extends RefCounted
 ## Umrühren mit dem Löffel (Obstsalat, Tzatziki). kitchen.gd: begin() auf jedem Gerät (Ereignis "mix"), tick() jedes Bild,
-## cancel() bei neuem Rezept und „von vorn“, leads(uid): diesen Löffel bewegt gerade diese Datei.
+## cancel() bei neuem Rezept und „von vorn“. Solange der Löffel hier geführt wird, hat er it["led"].
 ## Der Host erfährt über k._mixed / k._mix_over, wann der Schritt getan und der Löffel wieder frei ist.
 ## Ablauf: Löffel schräg eintauchen, linke Hand an den Schüsselrand, rühren (Weg und Essen: ruehrbahn.gd), herausheben,
 ## am Rand abstreifen, einmal antippen (leises „Kling“), zurück in die Hand.
@@ -53,10 +53,6 @@ func running() -> bool:
 	return t >= 0.0
 
 
-func leads(id: int) -> bool:
-	return _held and id == uid
-
-
 # ---------------------------------------------------------------- Anfang und Ende
 
 func begin(by: int, id: int) -> void:
@@ -70,6 +66,7 @@ func begin(by: int, id: int) -> void:
 	_marked = false
 	_held = true
 	k.items[uid]["busy"] = true
+	k.items[uid]["led"] = true
 	_node = k.items[uid]["node"]
 	_from = _node.global_transform
 	var to: Vector3 = (k._player_pos(who) - k.bowl_contents.global_position) * Vector3(1, 0, 1)
@@ -111,6 +108,8 @@ func _clean() -> void:
 func _let_go() -> void:
 	_held = false
 	k.holding.release(who)
+	if k.items.has(uid):
+		k.items[uid].erase("led")
 	if is_instance_valid(_node):
 		_grow(1.0)
 	if who == k.my_id:

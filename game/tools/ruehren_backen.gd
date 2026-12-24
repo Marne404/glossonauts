@@ -34,22 +34,22 @@ func fruit() -> void:
 	var world := Node3D.new()
 	root.add_child(world)
 	PhysicsServer3D.area_set_param(world.get_world_3d().space, PhysicsServer3D.AREA_PARAM_GRAVITY, 9.8 * S * 1.7)
-	var faces := PackedVector3Array()
-	for j in WALL.size() - 1:
-		for i in 48:
-			var q := []
-			for c in [[j, i], [j, i + 1], [j + 1, i + 1], [j + 1, i]]:
-				var a: float = TAU * c[1] / 48.0
-				q.append(Vector3(cos(a) * WALL[c[0]][0], WALL[c[0]][1], sin(a) * WALL[c[0]][0]) * S)
-			faces.append_array([q[0], q[1], q[2], q[0], q[2], q[3]])
+	# die Wand aus dicken Keilen: durch eine dünne Fläche drückt der Löffel die Stücke hindurch
 	var bowl := StaticBody3D.new()
-	var wall := ConcavePolygonShape3D.new()
-	wall.set_faces(faces)
-	wall.backface_collision = true
-	_shape(bowl, wall)
-	var floor_shape := BoxShape3D.new()
-	floor_shape.size = Vector3(4, 0.5, 4)
-	_shape(bowl, floor_shape, Vector3(0, -0.25, 0))
+	for j in WALL.size() - 1:
+		for i in 32:
+			var pts := PackedVector3Array()
+			for c in [[j, i], [j, i + 1], [j + 1, i + 1], [j + 1, i]]:
+				var a: float = TAU * c[1] / 32.0
+				var out := Vector3(cos(a), 0, sin(a))
+				var slope: float = WALL[j + 1][0] - WALL[j][0]
+				var rise: float = WALL[j + 1][1] - WALL[j][1]
+				var p := (out * WALL[c[0]][0] + Vector3(0, WALL[c[0]][1], 0)) * S
+				pts.append(p)
+				pts.append(p + (out * rise - Vector3(0, slope, 0)).normalized() * 0.8)
+			var wedge := ConvexPolygonShape3D.new()
+			wedge.points = pts
+			_shape(bowl, wedge)
 	world.add_child(bowl)
 	var pile := Node3D.new()
 	var all := {}
@@ -121,6 +121,15 @@ func fruit() -> void:
 				if not p.is_finite() or p.y < -0.01 or Vector2(p.x, p.z).length() > 0.155:
 					lost += 1
 					print("daneben: Stück ", bodies.find(b), " Bild ", n, " ", p)
+	# schaut am Ende etwas durch die Schüssel?
+	for b in bodies:
+		var most := 0.0
+		for p in ((b.get_child(0) as CollisionShape3D).shape as ConvexPolygonShape3D).points:
+			var w := b.transform * p / S
+			var r := Vector2(w.x, w.z).length()
+			most = maxf(most, r - (lerpf(0.094, 0.152, clampf(w.y / 0.028, 0.0, 1.0)) + 0.026 * clampf((w.y - 0.028) / 0.056, 0.0, 1.0)))
+		if most > -0.002:
+			print("daneben: Stück ", bodies.find(b), " steckt ", most, " in der Wand")
 	var top := 0.0
 	var fast := 0.0
 	for b in bodies:

@@ -156,7 +156,7 @@ func go() -> void:
 	for i in 6:
 		k._apply_snapshot(during)
 		await wait(0.1)
-	check("Client: rührt mit", k.mixing.leads(uid) and k.items[uid]["node"].global_position.distance_to(k.World.BOWL_POS) < 0.35)
+	check("Client: rührt mit", k.items[uid].has("led") and k.items[uid]["node"].global_position.distance_to(k.World.BOWL_POS) < 0.35)
 	k._apply_snapshot(after)
 	await wait(1.6)
 	check("Client: Schritt kommt vom Host", mixed(5) and k.held_by(9) == uid)
