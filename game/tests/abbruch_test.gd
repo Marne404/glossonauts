@@ -48,7 +48,8 @@ func tear(key: String, i: int, id: String, times: int) -> void:
 		await hold("")
 		h.pick_mission(key, other)
 		await wait(1.0)
-		after = k.find_children("*", "", true, false).size()
+		# Symbole über dem Kopf (scout_bubbles.gd) werden wiederverwendet: ihr Vorrat (höchstens MAX je Sorte) zählt nicht
+		after = k.find_children("*", "", true, false).filter(func(q): return not str(k.get_path_to(q)).contains("/Bubbles/")).size()
 		if before < 0:
 			before = after
 	check("%s: nach %d Abbrüchen bleibt nichts liegen (Nodes %d → %d)" % [id, times, before, after], after - before < 12)

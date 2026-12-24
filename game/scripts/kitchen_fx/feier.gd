@@ -274,6 +274,8 @@ func _start_dish() -> void:
 		if _dish_t > 2.0 or k.recipe()["key"] != _dish_of:
 			_dish_t = -1.0
 		return
+	if k.serving.active():
+		return   # das Essen rutscht noch auf den Teller (anrichten.gd)
 	_dish_t = DISH_AFTER
 	_ware = k.world.dishes[k.recipe()["dish"]]["node"]
 	_ware_at = _ware.position
@@ -290,7 +292,8 @@ func _start_dish() -> void:
 	_glints.visible = true
 	_glints.restart()
 	_glints.emitting = true
-	if _hot:
+	if _hot and k.serving._steam_left <= 0.0:
+		# (frisch angerichtet dampft es schon von selbst)
 		_steam_t = 0.0
 		_steam.visible = true
 		_steam.restart()
