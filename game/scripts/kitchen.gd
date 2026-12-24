@@ -768,11 +768,25 @@ func _tugging() -> bool:
 	return true
 
 
+## So kurz (ms) nacheinander auf dieselbe Tür oder denselben Schalter: ein Doppelklick
+const DOUBLE_CLICK := 300
+var _switched: Object = null
+var _switched_ms := -10000
+
+
 func _interact(hit: Dictionary) -> void:
 	var body: Object = hit.collider
 	var kind := str(body.get_meta("kind", ""))
 	if _tugging():
 		return
+	if kind == "door" or (kind == "use" and Rooms.THINGS.get(str(body.get_meta("id", "")), {}).has("on")):
+		# Doppelklick (machen viele Kinder überall): der zweite schließt nicht gleich wieder, was der erste geöffnet hat
+		var now := Time.get_ticks_msec()
+		var again: bool = body == _switched and now - _switched_ms < DOUBLE_CLICK
+		_switched = body
+		_switched_ms = now
+		if again:
+			return
 	if kind == "door":
 		holding.open_door(my_id, int(body.get_meta("door")))
 	elif kind in ["source", "loose", "cutboard", "bowl", "player", "sink", "station", "use"]:
@@ -2872,6 +2886,14 @@ func _hand_anchor(who: int) -> Vector3:
 	return (scout._arms[1][2] as Node3D).global_position + Vector3(0, -0.1, 0)
 
 
+## Figuren weichen aus, aber man kann durch sie hindurchgehen: steckt die eigene Nase in ihrem Kopf, sähe man nur eine gelbe Fläche.
+func hide_in_face(scout: Scout, seen: bool) -> void:
+	if seen:
+		var d: float = player.camera.global_position.distance_to(scout.body_point(Vector3(0, 1.27, 0), "head"))
+		seen = d > (0.5 if scout.visible else 0.58)
+	scout.visible = seen
+
+
 func _before_draw() -> void:
 	if holding != null and is_instance_valid(player):
 		holding.refresh()
@@ -2890,7 +2912,7 @@ func _process(delta: float) -> void:
 			hud.say(People.cap(Rooms.ROOMS[house.here]["gr"]))
 	for id in peers:
 		var scout: Scout = peers[id]["scout"]
-		scout.visible = house.sees(scout.position)
+		hide_in_face(scout, house.sees(scout.position))
 		peers[id]["reach_time"] -= delta
 	geben.people(delta)
 

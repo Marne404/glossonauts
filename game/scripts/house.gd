@@ -38,6 +38,7 @@ const PIECES := Vector2i(4, 3)
 const PuzzleBoard := preload("res://scripts/puzzle_board.gd")
 ## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
 const TALK_AFTER := 1500
+const TALK_CARD := 900
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
 const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
@@ -456,6 +457,7 @@ func _fx_tick(key: String, delta: float) -> void:
 func _move_npc(key: String, delta: float) -> void:
 	var n: Dictionary = npcs[key]
 	(n["motion"] as NpcMotion).step(delta, (rooms[key] as Node3D).visible)
+	k.hide_in_face(n["scout"], (rooms[key] as Node3D).visible)
 	if n.has("cover"):
 		var on: bool = int(state[key]["blanket"]) == 1 and n["motion"].posture != "stand"
 		_fit_cover(n, on, delta)
@@ -846,7 +848,9 @@ func use(who: int, id: String) -> void:
 	k._reach_fx(who, _place_of(key, what) + (rooms[key].things[what].get_meta("touch", Vector3.ZERO) if what != "npc" else Vector3.ZERO))
 	if what == "npc" and finished[key]:
 		# der Klick galt noch dem letzten Schritt (Doppelklick): die Figur darf ihren Schluss erst zeigen. Die Karte wählt jederzeit weiter.
-		if Time.get_ticks_msec() - int(_finished_ms.get(key, -100000)) < TALK_AFTER:
+		# Steht schon auf der Karte „Μίλα με …“, ist der Klick gemeint.
+		var since: int = Time.get_ticks_msec() - int(_finished_ms.get(key, -100000))
+		if since < (TALK_AFTER if k.feier.wish(key) != 2 else TALK_CARD):
 			return
 		_begin(key, _next_open(key, int(mission[key])))
 		return
@@ -872,6 +876,8 @@ func _use_for_mission(who: int, key: String, what: String, uid: int, held: Strin
 		return false
 	var now := _current_step(key)
 	var m := current(key)
+	if held == "" and m["steps"][now]["do"] == "use" and Rooms.step_things(m["steps"][now]).has(what) and _acts.any(func(a): return a["room"] == key):
+		return true   # die Figur ist noch dabei: nicht „Πρώτα πάρε το σαπούνι“ sagen, sie hat es ja in der Hand
 	for i in range(now, m["steps"].size()):
 		var step: Dictionary = m["steps"][i]
 		if step["do"] != "use" or not Rooms.step_things(step).has(what):
