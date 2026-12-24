@@ -17,6 +17,7 @@ const Ing := preload("res://scripts/ingredients.gd")
 const UI := preload("res://scripts/ui_theme.gd")
 const People := preload("res://scripts/people.gd")
 const Rooms := preload("res://scripts/rooms.gd")
+const Motion := preload("res://scripts/ui_motion.gd")
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 var recipe: Dictionary = {}
@@ -43,7 +44,19 @@ var celebrate_sub: Label
 var celebrate_icon: TextureRect
 var celebrate_tween: Tween
 var start_panel: PanelContainer
+## Nur der Schalter „Menü offen?“ – was man sieht (menu_look), kommt und geht dazu von selbst (_move_menu)
 var menu: Control
+var menu_look: Control
+var _menu_shade: TextureRect
+var _menu_title: Array[Label] = []
+var _menu_sub: Label
+var _menu_card: PanelContainer
+var _menu_keys: Array[Control] = []
+var _menu_at := -1
+var _menu_ring: Panel
+var _menu_shown := false
+## Bilder abwarten, bis das Laden vorbei ist: sonst verschluckt der erste Ruckler die Bewegung
+var _menu_wait := 4
 var menu_status: Label
 var code_edit: LineEdit
 var keypad: PanelContainer
@@ -91,7 +104,15 @@ var tug_panel: PanelContainer
 var tug_bar: ProgressBar
 var tug_name: Label
 var _keypad_opened := 0
+var _keypad_on := false
 var _done_before := {}
+## Pause (Maus frei): 0..1, weich ein- und ausgeblendet
+var _pause := 0.0
+var _pause_dim: ColorRect
+var _emotes_on := false
+var _hud_up := false
+## Die Karte, die gerade weggezogen wird (Rezept oder Raum gewechselt)
+var _old_card: Control
 var _aim := false
 var _t := 0.0
 
@@ -104,31 +125,57 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	start_panel.visible = not touch_mode and not key_mode and not menu.visible and not overlay and not emote_bar.visible \
+	var paused := not touch_mode and not key_mode and not menu.visible and not overlay and not _emotes_on \
 		and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED
+	# beim Schließen eines Fensters ist die Maus kurz frei: erst nach einem Augenblick zeigen
+	_pause = move_toward(_pause, 1.0 if paused else -0.6, delta / (0.26 if paused else 0.16)) if paused or _pause > -0.6 else -0.6
+	var shown := smoothstep(0.0, 1.0, _pause)
+	start_panel.visible = shown > 0.0
+	start_panel.modulate.a = shown
+	_pause_dim.visible = shown > 0.0
+	_pause_dim.modulate.a = shown
+	_move_menu()
 	# im Startmenü nur das Menü zeigen
 	var playing := not menu.visible
-	recipe_card.visible = playing
+	# unter einem Fenster (Buch, Puzzle, Garderobe) räumt die Oberfläche das Feld: nichts schaut dahinter hervor
+	var up := playing and not overlay
+	if up != _hud_up:
+		_hud_up = up
+		if up:
+			# beim Spielstart kommen Karte und Knöpfe herein, während die Kamera noch fliegt
+			var wait := 0.4 if menu_look.visible else 0.05
+			Motion.arrive(recipe_card, Vector2(-400, 0), wait, 1.0, -0.06)
+			recipe_card.modulate.a = 1.0
+			Motion.arrive(top_bar, Vector2(0, -80), wait + 0.08, 1.0)
+			Motion.arrive(hints_panel, Vector2(0, 50), wait + 0.14, 1.0)
+		else:
+			Motion.leave(recipe_card, Vector2(-400, 0))
+			Motion.leave(top_bar, Vector2(0, -80))
+			Motion.leave(hints_panel, Vector2(0, 50))
 	# die Karte schrumpft mit, wenn der nächste Schritt oder Auftrag kürzer ist
 	recipe_card.size.y = recipe_card.get_combined_minimum_size().y
-	hints_panel.visible = playing and not touch_mode
+	if touch_mode:
+		hints_panel.visible = false
+	elif _hud_up:
+		hints_panel.visible = true
 	# schmale Fenster (4:3): die Tastenhilfe schrumpft, statt rechts abgeschnitten zu werden
 	var room_x := get_viewport().get_visible_rect().size.x - 28.0
 	hints_panel.pivot_offset = Vector2(hints_panel.size.x / 2.0, hints_panel.size.y)
 	hints_panel.scale = Vector2.ONE * minf(1.0, room_x / maxf(hints_panel.size.x, 1.0))
-	top_bar.visible = playing
 	hide_panel.visible = playing and hide_ask.text != "" and not overlay
 	hide_panel.modulate.a = 1.0 - celebrate_panel.modulate.a
-	if not playing:
-		emote_bar.visible = false
-	cross_dot.visible = playing
-	cross_ring.visible = playing
-	room_panel.modulate.a = 1.0 if playing else 0.0
+	if not playing and _emotes_on:
+		close_emotes()
+	cross_dot.visible = _hud_up
+	cross_ring.visible = _hud_up
+	room_panel.modulate.a = move_toward(room_panel.modulate.a, 1.0 if _hud_up else 0.0, delta * 5.0)
+	held_panel.offset_transform_enabled = true
+	held_panel.offset_transform_position.y = lerpf(held_panel.offset_transform_position.y, 0.0 if _hud_up else 150.0, 1.0 - exp(-14.0 * delta))
 	if feedback_panel.modulate.a > 0.0:
 		_place_feedback()
 	if start_panel.visible:
 		start_panel.pivot_offset = start_panel.size / 2.0
-		start_panel.scale = Vector2.ONE * (1.0 + sin(_t * 3.0) * 0.025)
+		start_panel.scale = Vector2.ONE * (lerpf(0.94, 1.0, shown) + sin(_t * 3.0) * 0.02)
 	# Zielpunkt: wird zum Ring, wenn man etwas anfassen kann
 	var ring_goal := 1.0 if _aim else 0.0
 	cross_ring.modulate.a = lerpf(cross_ring.modulate.a, ring_goal, 1.0 - exp(-14.0 * delta))
@@ -230,6 +277,12 @@ func set_aim(on: bool) -> void:
 # ---------------------------------------------------------------- Rezeptkarte
 
 func _build_hud() -> void:
+	_pause_dim = ColorRect.new()
+	_pause_dim.color = Color(UI.INK, 0.3)
+	_pause_dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_dim.visible = false
+	add_child(_pause_dim)
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 10)
 	# Kopf: Bild des Gerichts im Fach, Name als Aufkleber, Pfeile
@@ -305,6 +358,7 @@ func _build_hud() -> void:
 	recipe_card = UI.panel(col, UI.card(UI.PAPER, 24, 16))
 	recipe_card.position = Vector2(18, 16)
 	recipe_card.custom_minimum_size = Vector2(350, 0)
+	recipe_card.visible = false
 	add_child(recipe_card)
 
 	# Zielpunkt in der Bildmitte: heller Punkt mit Tintenrand, beim Anvisieren ein Ring
@@ -435,6 +489,7 @@ func _build_hud() -> void:
 	hints_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hints_panel.offset_bottom = -14
 	hints_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hints_panel.visible = false
 	add_child(hints_panel)
 
 	var sp := UI.inked(UI.SUN, 30, 6, 3, Vector4(34, 12, 34, 14))
@@ -478,7 +533,7 @@ func _build_hud() -> void:
 		var b := UI.button("%d. %s" % [eb.get_child_count() + 1, e[1]], false, 19)
 		var id: String = e[0]
 		b.pressed.connect(func():
-			emote_bar.visible = false
+			close_emotes()
 			emote_pick.emit(id))
 		touch_blockers.append(b)
 		eb.add_child(b)
@@ -600,7 +655,51 @@ func set_mission(index: int, m: Dictionary, count: int) -> void:
 	_set_card(index, m, "Αποστολή %d / %d" % [index + 1, count], str(m.get("icon", "")))
 
 
+## Neues Rezept, neuer Auftrag, anderer Raum: Die Karten liegen wie auf einem Stapel. Vorwärts wird die alte nach links
+## weggezogen und die neue liegt darunter; rückwärts schiebt sich die vorige wieder darüber.
+func _swap_card(back: bool) -> void:
+	if _old_card != null and is_instance_valid(_old_card):
+		_old_card.free()
+	_old_card = null
+	if not recipe_card.is_visible_in_tree() or recipe_card.modulate.a < 0.5:
+		return
+	var old := recipe_card.duplicate(0) as Control
+	_old_card = old
+	old.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+	if old.has_meta("motion"):
+		old.remove_meta("motion")
+	add_child(old)
+	move_child(old, recipe_card.get_index() + (0 if back else 1))
+	old.offset_transform_enabled = true
+	old.offset_transform_pivot_ratio = Vector2(0.0, 1.0)
+	var tw := old.create_tween().set_parallel()
+	if back:
+		tw.tween_property(old, "modulate:a", 0.0, 0.16).set_delay(0.16)
+		recipe_card.modulate.a = 0.0
+		Motion.arrive(recipe_card, Vector2(-400, 10), 0.0, 1.0, -0.1)
+		recipe_card.modulate.a = 1.0   # kommt von außerhalb des Bildes, muss nicht durchscheinen
+	else:
+		tw.tween_property(old, "offset_transform_position", Vector2(-430, 16), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(old, "offset_transform_rotation", -0.13, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		Motion.stop(recipe_card)
+		recipe_card.modulate.a = 1.0
+		recipe_card.offset_transform_enabled = true
+		recipe_card.offset_transform_pivot_ratio = Vector2(0.5, 0.5)
+		recipe_card.offset_transform_position = Vector2(0, 7)
+		recipe_card.offset_transform_rotation = 0.0
+		recipe_card.offset_transform_scale = Vector2.ONE * 0.97
+		var up := recipe_card.create_tween().set_parallel()
+		recipe_card.set_meta("motion", up)
+		up.tween_property(recipe_card, "offset_transform_position", Vector2.ZERO, 0.3).set_trans(Tween.TRANS_SINE).set_delay(0.08)
+		up.tween_property(recipe_card, "offset_transform_scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_SINE).set_delay(0.08)
+	tw.chain().tween_callback(old.queue_free)
+
+
 func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> void:
+	if not recipe.is_empty() and recipe != r:
+		var step := index - recipe_index
+		# einen zurück, oder vom ersten zum letzten
+		_swap_card(step == -1 or step > 2)
 	recipe = r
 	recipe_index = index
 	recipe_title.text = r["name"]
@@ -608,6 +707,7 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 	recipe_count.text = count_text
 	recipe_icon.texture = UI.icon(icon)
 	for row in recipe_rows.get_children():
+		recipe_rows.remove_child(row)   # sofort heraus: sonst ist die neue Karte ein Bild lang noch so hoch wie die alte
 		row.queue_free()
 	checklist_rows.clear()
 	step_rows.clear()
@@ -795,7 +895,6 @@ func refresh_next() -> void:
 
 func set_touch_mode(on: bool) -> void:
 	touch_mode = on
-	hints_panel.visible = not on
 	held_panel.visible = not on   # auf Touch zeigt der Ablegen-Knopf, was man hält
 	# über den Touch-Knöpfen, damit nichts verdeckt wird
 	feedback_panel.offset_bottom = -270 if on else -84
@@ -900,8 +999,12 @@ func celebrate(text: String, sub: String, key: String) -> void:
 
 func _build_menu() -> void:
 	menu = Control.new()
-	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(menu)
+	menu_look = Control.new()
+	menu_look.set_anchors_preset(Control.PRESET_FULL_RECT)
+	menu_look.visible = false
+	add_child(menu_look)
 	# links leicht abdunkeln, damit Titel und Karte gut lesbar sind; rechts bleibt die Küche hell
 	var shade := TextureRect.new()
 	var grad := Gradient.new()
@@ -917,7 +1020,8 @@ func _build_menu() -> void:
 	shade.anchor_bottom = 1.0
 	shade.anchor_right = 0.62
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	menu.add_child(shade)
+	menu_look.add_child(shade)
+	_menu_shade = shade
 
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override("separation", 10)
@@ -926,7 +1030,7 @@ func _build_menu() -> void:
 	left.grow_vertical = Control.GROW_DIRECTION_BOTH
 	left.offset_left = 64
 	left.offset_right = 64 + 470
-	menu.add_child(left)
+	menu_look.add_child(left)
 	# Titel: jeder Buchstabe ein Aufkleber in einer eigenen Farbe
 	var title := HBoxContainer.new()
 	title.add_theme_constant_override("separation", -2)
@@ -934,12 +1038,12 @@ func _build_menu() -> void:
 	var word := "ΤΟ ΣΠΙΤΙ"
 	for i in word.length():
 		var l := UI.sticker(word[i], 76, colors[i % colors.size()])
-		l.pivot_offset = Vector2(24, 50)
-		l.rotation = [-0.06, 0.04, 0.0, 0.05, -0.05, 0.03, -0.04, 0.05][i]
 		title.add_child(l)
+		_menu_title.append(l)
 	left.add_child(title)
 	var sub := UI.hud_label("Παίζουμε και μαθαίνουμε ελληνικά!", 22, UI.display_font())
 	left.add_child(sub)
+	_menu_sub = sub
 	left.add_child(_gap(4))
 
 	var box := VBoxContainer.new()
@@ -1004,6 +1108,113 @@ func _build_menu() -> void:
 	box.add_child(menu_status)
 	var card := UI.panel(box, UI.card(UI.PAPER, 26, 26))
 	left.add_child(card)
+	_menu_card = card
+	# Ohne Maus: Pfeiltasten wählen, Enter oder Leertaste drückt; der Ring zeigt, wo man ist
+	_menu_keys = [solo, me, host, code_edit, jb]
+	_menu_ring = Panel.new()
+	var rs := UI.box(Color.TRANSPARENT, 27)
+	rs.draw_center = false
+	rs.border_color = UI.ORANGE
+	rs.set_border_width_all(4)
+	_menu_ring.add_theme_stylebox_override("panel", rs)
+	_menu_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu_ring.visible = false
+	menu_look.add_child(_menu_ring)
+
+
+## Leichte Drehung der Titelbuchstaben (wie von Hand geklebt)
+const TILT := [-0.06, 0.04, 0.0, 0.05, -0.05, 0.03, -0.04, 0.05]
+
+
+## Menü auf oder zu? Buchstaben fallen nacheinander an ihren Platz, die Karte gleitet herein; zu: alles gleitet nach links weg.
+func _move_menu() -> void:
+	if menu.visible == _menu_shown:
+		if _menu_ring.visible:
+			_menu_ring.modulate.a = menu_look.modulate.a * _menu_card.modulate.a
+			if _menu_at >= 0:
+				var r := _menu_keys[_menu_at].get_global_rect().grow_individual(5, 5, 5, 10)
+				_menu_ring.global_position = _menu_ring.global_position.lerp(r.position, 0.35)
+				_menu_ring.size = _menu_ring.size.lerp(r.size, 0.35)
+		return
+	if menu.visible and _menu_wait > 0:
+		_menu_wait -= 1
+		return
+	_menu_shown = menu.visible
+	if _menu_shown:
+		menu_look.visible = true
+		menu_look.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_INHERITED
+		_menu_shade.modulate.a = 0.0
+		Motion.fade(_menu_shade, 1.0, 0.5)
+		for i in _menu_title.size():
+			var l := _menu_title[i]
+			Motion.stop(l)
+			l.offset_transform_enabled = true
+			l.offset_transform_pivot_ratio = Vector2(0.5, 0.6)
+			l.offset_transform_position = Vector2(0, -170)
+			l.offset_transform_rotation = TILT[i] * -5.0
+			l.modulate.a = 0.0
+			var tw := l.create_tween().set_parallel()
+			l.set_meta("motion", tw)
+			var wait := 0.1 + i * 0.05
+			tw.tween_property(l, "modulate:a", 1.0, 0.12).set_delay(wait)
+			tw.tween_property(l, "offset_transform_position", Vector2.ZERO, 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(wait)
+			tw.tween_property(l, "offset_transform_rotation", TILT[i], 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(wait)
+		_menu_sub.modulate.a = 0.0
+		Motion.arrive(_menu_sub, Vector2(-40, 0), 0.45, 1.0)
+		_menu_card.modulate.a = 0.0
+		Motion.arrive(_menu_card, Vector2(-70, 0), 0.2, 1.0)
+	else:
+		_menu_at = -1
+		_menu_ring.visible = false
+		keypad_close()
+		code_edit.release_focus()
+		menu_look.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
+		Motion.fade(_menu_shade, 0.0, 0.5)
+		Motion.leave(_menu_card, Vector2(-150, 0))
+		Motion.leave(_menu_sub, Vector2(-120, 0), Callable(), 0.05)
+		for i in _menu_title.size():
+			var l := _menu_title[i]
+			Motion.stop(l)
+			var tw := l.create_tween().set_parallel()
+			l.set_meta("motion", tw)
+			tw.tween_property(l, "modulate:a", 0.0, 0.2).set_delay(0.03 * i)
+			tw.tween_property(l, "offset_transform_position", Vector2(0, -90), 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN).set_delay(0.03 * i)
+		menu_look.create_tween().tween_callback(func():
+			if not menu.visible:
+				menu_look.visible = false).set_delay(0.55)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or not menu.visible or overlay:
+		return
+	var code := key.physical_keycode
+	if keypad.visible and code == KEY_ESCAPE:
+		keypad_close()
+	elif code in [KEY_UP, KEY_DOWN, KEY_TAB]:
+		_menu_pick(0 if _menu_at < 0 else posmod(_menu_at + (-1 if code == KEY_UP or key.shift_pressed else 1), _menu_keys.size()))
+	elif code in [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE] and not key.echo:
+		# der erste Druck zeigt nur, wo man ist: so startet nichts aus Versehen
+		if _menu_at < 0:
+			_menu_pick(0)
+		elif _menu_keys[_menu_at] is Button:
+			(_menu_keys[_menu_at] as Button).pressed.emit()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+func _menu_pick(i: int) -> void:
+	_menu_at = i
+	var c := _menu_keys[i]
+	if c == code_edit:
+		code_edit.grab_focus()
+	else:
+		code_edit.release_focus()
+	if not _menu_ring.visible:
+		_menu_ring.visible = true
+		_menu_ring.global_position = c.get_global_rect().position
+		_menu_ring.size = c.size
 
 
 func _gap(h: float) -> Control:
@@ -1013,7 +1224,7 @@ func _gap(h: float) -> Control:
 
 
 func _join() -> void:
-	keypad.visible = false
+	keypad_close()
 	join_room.emit(code_edit.text.strip_edges().to_upper())
 
 
@@ -1045,7 +1256,7 @@ func _build_keypad() -> void:
 		_update_display())
 	row.add_child(back)
 	var close := _key("Κλείνω", Vector2(150, 58))
-	close.pressed.connect(func(): keypad.visible = false)
+	close.pressed.connect(keypad_close)
 	row.add_child(close)
 	var go := UI.button("Μπαίνω", true, 20)
 	go.custom_minimum_size = Vector2(150, 58)
@@ -1064,7 +1275,14 @@ func _open_keypad() -> void:
 	_keypad_opened = Time.get_ticks_msec()
 	code_edit.release_focus()
 	_update_display()
-	keypad.visible = true
+	_keypad_on = true
+	Motion.arrive(keypad)
+
+
+func keypad_close() -> void:
+	if _keypad_on:
+		_keypad_on = false
+		Motion.leave(keypad)
 
 
 func _update_display() -> void:
@@ -1099,14 +1317,18 @@ func _style_mode() -> void:
 
 
 func toggle_emotes() -> void:
-	emote_bar.visible = not emote_bar.visible and not menu.visible
-	if emote_bar.visible:
-		UI.pop(emote_bar, 1.05, 0.3)
+	if _emotes_on or menu.visible:
+		close_emotes()
+	else:
+		_emotes_on = true
+		Motion.arrive(emote_bar)
 
 
 func emotes_open() -> bool:
-	return emote_bar.visible
+	return _emotes_on
 
 
 func close_emotes() -> void:
-	emote_bar.visible = false
+	if _emotes_on:
+		_emotes_on = false
+		Motion.leave(emote_bar)

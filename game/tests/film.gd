@@ -49,6 +49,7 @@ func go() -> void:
 		h.unlocked[key] = true
 	await wait(0.4)
 	k._start_playing()
+	k.player.camera.current = true   # ohne den Kameraflug aus dem Menü
 	k.hud.visible = OS.get_environment("HUD") == "1"
 	if k.touch:
 		k.touch.visible = k.hud.visible
