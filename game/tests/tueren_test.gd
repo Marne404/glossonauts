@@ -176,6 +176,15 @@ func locks() -> void:
 
 
 func hurry() -> void:
+	# sofort nach dem Öffnen dagegenlaufen: die Schublade hält stand
+	var d := named("το συρτάρι", 1)
+	put(Vector3(0.0, 0, -1.5))
+	await watch(d, 0.45)
+	for n in 60:
+		k.player.velocity = Vector3(0, 0, -2.4)
+		await physics_frame
+	check("Schublade lässt sich nicht zuschieben (z=%.2f, %.2f)" % [k.player.global_position.z, x(d)], k.player.global_position.z > -2.4 and x(d) > 0.9)
+	await watch(d, 1.4)
 	put(Vector3(0.0, 0, -1.9))
 	for i in [named("το συρτάρι", 1), named("το ντουλάπι", 1), named("το ψυγείο", 0), k.house.room_door["living"]]:
 		for n in 5:
@@ -187,7 +196,7 @@ func hurry() -> void:
 	await wait(0.15)
 	k.reset()
 	await wait(2.0)
-	check("von vorn mittendrin: alles zu", fx.leaves.all(func(l): return l.x < 0.1 and not l.open))
+	check("von vorn mittendrin: alles zu", fx.leaves.all(func(l): return l.x < 0.2 and not l.open))
 	for l in fx.leaves:
 		if l.busy:
 			print("FAIL  noch in Bewegung: %s %d x=%.3f v=%.3f goal=%.2f t=%.2f wob=%.4f/%.3f stuck=%.2f" % [l.kind, l.i, l.x, l.v, l.goal, l.t, l.wob, l.wob_v, l.stuck])

@@ -61,6 +61,7 @@ class Leaf:
 	var busy := false
 	var said := true             # Geräusch dieser Bewegung schon gespielt
 	var stopped := true          # hat den Anschlag beim Öffnen schon gespürt
+	var there := true            # angekommen (es wackelt höchstens noch etwas nach): weicht niemandem mehr
 	var by := 0
 	var stuck := 0.0
 	var ghost := false           # geht durch (niemand macht Platz)
@@ -290,6 +291,7 @@ func start(i: int, open: bool, instant: bool) -> void:
 	# mitten in der Bewegung umgekehrt: nicht noch einmal am Griff warten
 	l.t = 0.0 if not l.busy or l.x < 0.02 or l.x > 0.98 else float(MOVES[l.kind]["open" if open else "close"]["wait"])
 	l.busy = true
+	l.there = false
 	l.said = false
 	l.stopped = false
 	l.stuck = 0.0
@@ -392,8 +394,9 @@ func _move(l: Leaf, dt: float) -> void:
 	var to := l.goal
 	var up := l.goal > 0.0
 	var limit := INF if up else -INF
-	if l.busy and not l.ghost:
-		limit = _limit(l, up)
+	if l.busy and not l.ghost and not l.there:
+		# anhalten, aber nie zurückweichen: sonst könnte man eine Schublade durch Dagegenlaufen wieder zuschieben
+		limit = maxf(_limit(l, up), l.x) if up else minf(_limit(l, up), l.x)
 	if not up:
 		to = -float(m["past"])
 	var held := (up and limit < l.goal - 0.01) or (not up and limit > 0.01)
@@ -432,6 +435,8 @@ func _move(l: Leaf, dt: float) -> void:
 		l.stuck = l.stuck + dt if held and absf(l.x - to) < 0.04 else maxf(l.stuck - dt * 2.0, 0.0)
 		if l.stuck > GIVE_UP:
 			l.ghost = true
+		if absf(l.x - l.goal) < 0.012 and absf(l.v) < 0.25:
+			l.there = true
 		if not held and absf(l.x - l.goal) < 0.0015 and absf(l.v) < 0.02 and l.t > float(m["wait"]) + 0.1:
 			l.x = l.goal
 			l.v = 0.0
@@ -632,7 +637,7 @@ func _physics_process(delta: float) -> void:
 	var goal := Vector3.ZERO
 	var me: Vector3 = k.player.global_position
 	for l in leaves:
-		if not l.busy or l.ghost or not (l.by == k.my_id or l.stuck > PATIENCE):
+		if not l.busy or l.ghost or l.there or not (l.by == k.my_id or l.stuck > PATIENCE):
 			continue
 		if l.kind == "cupboard" and l.node.global_position.y > 1.4:
 			continue
@@ -912,6 +917,7 @@ func _peek(l: Leaf, x: float) -> void:
 	l.by = 0
 	l.t = 0.05
 	l.busy = true
+	l.there = false
 	l.said = true
 	l.stopped = true
 
