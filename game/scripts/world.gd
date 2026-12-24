@@ -57,6 +57,8 @@ var common: Array[Node] = []
 signal door_moved(index: int, open: bool)
 ## Bewegt Kühlschrank, Schubladen, Schränke und Zimmertüren (kitchen_fx/tueren.gd)
 var mover: Node = null
+## Vorderkante der Arbeitsplatte
+const COUNTER_FRONT := -3.06
 const TAP_POS := Vector3(1.1, COUNTER_Y, -3.85)
 ## Das Abtropfgestell mit den Tellern
 const RACK_POS := Vector3(0.5, COUNTER_Y, -3.74)
@@ -97,21 +99,12 @@ var dishes := {}   # "bowl"/"plate" -> {"node": Node3D, "body": StaticBody3D}
 ## Die Teller im Abtropfgestell, von vorn nach hinten (kitchen.gd blendet sie aus, wenn sie genommen sind)
 var rack_plates: Array[MeshInstance3D] = []
 var dish_label: Label3D
-## Schalter „Wasser läuft“ (sichtbar = an); das Aussehen des Strahls macht _animate_water
+## Schalter „Wasser läuft“ (sichtbar = an)
 var _water: Node3D
-var _time := 0.0
-var _stream: MeshInstance3D
-var _stream_mat: StandardMaterial3D
-var _splash: CPUParticles3D
-var _puddle: MeshInstance3D
-var _rings: Array[MeshInstance3D] = []
-var _drip: MeshInstance3D
-## Strahl: unteres und oberes Ende als Abstand von der Öffnung (beim Aufdrehen wächst er nach unten,
-## beim Zudrehen reißt er oben ab und fällt)
-var _head := 0.0
-var _tail := 0.0
-var _wet := 0.0
-var _drip_t := -1.0
+## Strahl, Spritzer, Wasser im Becken und letzte Tropfen: derselbe Hahn wie im Bad (tap_water.gd)
+var tap: TapWater
+## Wie weit der Hahn offen ist (0–1, folgt dem Hebel): danach fließt es dünn oder voll
+var _open := 0.0
 ## Höhe, auf der der Strahl endet: Beckenboden oder das, was man gerade darunter hält (setzt kitchen.gd)
 var stream_stop := COUNTER_Y - SINK_DEPTH
 
@@ -129,58 +122,13 @@ func _process(delta: float) -> void:
 	_animate_water(delta)
 
 
-## Der Wasserstrahl: wächst beim Aufdrehen aus dem Hahn nach unten, fließt (wandernde Streifen), spritzt dort,
-## wo er auftrifft, und reißt beim Zudrehen oben ab. Danach tropft es noch kurz, und das Becken läuft leer.
+## Erst dreht sich der Hebel, dann kommt das Wasser; beim Zudrehen wird der Strahl dünn, bevor er abreißt.
 func _animate_water(delta: float) -> void:
-	if _stream == null:
-		return
-	var on := _water.visible
-	var length := maxf(SPOUT_POS.y - stream_stop, 0.03)
-	_time += delta
-	if on:
-		_tail = 0.0
-		_head = minf(_head + delta * 2.2, length)
-		_drip_t = 0.0
-	else:
-		_tail = minf(_tail + delta * 2.6, _head)
-		if _tail >= _head:
-			_head = 0.0
-			_tail = 0.0
-	_head = minf(_head, length)
-	var shown := _head - _tail
-	_stream.visible = shown > 0.004
-	if _stream.visible:
-		_stream.position = SPOUT_POS - Vector3(0, _tail, 0)
-		_stream.scale = Vector3(1.0 + sin(_time * 37.0) * 0.1, shown, 1.0 + cos(_time * 29.0) * 0.1)
-		_stream_mat.uv1_scale = Vector3(1.0, shown * 7.0, 1.0)
-		_stream_mat.uv1_offset = Vector3(_time * 0.35, -_time * 3.4, 0.0)
-	# Spritzer und Ringe, sobald das Wasser unten ankommt
-	var landing := _stream.visible and _head >= length - 0.003
-	var on_floor := stream_stop < COUNTER_Y - SINK_DEPTH + 0.01
-	_splash.emitting = landing
-	_splash.position = Vector3(SPOUT_POS.x, stream_stop + 0.006, SPOUT_POS.z)
-	_wet = move_toward(_wet, 1.0 if landing else 0.0, delta * (1.6 if landing else 0.55))
-	_puddle.visible = _wet > 0.01
-	(_puddle.material_override as StandardMaterial3D).albedo_color.a = 0.42 * _wet
-	for i in _rings.size():
-		var ring := _rings[i]
-		var phase := fposmod(_time * 1.5 + i * 0.5, 1.0)
-		ring.visible = landing and on_floor
-		ring.scale = Vector3.ONE * lerpf(0.25, 1.0, phase)
-		(ring.material_override as StandardMaterial3D).albedo_color.a = 0.6 * (1.0 - phase)
-	# Nachtropfen: drei Tropfen, immer langsamer
-	_drip.visible = false
-	if not on and _drip_t >= 0.0 and not _stream.visible:
-		_drip_t += delta
-		for at in [0.25, 0.85, 1.75]:
-			var t: float = _drip_t - at
-			var fall := 4.9 * t * t
-			if t >= 0.0 and fall < SPOUT_POS.y - (COUNTER_Y - SINK_DEPTH):
-				_drip.visible = true
-				_drip.position = SPOUT_POS - Vector3(0, fall + 0.008, 0)
-				_drip.scale = Vector3(1.0, 1.0 + minf(t * 6.0, 0.8), 1.0)
-		if _drip_t > 2.2:
-			_drip_t = -1.0
+	_open = move_toward(_open, 1.0 if _water.visible else 0.0, delta * (3.2 if _water.visible else 4.5))
+	tap.on = _open > 0.3
+	tap.full = lerpf(0.4, 1.0, smoothstep(0.3, 1.0, _open))
+	if stream_stop > COUNTER_Y - SINK_DEPTH + 0.01:
+		tap.hit(stream_stop)
 
 
 func set_door(index: int, open: bool, instant := false) -> void:
@@ -221,6 +169,11 @@ func set_door(index: int, open: bool, instant := false) -> void:
 ## Läuft gerade Wasser?
 func water_running() -> bool:
 	return _water != null and _water.visible
+
+
+## Kommt der Strahl gerade unten (oder auf dem Ding darunter) an?
+func water_lands() -> bool:
+	return tap.on and tap.running()
 
 
 ## Satz, der beim Öffnen/Schließen erscheint, z. B. „Ανοίγω το ψυγείο“ (Schalter: „Ανάβω το μάτι“).
@@ -1232,106 +1185,18 @@ func _build_sink() -> void:
 		pivot.add_child(lever)
 		entries.append({"node": pivot, "closed": 0.0, "open": -side * (1.0 if side > 0.0 else 0.75)})
 
-	var water_mat := StandardMaterial3D.new()
-	water_mat.albedo_color = Color(0.55, 0.8, 1.0, 0.6)
-	water_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	water_mat.emission_enabled = true
-	water_mat.emission = Color(0.3, 0.55, 0.8)
-	water_mat.emission_energy_multiplier = 0.4
-	# Strahl: Zylinder der Höhe 1, oben an der Öffnung aufgehängt; die Streifen der Textur wandern nach unten
-	_stream_mat = StandardMaterial3D.new()
-	_stream_mat.albedo_color = Color(0.72, 0.9, 1.0, 0.9)
-	_stream_mat.albedo_texture = _flow_texture()
-	_stream_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_stream_mat.texture_repeat = true
-	_stream_mat.roughness = 0.15
-	_stream_mat.emission_enabled = true
-	_stream_mat.emission = Color(0.35, 0.6, 0.85)
-	_stream_mat.emission_energy_multiplier = 0.35
-	_stream_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var column := CylinderMesh.new()
-	column.top_radius = 0.0085
-	column.bottom_radius = 0.0125
-	column.height = 1.0
-	column.radial_segments = 12
-	column.rings = 1
-	column.cap_top = false
-	column.cap_bottom = false
-	# Ursprung an die Oberkante legen: so wächst der Strahl beim Skalieren nach unten
-	var arrays := column.get_mesh_arrays()
-	var pts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-	for i in pts.size():
-		pts[i].y -= 0.5
-	arrays[Mesh.ARRAY_VERTEX] = pts
-	var hanging := ArrayMesh.new()
-	hanging.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_stream = MeshInstance3D.new()
-	_stream.mesh = hanging
-	_stream.material_override = _stream_mat
-	_stream.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_stream.visible = false
-	add_child(_stream)
-	# Spritzer dort, wo der Strahl auftrifft
-	_splash = CPUParticles3D.new()
-	var drop := SphereMesh.new()
-	drop.radius = 0.006
-	drop.height = 0.012
-	drop.radial_segments = 6
-	drop.rings = 3
-	drop.material = water_mat
-	_splash.mesh = drop
-	_splash.amount = 26
-	_splash.lifetime = 0.32
-	_splash.direction = Vector3.UP
-	_splash.spread = 62.0
-	_splash.initial_velocity_min = 0.35
-	_splash.initial_velocity_max = 0.75
-	_splash.gravity = Vector3(0, -7, 0)
-	_splash.scale_amount_min = 0.5
-	_splash.scale_amount_max = 1.2
-	_splash.emitting = false
-	add_child(_splash)
-	# Wasser im Becken und Ringe um den Strahl
-	var floor_y := COUNTER_Y - SINK_DEPTH
-	_puddle = Items.box(self, Vector3(1.24 * k, 0.003, 0.64 * k), Vector3(SINK_POS.x, floor_y + 0.004, SINK_POS.z + 0.1 * k), Color(0.6, 0.85, 1.0, 0.0))
-	(_puddle.material_override as StandardMaterial3D).roughness = 0.1
-	_puddle.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_puddle.visible = false
-	for i in 2:
-		var torus := TorusMesh.new()
-		torus.inner_radius = 0.05
-		torus.outer_radius = 0.058
-		torus.rings = 20
-		torus.ring_segments = 4
-		var ring := Items.mesh(self, torus, Vector3(SPOUT_POS.x, floor_y + 0.007, SPOUT_POS.z), Color(0.95, 0.99, 1.0, 0.6))
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.visible = false
-		_rings.append(ring)
-	_drip = Items.mesh(self, _ball(0.007), SPOUT_POS, Color(0.6, 0.85, 1.0, 0.85))
-	_drip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_drip.visible = false
+	tap = TapWater.new()
+	tap.depth = SPOUT_POS.y - (COUNTER_Y - SINK_DEPTH)
+	tap.pool = Vector2(0.62, 0.32) * k
+	tap.pool_at = Vector3(0, 0, SINK_POS.z + 0.1 * k - SPOUT_POS.z)
+	tap.position = SPOUT_POS
+	add_child(tap)
 	_water = Node3D.new()
 	add_child(_water)
 	# anklickbar: der Sockel mit den Hebeln und der Bogen des Hahns
 	var base := solid(self, Vector3(0.52, 0.16, 0.14), SINK_POS + Vector3(0, 0.07, -0.59 * k), "door", L_DOOR)
 	var arch := solid(self, Vector3(0.07, 0.3, 0.3), SINK_POS + Vector3(0, 0.2, -0.39 * k), "door", L_DOOR)
 	_add_door("hinge", "η βρύση", "τη βρύση", entries, [_water], [base, arch])
-
-
-## Kachelbare Textur für fließendes Wasser: helle und durchsichtigere Streifen, leicht schräg.
-func _flow_texture() -> ImageTexture:
-	var w := 32
-	var h := 64
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	for y in h:
-		for x in w:
-			var u := float(x) / w * TAU
-			var v := float(y) / h * TAU
-			var streak := 0.5 + 0.5 * sin(u * 3.0 + sin(v) * 1.3)
-			var blob := 0.5 + 0.5 * sin(v * 2.0 + u * 2.0)
-			var light := clampf(0.55 + 0.3 * streak + 0.25 * blob * blob, 0.0, 1.0)
-			img.set_pixel(x, y, Color(light, light, 1.0, clampf(0.38 + 0.5 * streak * (0.6 + 0.4 * blob), 0.0, 1.0)))
-	return ImageTexture.create_from_image(img)
 
 
 ## Φρούτα und Λαχανικά: niedriges Regal an der rechten Wand mit zwei Kisten.
@@ -1420,3 +1285,4 @@ func _make_auto_quality() -> Node:
 	return n
 
 const AutoQuality := preload("res://scripts/auto_quality.gd")
+const TapWater := preload("res://scripts/tap_water.gd")

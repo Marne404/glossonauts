@@ -73,6 +73,9 @@ func open_door(who: int, i: int) -> void:
 	var d: Dictionary = k.world.doors[i]
 	var free := 0 if k.held_by(who) else 1
 	var spot := _handle(d, k._player_pos(who))
+	if d["name"] == "η βρύση" and free == 1:
+		# zwei Hebel: jede Hand nimmt den auf ihrer Seite und greift nicht durch den Strahl
+		spot = [d["nodes"][1]["node"], Vector3(0.09, 0.1, 0.02)]
 	guide(who, spot[0], k.doors_fx.hold(i) if k.doors_fx.moves(i) else (0.4 if d["type"] != "knob" else 0.32), {"hand": free, "at": spot[1]})
 	k.doors_fx.touched(who, i)
 
@@ -96,7 +99,8 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 	var g := _grip(it)
 	var who: int = it["holder"]
 	var held: bool = who != 0 and not it["busy"]
-	var ground := 1.0 if g["stand"] else 0.0
+	# below: bleibt von unten gehalten, auch in Arbeit (Waschen)
+	var ground := 1.0 if g["stand"] or it.has("below") else 0.0
 	var scale := 1.0
 	if it.get("wind", 0) != 0:
 		# ausholen: noch in der Hand
@@ -155,6 +159,7 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 		node.global_transform = goal
 	elif it["busy"] and (who != 0 or float(it.get("let_go", 0.0)) > 0.0):
 		it["m"] = move_toward(float(it.get("m", ground)), ground, delta * 5.0)
+		scale = it.get("grow", 1.0)
 	if held or it.get("wind", 0) != 0 or (it["busy"] and who != 0):
 		it["let_go"] = LET_GO
 	else:
@@ -254,6 +259,10 @@ func _pose(who: int, delta: float) -> void:
 			var base: Vector3 = p["pos"] + Basis(Vector3.UP, p["yaw"]) * Vector3(0.2 if h == 1 else -0.2, 0, 0)
 			var to: Vector3 = (goals[h].get("aim", goals[h]["touch"]) - base) * Vector3(1, 0, 1)
 			step = to.normalized() * clampf(to.length() - 0.4, 0.0, goals[h].get("step", 0.33))
+			if uid and k.items[uid].has("below"):
+				# an die Spüle: ganz heran, bis der Bauch an der Platte ist
+				step = to.normalized() * clampf(to.length() - 0.4, 0.0, 1.2)
+				step.z = maxf(step.z, k.World.COUNTER_FRONT + 0.09 - p["pos"].z)
 	p["step"] = (p.get("step", Vector3.ZERO) as Vector3).lerp(step, 1.0 - exp(-9.0 * delta))
 	for h in 2:
 		scout.hand_goal[h] = {"pos": goals[h]["touch"], "w": 1.0, "open": goals[h].get("open", false),

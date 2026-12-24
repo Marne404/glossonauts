@@ -8,7 +8,6 @@ const Mesh3 := preload("res://scripts/scout/mesh3.gd")
 const FlowerBed := preload("res://scripts/flower_bed.gd")
 const Shower := preload("res://scripts/shower.gd")
 const AlarmClock := preload("res://scripts/alarm_clock.gd")
-const TapWater := preload("res://scripts/tap_water.gd")
 const HO := "res://assets/house/"
 const SOIL := Color(0.42, 0.27, 0.17)
 
