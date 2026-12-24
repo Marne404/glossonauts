@@ -102,6 +102,10 @@ holding.release(who)                           # früher loslassen
 - Läuft auf dem iPad im Browser (Compatibility-Renderer, keine Threads): je Bild nichts neu anlegen (keine Meshes, Materialien, Nodes),
   CPUParticles3D statt GPU, höchstens ~60 Teilchen auf einmal, keine neuen Lichter mit Schatten, Durchsichtiges sparsam.
 - Schritte dürfen nicht spürbar langsamer werden: Der Spieler kann weitermachen, während die Animation ausklingt.
+- **Shader im Browser:** Jede neue Art Material bleibt beim ersten Zeigen 0,1–1 s stehen. Neue Shader und Material-Arten deshalb in `scripts/warm.gd` eintragen
+  (wird hinter dem Menü übersetzt). Funktionen setzt der Treiber an jeder Stelle ganz ein: große Funktionen im Shader nur einmal aufrufen (Beispiel
+  `tv.gdshader`: 24 Aufrufe = 20 s Stillstand). `addons/schlank` lässt beim Export ungenutzte Modelle weg und übersetzt im Browser nur Shader, mit
+  denen gezeichnet wird (`web_shader.js`, zum Vergleich `?lazy=0`); Modellnamen deshalb ganz ausschreiben, nicht aus Teilen zusammensetzen.
 - Text im Spiel nur Griechisch, in Unterrichtssprache; vorhandene Sätze (Vorgaben der Lehrkraft) nicht ändern. Keine Sprachausgabe.
 - Kommentare und Commits deutsch, knapp. Modelle nur aus lizenzierten Paketen; BloxBits nur über `Items.pick("farm/watering_can", altes_modell)`.
 - Stil: weich, rund, freundlich, mit Gewicht: Ausholen, Nachschwingen, Kontakt (Dinge liegen wirklich in der Hand, Füße auf dem Boden,

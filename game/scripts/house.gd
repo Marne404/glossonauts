@@ -14,6 +14,7 @@ const GardenTree := preload("res://scripts/missions/garden_tree.gd")
 const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const HouseWindow := preload("res://scripts/house_window.gd")
 const Teddy := preload("res://scripts/kitchen_fx/teddy.gd")
+const Warm := preload("res://scripts/warm.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -164,13 +165,23 @@ func _warm_up() -> void:
 		if get_tree().root.has_node("AutoQuality"):
 			get_tree().root.get_node("AutoQuality").settle()
 		var half: Vector2 = (Rooms.ROOMS[key]["rect"] as Rect2).size * 0.5 - Vector2(0.4, 0.4)
-		for side in [1.0, -1.0]:
+		var sweep := 0
+		# Wohnzimmer noch einmal mit dem Schein des Fernsehers: ein Licht mehr heißt für den Browser andere Shader
+		for side in [1.0, -1.0, 1.0, -1.0] if key == "living" else [1.0, -1.0]:
+			sweep += 1
 			var mid := Rooms.center(key)
 			cam.position = mid + Vector3(half.x * side, 2.4, half.y * side)
 			cam.look_at(mid + Vector3(0, 0.6, 0))
-			for i in 3:
+			# von nah nach fern: je Bild nur ein Teil der Shader, sonst steht das Menü sekundenlang
+			for far in [2.0, 3.0, 4.0, 5.0, 6.5, 40.0]:
+				cam.far = far
+				if key == "living" and sweep > 2:
+					rooms[key].telly.shine_once()
 				await get_tree().process_frame
 	_warming = ""
+	if get_tree().root.has_node("AutoQuality"):
+		get_tree().root.get_node("AutoQuality").settle()
+	await Warm.run(self, view, cam)
 	view.queue_free()
 	# das Ruckeln dabei zählt nicht für die automatische Bildqualität
 	var quality := get_tree().root.get_node_or_null("AutoQuality")
