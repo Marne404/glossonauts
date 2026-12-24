@@ -188,6 +188,17 @@ func _init() -> void:
 			check("Auftrag %s/%s" % [key, Rooms.missions(key)[i]["key"]], ok and h.completed[key].has(i))
 	check("alle Räume offen", h.unlocked.size() == 5)
 
+	# --- Auftrag gewechselt, während das Ding noch zur Figur fliegt: der neue Auftrag bleibt, wie er ist
+	k.request("mission", ["living", 1])
+	k.player.global_position = Rooms.center("living")
+	await wait(0.4)
+	await hold("maxilari")
+	await use("living", "sofa", 0.1)
+	k.request("mission", ["living", 2])
+	await wait(1.5)
+	check("Wechsel mitten in der Übergabe verstellt nichts (Kissen %d, Schritte %s)" % [h.state["living"]["cushion"], h.steps["living"]],
+		int(h.state["living"]["cushion"]) == 0 and h.steps["living"].is_empty())
+
 	# --- Zu früh und falsch
 	await hold("")
 	k.request("mission", ["bathroom", 0])
