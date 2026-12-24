@@ -38,6 +38,7 @@ const PIECES := Vector2i(4, 3)
 const PuzzleBoard := preload("res://scripts/puzzle_board.gd")
 ## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
 const TALK_AFTER := 1500
+const TALK_CARD := 900
 ## Hauswand zum Garten im Browser (siehe _calm_outside)
 const OUTSIDE_TINT := Color(0.81, 0.81, 0.82)
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
@@ -508,6 +509,7 @@ func _fx_tick(key: String, delta: float) -> void:
 func _move_npc(key: String, delta: float) -> void:
 	var n: Dictionary = npcs[key]
 	(n["motion"] as NpcMotion).step(delta, (rooms[key] as Node3D).visible)
+	k.hide_in_face(n["scout"], (rooms[key] as Node3D).visible)
 	if n.has("cover"):
 		var on: bool = int(state[key]["blanket"]) == 1 and n["motion"].posture != "stand"
 		_fit_cover(n, on, delta)
@@ -904,7 +906,9 @@ func use(who: int, id: String) -> void:
 	k._reach_fx(who, _place_of(key, what) + (rooms[key].things[what].get_meta("touch", Vector3.ZERO) if what != "npc" else Vector3.ZERO))
 	if what == "npc" and finished[key]:
 		# der Klick galt noch dem letzten Schritt (Doppelklick): die Figur darf ihren Schluss erst zeigen. Die Karte wählt jederzeit weiter.
-		if Time.get_ticks_msec() - int(_finished_ms.get(key, -100000)) < TALK_AFTER:
+		# Steht schon auf der Karte „Μίλα με …“, ist der Klick gemeint.
+		var since: int = Time.get_ticks_msec() - int(_finished_ms.get(key, -100000))
+		if since < (TALK_AFTER if k.feier.wish(key) != 2 else TALK_CARD):
 			return
 		_begin(key, _next_open(key, int(mission[key])))
 		return
@@ -932,6 +936,8 @@ func _use_for_mission(who: int, key: String, what: String, uid: int, held: Strin
 		return false
 	var now := _current_step(key)
 	var m := current(key)
+	if held == "" and m["steps"][now]["do"] == "use" and Rooms.step_things(m["steps"][now]).has(what) and _acts.any(func(a): return a["room"] == key):
+		return true   # die Figur ist noch dabei: nicht „Πρώτα πάρε το σαπούνι“ sagen, sie hat es ja in der Hand
 	for i in range(now, m["steps"].size()):
 		var step: Dictionary = m["steps"][i]
 		if step["do"] != "use" or not Rooms.step_things(step).has(what):
@@ -1170,6 +1176,26 @@ func use_item(who: int, target_id: String) -> bool:
 		_put(key, s, int(step["set"][s]), who)
 	_mark(key, i, who)
 	return true
+
+
+## Will der Auftrag genau dieses Ding genau dort haben, wo man es gerade ablegt (Decke aufs Bett, Futter in den Napf)? „raum/ding“ oder ""
+func wanted_at(id: String, at: Vector3) -> String:
+	var key := str(Ing.ITEMS[id].get("room", ""))
+	if not rooms.has(key) or finished[key]:
+		return ""
+	var step: Dictionary = current(key)["steps"][maxi(_current_step(key), 0)]
+	if step["do"] != "use" or not step.get("item_to", "") in ["home", "npc"] or not Rooms.step_items(step).has(id):
+		return ""
+	for what in Rooms.step_things(step):
+		if not rooms[key].things.has(what):
+			continue
+		for c in (rooms[key].things[what] as Node).get_children():
+			if c is CollisionShape3D and (c as CollisionShape3D).shape is BoxShape3D:
+				var half: Vector3 = ((c as CollisionShape3D).shape as BoxShape3D).size * 0.5 + Vector3(0.05, 0.3, 0.05)
+				var p := ((c as CollisionShape3D).to_local(at) / half).abs()
+				if p.x < 1.0 and p.y < 1.0 and p.z < 1.0:
+					return "%s/%s" % [key, what]
+	return ""
 
 
 ## Wo Figuren stehen, die dieses geworfene Ding fangen wollen (ihr Auftrag heißt: werfen)

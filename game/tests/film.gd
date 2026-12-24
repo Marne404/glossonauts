@@ -44,12 +44,16 @@ func go() -> void:
 	_note.add_theme_constant_override("outline_size", 8)
 	_note.position = Vector2(12, 680)
 	layer.add_child(_note)
-	h.open_all = true
-	for key in Rooms.ROOMS:
-		h.unlocked[key] = true
+	# MENU=1: wie beim ersten Besuch, mit Startmenü und verschlossenen Türen
+	var fresh := OS.get_environment("MENU") == "1"
+	if not fresh:
+		h.open_all = true
+		for key in Rooms.ROOMS:
+			h.unlocked[key] = true
 	await wait(0.4)
-	k._start_playing()
-	k.player.camera.current = true   # ohne den Kameraflug aus dem Menü
+	if not fresh:
+		k._start_playing()
+		k.player.camera.current = true   # ohne den Kameraflug aus dem Menü
 	k.hud.visible = OS.get_environment("HUD") == "1"
 	if k.touch:
 		k.touch.visible = k.hud.visible

@@ -513,6 +513,18 @@ func look_hit(distance: float = 3.0) -> Dictionary:
 		exclude.append(hit.rid)
 		q.exclude = exclude
 		hit = space.intersect_ray(q)
-	if not hit.is_empty() and str(hit.collider.get_meta("kind", "")) != "":
-		return hit
-	return first
+	if hit.is_empty() or str(hit.collider.get_meta("kind", "")) == "":
+		return first
+	# Liegt im großen Klickbereich (Sofa, Bett, Beet …) etwas, das jemand dort hingelegt hat? Mit leeren Händen meint man das.
+	if not holding and lets_through(hit.collider):
+		exclude.append(hit.rid)
+		q.exclude = exclude
+		var inside := space.intersect_ray(q)
+		if not inside.is_empty() and str(inside.collider.get_meta("kind", "")) == "loose":
+			return inside
+	return hit
+
+
+## Durch die Klickbereiche von Möbeln und Beeten sieht man, was darin liegt; Figuren und Teddy verdecken es wirklich.
+static func lets_through(body: Object) -> bool:
+	return str(body.get_meta("kind", "")) == "use" and not str(body.get_meta("id", "")) in ["npc", "bear", "dog"]
