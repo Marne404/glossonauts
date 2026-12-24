@@ -539,6 +539,8 @@ func _bedroom() -> void:
 			mi.material_override = slip
 			pillows.append(mi)
 		elif box.size.x > 3.05:
+			# der umgeschlagene Rand zeigt das helle Futter der Decke (wie band_color in duvet.gdshader und lining in bedding.gdshader)
+			mi.material_override = Items.mat(Color(0.8, 0.93, 0.96))
 			cover.append(mi)
 		elif box.size.x > 2.9:
 			# die Matratze: mit Decke das Modell, ohne Decke weiß bezogen
