@@ -534,8 +534,14 @@ func _bedroom() -> void:
 		mi.mesh = p["mesh"]
 		bed.add_child(mi)
 		if box.size.x > 1.0 and box.size.x < 1.5:
+			# dieselbe Farbe wie das Kissen, das man bringt
+			var slip := (p["mesh"] as Mesh).surface_get_material(0).duplicate() as BaseMaterial3D
+			slip.uv1_offset.x = -0.26
+			mi.material_override = slip
 			pillows.append(mi)
 		elif box.size.x > 3.05:
+			# der umgeschlagene Rand zeigt das helle Futter der Decke (wie band_color in duvet.gdshader und lining in bedding.gdshader)
+			mi.material_override = Items.mat(Color(0.8, 0.93, 0.96))
 			cover.append(mi)
 		elif box.size.x > 2.9:
 			# die Matratze: mit Decke das Modell, ohne Decke weiß bezogen
