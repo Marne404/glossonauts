@@ -18,6 +18,17 @@ func _get_name() -> String:
 	return "Schlank"
 
 
+func _supports_platform(_platform: EditorExportPlatform) -> bool:
+	return true
+
+
+## Web: web_shader.js kommt in den Kopf der Seite, vor das Spiel
+func _get_export_options_overrides(platform: EditorExportPlatform) -> Dictionary:
+	if not platform is EditorExportPlatformWeb:
+		return {}
+	return {"html/head_include": "<script>\n" + FileAccess.get_file_as_string("res://addons/schlank/web_shader.js") + "</script>"}
+
+
 func _export_begin(_features: PackedStringArray, _debug: bool, _path: String, _flags: int) -> void:
 	_need = needed()
 	_left = 0
