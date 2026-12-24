@@ -13,8 +13,8 @@ const Pizza := preload("res://scripts/kitchen_fx/ofen_pizza.gd")
 const RED := Color(0.75, 0.1, 0.14)
 const ENAMEL := Color(0.2, 0.2, 0.25)
 ## Fenster in der Klappe (Maße der Klappe: Ursprung unten in der Mitte, 0,98 breit, 0,6 hoch)
-const WINDOW := Rect2(-0.37, 0.09, 0.74, 0.37)
-const RAIL_Y := 0.535
+const WINDOW := Rect2(-0.37, 0.09, 0.74, 0.385)
+const RAIL_Y := 0.52
 ## Was im Ofen steht, bekommt sein Licht; der Rest der Küche nicht (sonst scheint es durch die Wände)
 const LAYER := 1 << 9
 ## Hineinschieben und Herausziehen (Sekunden)
@@ -109,6 +109,7 @@ static func build(world: Node3D, flap: Node3D, pos: Vector3) -> Dictionary:
 	lamp.omni_attenuation = 0.8
 	lamp.light_color = Color(1.0, 0.74, 0.45)
 	lamp.light_cull_mask = LAYER
+	lamp.light_specular = 0.15
 	lamp.visible = false
 	world.add_child(lamp)
 	for m in room.find_children("*", "MeshInstance3D", true, false) + frame.find_children("*", "MeshInstance3D", true, false):
@@ -122,7 +123,7 @@ func _ready() -> void:
 	var pos: Vector3 = k.World.STOVE_POS
 	# Küchenuhr zwischen den Schaltern: läuft beim Backen ab und klingelt
 	_clock = Node3D.new()
-	_clock.position = pos + Vector3(0, 0.785, 0.452)
+	_clock.position = pos + Vector3(0, 0.79, 0.452)
 	_clock.rotation.x = PI / 2.0
 	add_child(_clock)
 	var b := Shapes.Build.new()
@@ -147,7 +148,7 @@ func _ready() -> void:
 	_hand.add_child(hm)
 	# Dampf: ein Schwall beim Öffnen, feine Schwaden über der heißen Pizza
 	var cloud := _cloud()
-	_puff = _steam(cloud, 16, 1.5, 0.3)
+	_puff = _steam(cloud, 16, 1.6, 0.46)
 	_puff.one_shot = true
 	_puff.explosiveness = 0.75
 	_puff.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
@@ -160,7 +161,7 @@ func _ready() -> void:
 	_puff.damping_max = 0.5
 	_puff.gravity = Vector3(0, 0.55, 0)
 	_puff.position = pos + Vector3(0, 0.5, 0.42)
-	_wisps = _steam(cloud, 9, 1.5, 0.11)
+	_wisps = _steam(cloud, 11, 1.4, 0.2)
 	_wisps.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
 	_wisps.emission_sphere_radius = 0.075
 	_wisps.direction = Vector3.UP
@@ -226,7 +227,10 @@ static func _cloud() -> StandardMaterial3D:
 static func swing(tw: Tween, flap: Node3D, open: bool, goal: float, oven: Dictionary) -> void:
 	var from := flap.rotation.x
 	if not open and float(oven.get("wait", 0.0)) > 0.0:
-		tw.tween_interval(oven["wait"])
+		# (war sie noch nicht ganz offen, fällt sie erst auf)
+		from = 1.5
+		tw.tween_property(flap, "rotation:x", from, 0.14).set_trans(Tween.TRANS_SINE)
+		tw.tween_interval(float(oven["wait"]) - 0.14)
 	tw.tween_method(func(t: float):
 		var w: float
 		if t < FALL:
@@ -249,7 +253,7 @@ func door_moved(i: int, open: bool) -> bool:
 		if heat > 0.12:
 			# heiß: ein weicher Schwall; nur noch warm: ein Hauch
 			var steamy := bake > 0.3 and _inside
-			_puff.color = Color(1.0, 0.98, 0.95, (0.5 if steamy else 0.2) * smoothstep(0.1, 0.7, heat))
+			_puff.color = Color(1.0, 0.98, 0.95, (0.62 if steamy else 0.24) * smoothstep(0.1, 0.7, heat))
 			_puff.restart()
 	else:
 		_later(FALL + float(k.world.oven["wait"]) - 0.03, "door_close", at, 0.0)
@@ -332,7 +336,7 @@ func _lights(delta: float, on: bool, closed: bool) -> void:
 	var lamp: OmniLight3D = k.world.oven["lamp"]
 	lamp.visible = light > 0.01
 	# die Glut atmet ein wenig
-	lamp.light_energy = light * (1.25 + (0.09 * sin(_t * 2.3) + 0.05 * sin(_t * 5.1) if on else 0.0))
+	lamp.light_energy = light * (1.05 + (0.09 * sin(_t * 2.3) + 0.05 * sin(_t * 5.1) if on else 0.0))
 	var bar: StandardMaterial3D = k.world.oven["bar"]
 	bar.emission_energy_multiplier = ember
 	bar.albedo_color = Color(0.3, 0.28, 0.3).lerp(Color(1.0, 0.4, 0.12), ember / 2.2)
@@ -397,7 +401,7 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 	_wisps.emitting = steaming
 	if steaming:
 		_wisps.global_position = at + Vector3(0, 0.045, 0)
-		_wisps.color = Color(1, 1, 1, 0.34 * smoothstep(0.0, 0.5, hot))
+		_wisps.color = Color(1, 1, 1, 0.5 * smoothstep(0.0, 0.5, hot))
 
 
 ## Die Uhr läuft mit dem Backen ab, tickt leise und wackelt beim Klingeln.

@@ -1293,6 +1293,9 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		return
 	# Pfanne oder Blech auf dem Kochfeld bzw. im Ofen: rückt auf die Platte bzw. in die Mitte
 	var station := World.station_at(rest["pos"]) if Ing.is_vessel(it["id"]) else ""
+	if Ing.is_vessel(it["id"]) and World.station_at(point) == "oven" and not world.oven_closed():
+		# die Klappe fällt vielleicht noch auf: trotzdem hinein, nicht davor auf den Boden
+		station = "oven"
 	if station != "":
 		var spot := World.station_spot(station, rest["pos"])
 		if _spot_free(spot, uid):
@@ -2352,6 +2355,10 @@ func _set_loose(it: Dictionary, loose: bool) -> void:
 
 
 func _remove_item(uid: int) -> void:
+	var wait = items[uid].get("wait")
+	if wait != null and is_instance_valid(wait):
+		# „Περίμενε…“ gehört der Küche, nicht dem Ding
+		(wait as Node).queue_free()
 	items[uid]["node"].queue_free()
 	items.erase(uid)
 	# ein weggeräumter Teller steht wieder im Gestell (ein zerbrochener nicht, siehe _landed)
