@@ -7,7 +7,7 @@
   if (/[?&]lazy=0/.test(location.search) || typeof WebGL2RenderingContext === 'undefined') return
   const G = WebGL2RenderingContext.prototype, real = {}
   const LINK = 0x8B82, COMPILE = 0x8B81, UNIFORMS = 0x8B86
-  const wrap = (name, f) => { const r = real[name] = G[name]; G[name] = function (...a) { return f(this, r, a) } }
+  const wrap = (name, f) => { if (!G[name]) return; const r = real[name] = G[name]; G[name] = function (...a) { return f(this, r, a) } }
   let now = null            // Programm in der Vorbereitung: gewählt, aber noch nicht übersetzt
   class Place { constructor(name) { this.name = name } }   // steht für den Ort eines Uniforms
 
@@ -17,8 +17,8 @@
     for (const src of sources) {
       const s = src.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, '')
       for (const m of s.matchAll(/^[ \t]*#define[ \t]+(\w+)[ \t]+(\d+)u?[ \t]*$/gm)) sizes[m[1]] = +m[2]
-      for (const m of s.matchAll(/\buniform\s+((?:\w+\s+)*?\w+)\s+(\w+)\s*(?:\[\s*(\w+)\s*\])?\s*(?:=[^;]*)?;/g)) {
-        const n = m[3] ? (+m[3] || sizes[m[3]] || 64) : 0
+      for (const m of s.matchAll(/\buniform\s+(?:(?:highp|mediump|lowp)\s+)?\w+(?:\s*\[\s*(\w+)\s*\])?\s+(\w+)\s*(?:\[\s*(\w+)\s*\])?\s*[;=]/g)) {
+        const size = m[1] || m[3], n = size ? (+size || sizes[size] || 64) : 0
         if (!uniforms.has(m[2])) uniforms.set(m[2], { name: m[2] + (n ? '[0]' : ''), size: n || 1, type: 0x1404 })
       }
       for (const m of s.matchAll(/\buniform\s+(\w+)\s*\{/g)) if (!blocks.includes(m[1])) blocks.push(m[1])
@@ -93,17 +93,30 @@
     'getActiveUniformBlockName', 'validateProgram', 'getTransformFeedbackVarying', 'getFragDataLocation', 'getUniform'])
     wrap(name, (gl, r, a) => { build(gl, a[0]); return r.apply(gl, a) })
   // Godot wählt ein Programm einmal gleich nach dem Übersetzen (Texturplätze eintragen), danach nur noch zum Zeichnen
-  wrap('useProgram', (gl, r, a) => {
-    const p = a[0]
+  // Ab hier in jedem Bild tausendmal gerufen: ohne neue Listen, und nur ein Vergleich, wenn nichts vorbereitet wird
+  const quick = (name, f) => {
+    const r = real[name] = G[name]
+    if (r) G[name] = function () { if (now !== null) f(this, r, arguments); else r.apply(this, arguments) }
+  }
+  const use = real.useProgram = G.useProgram
+  G.useProgram = function (p) {
     now = null
     if (p && p.lazy) {
       if (!p.lazy.used) { p.lazy.used = true; now = p; return }
-      build(gl, p)
+      build(this, p)
     }
-    r.apply(gl, a)
-  })
-  for (const name of Object.getOwnPropertyNames(G).filter(n => /^uniform(Matrix)?[1-4]/.test(n)))
-    wrap(name, (gl, r, a) => { if (a[0] instanceof Place) { if (now) now.lazy.set.push([r, a.map(v => ArrayBuffer.isView(v) ? v.slice() : v)]) } else r.apply(gl, a) })
+    use.call(this, p)
+  }
+  const names = []
+  for (const n in G) if (/^uniform(Matrix)?[1-4]/.test(n)) names.push(n)   // auch geerbte
+  for (const name of names)
+    quick(name, (gl, r, a) => {
+      if (!(a[0] instanceof Place)) return r.apply(gl, a)
+      a = [...a]
+      const v = a.findIndex(x => ArrayBuffer.isView(x))   // (ort, …, speicher, von, anzahl): nur den gemeinten Ausschnitt aufheben
+      if (v > 0) a = [...a.slice(0, v), a[v].slice(a[v + 1] || 0, a[v + 2] ? (a[v + 1] || 0) + a[v + 2] : undefined)]
+      now.lazy.set.push([r, a])
+    })
   for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'beginTransformFeedback'])
-    wrap(name, (gl, r, a) => { if (now) { const p = now; build(gl, p); real.useProgram.call(gl, p) } r.apply(gl, a) })
+    quick(name, (gl, r, a) => { const p = now; build(gl, p); use.call(gl, p); r.apply(gl, a) })
 })()
