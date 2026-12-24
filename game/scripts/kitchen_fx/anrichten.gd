@@ -22,7 +22,7 @@ const STEAM := 9.0
 const GRAVITY := 9.8
 const SKEW := 0.42
 const SKEW_SCOUT := -0.85
-const NEAR_SCOUT := 0.06
+const NEAR_SCOUT := 0.12
 ## radius, rim = Gefäß: Halbmesser und Höhe des Rands, floor = Höhe des Bodens; turn = Drehung (Griff) zum Spieler
 ## edge = Ort der Kante über dem Gericht, tilt = so weit kippt es
 ## leave = so lange nach dem Leeren wird das Gefäß noch weggeführt, danach holt es die Hand
