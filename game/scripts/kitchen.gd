@@ -507,6 +507,7 @@ func _on_joined(id: int) -> void:
 	_load_my_look()
 	if online_role == "client":
 		_clear_items()
+		_fresh = true
 		player.position = Vector3(-1.5 + 0.5 * (id % 7), 0, 2.4)
 		net.send({"hello": true, "look": my_look, "v": VERSION}, 1)
 	hud.set_host(online_role != "client")
@@ -3131,7 +3132,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		doors_fx.set_sides(s["ds"])
 	for i in mini(s["d"].size(), world.doors.size()):
 		if world.doors[i]["is_open"] != s["d"][i]:
-			world.set_door(i, s["d"][i])
+			world.set_door(i, s["d"][i], _fresh)
 	# Teller im Gestell: fehlt seit eben einer, kommt der neue Teller in einer Hand von dort
 	var rack_from := -1
 	if s.get("rk") is Array:
@@ -3229,6 +3230,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 		steps = now_steps
 		_refresh_bowl()
 		_refresh_steps()
+	_fresh = false
 
 
 func _vec(a: Array, from: int) -> Vector3:
