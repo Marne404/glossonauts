@@ -178,6 +178,7 @@ func end() -> void:
 func _go(to: int) -> void:
 	stage = to
 	_s = 0.0
+	_pool.visible = false
 	_cheered = false
 	_at_jet = false
 

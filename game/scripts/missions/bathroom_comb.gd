@@ -60,6 +60,8 @@ func party_delay() -> float:
 
 
 func end() -> void:
+	# _process käme in diesem Bild noch einmal dran und zöge die Arme wieder lang
+	set_process(false)
 	for i in 2:
 		_relax(i)
 	if is_instance_valid(hair):
@@ -76,7 +78,7 @@ func act(name: String, _seconds: float) -> bool:
 
 
 func finish() -> void:
-	if act_name == "" and _phase not in ["comb", "back", "show"]:
+	if (act_name == "" or not room.visible) and _phase not in ["comb", "back", "show"]:
 		# dazugekommen, als schon alles fertig war
 		if hair:
 			hair.muss(0.0, true)
@@ -123,7 +125,7 @@ func tick(delta: float) -> void:
 		_step = -1
 	elif _phase in ["", "ready"] and settled():
 		var it := _comb_item()
-		if not it.is_empty() and it["busy"] and it["holder"] == 0 and (it["node"] as Node3D).visible:
+		if not it.is_empty() and it["busy"] and it["holder"] == 0 and (it["node"] as Node3D).visible and given("xtena"):
 			_near_side()
 			_catch()
 			_set_phase("fly")
@@ -322,6 +324,7 @@ func _give_back() -> void:
 			_reach(side, prop.global_transform * Vector3(0, 0, -0.1))
 	if prop == null or home == null or it.is_empty() or u >= 1.0:
 		drop_prop()
+		hair.muss(0.0)      # was der Kamm nicht erwischt hat (man war währenddessen draußen)
 		_face_player()
 		_set_phase("show")
 
