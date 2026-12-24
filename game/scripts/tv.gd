@@ -14,7 +14,7 @@ const CHOOSE := 0.75
 const CUT := 0.4
 ## Schein: [Farbe, zweite Farbe, Stärke]
 const GLOW := {1: [Color(0.75, 0.7, 1.0), Color(1.0, 0.85, 0.65), 0.7], 2: [Color(0.62, 0.86, 1.0), Color(0.85, 1.0, 0.7), 1.1],
-	3: [Color(1.0, 0.74, 0.36), Color(1.0, 0.9, 0.6), 1.2], 4: [Color(1.0, 0.62, 0.42), Color(0.6, 0.74, 1.0), 1.2], 5: [Color(0.6, 0.7, 1.0), Color(0.6, 1.0, 0.7), 0.4]}
+	3: [Color(1.0, 0.74, 0.36), Color(1.0, 0.9, 0.6), 1.2], 4: [Color(1.0, 0.62, 0.42), Color(0.6, 0.74, 1.0), 1.2], 5: [Color(0.62, 0.86, 1.0), Color(0.85, 1.0, 0.7), 0.6]}
 const PRESS := 0.34
 ## Geräusche zum Film, leise und nur in den ersten Runden: [Sekunde, Klang, dB]
 const NOISES := {2: [[4.2, "throw", -4.0], [5.68, "plop", -3.0]], 3: [[2.9, "throw", -2.0], [3.22, "plop", 0.0], [5.5, "plop", -7.0]],
@@ -137,8 +137,9 @@ func _switch(to: int, smooth: bool) -> void:
 		_press = 0.0
 		if _before == 1 and to > 1:
 			_room.k.sfx.play("ui", global_position)
-	_mat.set_shader_parameter("now", film)
-	_mat.set_shader_parameter("before", _before)
+	# das Spiel der Konsole (5) hat sein eigenes Bild davor (room.gd _show_game); dahinter bleibt es dunkel
+	_mat.set_shader_parameter("now", film if film < 5 else 0)
+	_mat.set_shader_parameter("before", _before if _before < 5 else 0)
 	_mat.set_shader_parameter("go", clampf(age / _dur, 0.0, 1.0))
 	_mat.set_shader_parameter("story", 0.0)
 	_mat.set_shader_parameter("story_old", _story_old)
