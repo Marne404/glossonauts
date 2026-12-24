@@ -56,6 +56,10 @@ func _init() -> void:
 	Items.mesh(_handle, Mesh3.blob(Vector3(0.017, 0.017, 0.022)), Vector3(0, 0, -0.012), metal)
 	Items.mesh(_handle, Mesh3.blob(Vector3(0.015, 0.07, 0.012), 3.0), Vector3(0, -0.058, -0.03), metal)
 	_curtains()
+	# Die Sonne steht schräg: Durch das offene Fenster fiele nur ein greller weißer Splitter auf die Seitenwand. Wie bei
+	# geschlossenem Fenster (dort hält ihn die Scheibe auf) kommt sie deshalb nie bis ins Zimmer.
+	var shade := Items.box(self, Vector3(HALF * 2.0, HIGH - LOW, 0.02), Vector3(0, (LOW + HIGH) * 0.5, 0.12), Color.WHITE)
+	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 
 static func _wing_mesh(side: float) -> ArrayMesh:

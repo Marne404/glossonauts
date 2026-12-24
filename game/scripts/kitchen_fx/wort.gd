@@ -44,7 +44,7 @@ func _ready() -> void:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		l.visible = false
 		add_child(l)
-		_tags.append({"label": l, "body": null, "a": 0.0, "goal": 0.0, "at": Vector2.ZERO, "slip": Vector2.ZERO, "spot": Vector2.ZERO, "fresh": false})
+		_tags.append({"label": l, "body": null, "a": 0.0, "goal": 0.0, "at": Vector2.ZERO, "slip": Vector2.ZERO, "spot": Vector2.ZERO, "fresh": false, "low": false})
 	for n in 3:
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -113,6 +113,7 @@ func _show_next() -> void:
 			tag["a"] = 0.0
 			tag["slip"] = Vector2.ZERO
 			tag["fresh"] = true
+			tag["low"] = false
 	for g in _glows:
 		g["goal"] = 0.0
 	if _body != null:
@@ -128,7 +129,7 @@ func _draw_tag(tag: Dictionary, delta: float) -> void:
 			tag["body"] = null
 		return
 	if tag["body"] != null and is_instance_valid(tag["body"]) and tag["goal"] > 0.0:
-		var at := _spot(tag["body"], l.size)
+		var at := _off_faces(tag, _spot(tag["body"], l.size), l.size)
 		var last: Vector2 = tag["at"]
 		if tag["fresh"]:
 			tag["fresh"] = false
@@ -147,7 +148,35 @@ func _draw_tag(tag: Dictionary, delta: float) -> void:
 	l.position = ((tag["at"] as Vector2) + Vector2(0, (1.0 - e) * 5.0 if tag["goal"] > 0.0 else 0.0)).round()
 
 
-## Platz des Worts: mittig über dem Ding; bei großen Dingen (Türen, ganz nah) über dem angeschauten Punkt.
+## Läge das Wort auf einem Gesicht (Figur unter der Dusche, neben dem Bett …) oder auf der Garuhr, steht es unter dem angeschauten Punkt, zur Not daneben.
+## Erst wenn oben mit etwas Abstand wieder frei ist, geht es zurück.
+func _off_faces(tag: Dictionary, at: Vector2, size: Vector2) -> Vector2:
+	var faces: Array = k.feier.faces(k.house.here)
+	for clock in [k.herd.clock, k.ofen.big]:
+		var r: Rect2 = clock.area(k.get_viewport().get_camera_3d())
+		if r.size != Vector2.ZERO:
+			faces.append(r)
+	var free := func(p: Vector2, gap: float) -> bool:
+		var box := Rect2(p, size).grow(gap)
+		return not faces.any(func(f: Rect2): return f.intersects(box))
+	if free.call(at, 26.0 if tag["low"] else 0.0):
+		tag["low"] = false
+		return at
+	tag["low"] = true
+	var view := get_viewport().get_visible_rect().size
+	var low := Vector2(at.x, minf(maxf(at.y + size.y, view.y * 0.5) + CLEAR, view.y - EDGE - size.y))
+	if free.call(low, 0.0):
+		return low
+	for f: Rect2 in faces:
+		for x in [f.end.x + 10.0, f.position.x - size.x - 10.0]:
+			var side := Vector2(x, at.y)
+			if x > EDGE and x + size.x < view.x - EDGE and free.call(side, 0.0):
+				return side
+	return low
+
+
+## Platz des Worts: mittig über dem Ding; bei großen Dingen (Bett, Beet) über ihrem oberen Rand, bei noch größeren
+## (Türen, ganz nah) über dem angeschauten Punkt.
 func _spot(body: Object, size: Vector2) -> Vector2:
 	var cam: Camera3D = k.get_viewport().get_camera_3d()
 	var view := get_viewport().get_visible_rect().size
@@ -162,8 +191,8 @@ func _spot(body: Object, size: Vector2) -> Vector2:
 			out = cam.unproject_position(p)
 	else:
 		var r := _rect(node, cam)
-		if r.size != Vector2.ZERO and r.size.x < view.x * 0.32 and r.position.y > eye.y - view.y * 0.3:
-			out = Vector2(r.get_center().x, r.position.y - 8.0)
+		if r.size != Vector2.ZERO and r.position.y > eye.y - view.y * 0.3:
+			out = Vector2(r.get_center().x if r.size.x < view.x * 0.32 else eye.x, r.position.y - 8.0)
 	out.y = minf(out.y, eye.y - CLEAR + size.y * 0.5)
 	out.x = clampf(out.x, EDGE + size.x * 0.5, view.x - EDGE - size.x * 0.5)
 	out.y = clampf(out.y, EDGE + size.y, view.y - EDGE)

@@ -29,6 +29,7 @@ var step_rows: Array = []
 var progress: ProgressBar
 var progress_label: Label
 var recipe_title: Label
+const TITLE_WIDTH := 150.0
 var recipe_count: Label
 var recipe_icon: TextureRect
 var recipe_rows: VBoxContainer
@@ -726,7 +727,12 @@ func _set_card(index: int, r: Dictionary, count_text: String, icon: String) -> v
 	recipe = r
 	recipe_index = index
 	recipe_title.text = r["name"]
-	recipe_title.add_theme_font_size_override("font_size", 20 if is_mission else 24)
+	# ein langes Wort (Φρουτοσαλάτα) bricht nicht um: kleiner, damit es nicht unter den Pfeil läuft
+	var big := 20 if is_mission else 24
+	for word in str(r["name"]).split(" "):
+		while big > 15 and UI.display_font().get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, big).x > TITLE_WIDTH:
+			big -= 1
+	recipe_title.add_theme_font_size_override("font_size", big)
 	recipe_count.text = count_text
 	recipe_icon.texture = UI.icon(icon)
 	for row in recipe_rows.get_children():

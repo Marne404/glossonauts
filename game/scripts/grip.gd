@@ -38,7 +38,7 @@ const TABLE := {
 	"koutali": {"like": "tool", "at": Vector3(0.05, 0.005, 0), "dir": Vector3(-1, 0, 0)},
 	"pirouni": {"like": "tool", "at": Vector3(0.05, 0.003, 0), "dir": Vector3(-1, 0, 0)},
 	"odontovourtsa": {"like": "tool", "at": Vector3(0, 0.01, 0.05), "dir": Vector3(0, 0, -1)},
-	"xtena": {"like": "tool", "at": Vector3(0, 0.005, 0.072), "dir": Vector3(0, 0, -1)},
+	"xtena": {"like": "tool", "at": Vector3(0, 0.005, 0.097), "dir": Vector3(0, 0, -1)},
 	"tilekontrol": {"like": "tool", "at": Vector3(0, 0.01, 0.03), "r": 0.016, "dir": Vector3(0, 0, -1)},
 	# Geschirr und Bleche: flach auf der Hand, Pfanne am Stiel, Blech mit beiden Händen
 	"sporoi": {"s": 0.6},
