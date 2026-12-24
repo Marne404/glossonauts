@@ -10,7 +10,7 @@ const Items := preload("res://scripts/items.gd")
 const Shapes := preload("res://scripts/shapes.gd")
 const Dish := preload("res://scripts/dish.gd")
 const World := preload("res://scripts/world.gd")
-const UI := preload("res://scripts/ui_theme.gd")
+const CookClock := preload("res://scripts/kitchen_fx/garuhr.gd")
 
 ## Aufglühen und Verlöschen der Platten, Heißwerden und Abkühlen der Pfanne (Sekunden)
 const GLOW_UP := 1.7
@@ -43,8 +43,6 @@ var _hop := 0.0
 var _hop_t := 9.0
 var _idle := 0.0          # wie lange der Herd schon umsonst an ist
 var _time := 0.0
-var _clock_size := 0.0
-var _pop := 9.0
 var _lid_down := false
 
 var _food: Node3D         # Inhalt der Pfanne (gehört zum Aussehen des Dings)
@@ -54,10 +52,7 @@ var _glow: MultiMeshInstance3D
 var _glow_mat: StandardMaterial3D
 var _steam: CPUParticles3D
 var _spit: CPUParticles3D
-var _clock: MeshInstance3D
-var _clock_mat: ShaderMaterial
-var _number: Label3D
-var _word: Label3D
+var _clock: CookClock      # Uhr über der Pfanne: Ring und Sekunden, danach das Häkchen
 
 static var _meshes := {}
 static var _mats := {}
@@ -65,6 +60,8 @@ static var _mats := {}
 
 func _init(kitchen: Node3D) -> void:
 	k = kitchen
+	_clock = CookClock.new()
+	k.add_child(_clock)
 
 
 # ---------------------------------------------------------------- Abstellen (Host)
@@ -117,7 +114,7 @@ func tick(delta: float) -> void:
 		if _steam != null:
 			_steam.emitting = false
 			_spit.emitting = false
-		_show_clock(delta, 0.0, false)
+		_clock.show_at(delta, pan_at, 0.0, 0, false)
 		_lamp(on, delta, false)
 		return
 	var node: Node3D = it["node"]
@@ -151,7 +148,8 @@ func tick(delta: float) -> void:
 		strong = 0.3 if oil else 0.15
 	_show_steam(_heat * strong if seen else 0.0, node, cooking and oil and seen)
 	sizzle = _heat * strong * (1.0 if oil else 0.75) if rest else 0.0
-	_show_clock(delta, _shown, rest and full and (cooking or bool(it["cooked"])) and seen, bool(it["cooked"]))
+	_clock.show_at(delta, pan_at + Vector3(0, 0.27, 0), _shown, ceili((1.0 - _shown) * float(k.cook_seconds["hob"])),
+		rest and full and (cooking or bool(it["cooked"])) and seen, bool(it["cooked"]))
 	_lamp(on, delta, cooking)
 
 
@@ -180,7 +178,7 @@ func _start_hop(height: float) -> void:
 func _ready() -> void:
 	_start_rock(0.055)
 	_start_hop(0.034)
-	_pop = 0.0
+	_clock.pop()
 	k.sfx.play("ring", pan_at, 0.0)
 
 
@@ -550,55 +548,6 @@ func _build_steam() -> void:
 	_spit.gravity = Vector3(0, -4.5, 0)
 	_spit.emitting = false
 	k.add_child(_spit)
-
-
-## Uhr über der Pfanne: Ring und Sekunden, danach das Häkchen, solange die fertige Pfanne auf dem Herd steht.
-func _show_clock(delta: float, c: float, shown: bool, cooked := false) -> void:
-	_clock_size = move_toward(_clock_size, 1.0 if shown else 0.0, delta * (4.5 if shown else 7.0))
-	if _clock == null:
-		if not shown:
-			return
-		_build_clock()
-	_clock.visible = _clock_size > 0.0
-	_number.visible = _clock_size > 0.6 and shown and not cooked
-	_word.visible = _number.visible
-	if not _clock.visible:
-		return
-	_pop += delta
-	var s := _clock_size * _clock_size * (3.0 - 2.0 * _clock_size)
-	if _pop < 0.7:
-		s *= 1.0 + 0.45 * exp(-6.0 * _pop) * cos(_pop * 15.0)
-	elif cooked:
-		s *= 0.86 + 0.03 * sin(_time * 3.0)
-	_clock_mat.set_shader_parameter("size", 0.15 * s)
-	_clock_mat.set_shader_parameter("progress", c)
-	_clock_mat.set_shader_parameter("ready", 1.0 if cooked else 0.0)
-	if shown:
-		_clock.global_position = pan_at + Vector3(0, 0.27, 0)
-		_number.global_position = _clock.global_position
-		_word.global_position = _clock.global_position
-		var left := str(maxi(ceili((1.0 - c) * float(k.cook_seconds["hob"])), 1))
-		if _number.text != left:
-			_number.text = left
-
-
-func _build_clock() -> void:
-	_clock_mat = ShaderMaterial.new()
-	_clock_mat.shader = preload("res://shaders/cook_clock.gdshader")
-	_clock_mat.render_priority = -2
-	_clock = MeshInstance3D.new()
-	_clock.mesh = QuadMesh.new()
-	_clock.material_override = _clock_mat
-	_clock.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	k.add_child(_clock)
-	_number = World.label(k, "", Vector3.ZERO, 0.0012)
-	_word = World.label(k, "Περίμενε…", Vector3.ZERO, 0.0009)
-	_word.offset = Vector2(0, 122)
-	for l: Label3D in [_number, _word]:
-		l.no_depth_test = true
-		l.fixed_size = true
-		l.modulate = UI.SUN_LIGHT
-	_number.modulate = UI.CREAM
 
 
 ## Herd an, aber es gart nichts: nach einer Weile klopft das Lämpchen am Schalter sanft („schalte mich aus“).

@@ -2917,8 +2917,6 @@ func _process(delta: float) -> void:
 		if it.has("fly"):
 			_fly_ball(uid, delta)
 		var held: bool = it["holder"] != 0 and not it["busy"]
-		if Ing.is_vessel(it["id"]) and it["id"] != "tigani":
-			_cook_fx(it)
 		# Was in einer Schublade liegt, fährt mit ihr mit
 		var carrier = it.get("carrier")
 		if carrier != null and not held and not it["busy"]:
@@ -2982,30 +2980,6 @@ func _aim_stream() -> void:
 		if off < maxf(float(it["w"]) * 0.5, 0.03) and at.y < spout.y - 0.02 and at.y > stop - 0.05:
 			stop = maxf(stop, minf(at.y + float(it["h"]) * 0.92, spout.y - 0.03))
 	world.stream_stop = wash_fx.stream_stop(stop)
-
-
-## „Περίμενε… 4“ am Ofen, solange gebacken wird (bei allen); Dampf und alles andere: ofen.gd, Pfanne: herd.gd
-func _cook_fx(it: Dictionary) -> void:
-	var node: Node3D = it["node"]
-	var cooking: bool = it["cooking"]
-	var station := World.station_at(node.global_position)
-	var wait = it.get("wait")
-	if not cooking:
-		if wait != null and is_instance_valid(wait):
-			(wait as Node).queue_free()
-			it["wait"] = null
-		return
-	if wait == null or not is_instance_valid(wait):
-		wait = World.label(self, "", Vector3.ZERO, 0.0009)
-		(wait as Label3D).no_depth_test = true
-		(wait as Label3D).fixed_size = true
-		(wait as Label3D).modulate = UIIcons.SUN_LIGHT
-		it["wait"] = wait
-	var left := ceili((1.0 - float(it["cook"])) * float(cook_seconds.get(station, 6.0)))
-	(wait as Label3D).text = "Περίμενε… %d" % maxi(left, 1)
-	# im Ofen steht das Blech hinter der Scheibe: die Zahl steht dann vorn unter dem Fenster
-	(wait as Label3D).position = node.global_position + Vector3(0, 0.3, 0) if station != "oven" \
-		else World.STOVE_POS + Vector3(0, 0.08, 0.56)
 
 
 ## Nur das angeschaute Ding zeigt sein Wort (nur Griechisch).

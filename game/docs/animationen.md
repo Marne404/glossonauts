@@ -13,6 +13,7 @@
   Film: `PART=toast,fries,pizza,quatsch tools/film.sh k_anrichten` (`PEER=1` andere Figur, `CLIENT=1|2` Bild einer Mitspielerin über eine gedachte Leitung).
 - **Backofen:** `kitchen_fx/ofen.gd` (Klappe, Licht, Blech hinein/heraus, Küchenuhr, Dampf) und `ofen_pizza.gd` + `shaders/pizza.gdshader` (ein Mesh kennt
   roh und gebacken, `bake` 0…1). Alles folgt auf jedem Gerät aus Schalter, Klappe, `cook` und `cooked`. Film: `PART="full early empty careless leave" tools/film.sh k_ofen`.
+- **Uhr mit Ring und Sekunden** (Herd und Ofen): `kitchen_fx/garuhr.gd`.
 - **Herd:** `kitchen_fx/herd.gd` (Pfanne, Platten, Garen, Uhr) folgt nur dem Zustand; den Inhalt der Pfanne baut `herd.food()` statt `Dish.in_vessel`,
   weil er stufenlos gar wird (`shaders/cooking.gdshader`). Film: `PART=toast|fries|early|wild|client tools/film.sh k_herd`.
   Waschen: `scripts/kitchen_fx/waschen.gd` – jedes Gerät rechnet die Bewegung selbst (Ereignis „wash“ mit wer|uid, der Abgleich lässt das Ding solange

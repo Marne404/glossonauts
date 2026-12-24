@@ -1,0 +1,68 @@
+extends Node3D
+## Uhr beim Garen, für Herd und Ofen: ein Ring, der sich füllt, darin die Sekunden, darüber „Περίμενε…“; fertig = grün mit Häkchen.
+## Steht immer gleich groß im Bild. Aufruf jedes Bild: show_at(); pop() = Hüpfer, wenn es fertig ist.
+
+const World := preload("res://scripts/world.gd")
+const UI := preload("res://scripts/ui_theme.gd")
+
+## Halbmesser im Bild (je Meter Abstand)
+var radius := 0.15
+var _size := 0.0
+var _pop := 9.0
+var _time := 0.0
+var _disc: MeshInstance3D
+var _mat: ShaderMaterial
+var _number: Label3D
+var _word: Label3D
+
+
+func pop() -> void:
+	_pop = 0.0
+
+
+func show_at(delta: float, at: Vector3, progress: float, seconds: int, shown: bool, cooked := false) -> void:
+	_time += delta
+	_size = move_toward(_size, 1.0 if shown else 0.0, delta * (4.5 if shown else 7.0))
+	if _disc == null:
+		if not shown:
+			return
+		_build()
+	_disc.visible = _size > 0.0
+	_number.visible = _size > 0.6 and shown and not cooked
+	_word.visible = _number.visible
+	if not _disc.visible:
+		return
+	_pop += delta
+	var s := _size * _size * (3.0 - 2.0 * _size)
+	if _pop < 0.7:
+		s *= 1.0 + 0.45 * exp(-6.0 * _pop) * cos(_pop * 15.0)
+	elif cooked:
+		s *= 0.86 + 0.03 * sin(_time * 3.0)
+	_mat.set_shader_parameter("size", radius * s)
+	_mat.set_shader_parameter("progress", progress)
+	_mat.set_shader_parameter("ready", 1.0 if cooked else 0.0)
+	if shown:
+		global_position = at
+		var left := str(maxi(seconds, 1))
+		if _number.text != left:
+			_number.text = left
+
+
+func _build() -> void:
+	_mat = ShaderMaterial.new()
+	_mat.shader = preload("res://shaders/cook_clock.gdshader")
+	_mat.render_priority = -2
+	_disc = MeshInstance3D.new()
+	_disc.mesh = QuadMesh.new()
+	_disc.material_override = _mat
+	_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_disc)
+	var k := radius / 0.15
+	_number = World.label(self, "", Vector3.ZERO, 0.0012 * k)
+	_word = World.label(self, "Περίμενε…", Vector3.ZERO, 0.0009 * k)
+	_word.offset = Vector2(0, 122)
+	for l: Label3D in [_number, _word]:
+		l.no_depth_test = true
+		l.fixed_size = true
+		l.modulate = UI.SUN_LIGHT
+	_number.modulate = UI.CREAM

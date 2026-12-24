@@ -1,4 +1,4 @@
-// Uhr über der Pfanne (kitchen_fx/herd.gd): der Ring füllt sich; ist es fertig, wird sie grün und zeigt ein Häkchen. Immer gleich groß im Bild.
+// Uhr über der Pfanne (kitchen_fx/garuhr.gd): der Ring füllt sich; ist es fertig, wird sie grün und zeigt ein Häkchen. Immer gleich groß im Bild.
 shader_type spatial;
 render_mode unshaded, depth_test_disabled, shadows_disabled, cull_disabled, fog_disabled;
 
