@@ -9,6 +9,7 @@ const Items := preload("res://scripts/items.gd")
 const UI := preload("res://scripts/ui_theme.gd")
 const Ing := preload("res://scripts/ingredients.gd")
 const Shapes := preload("res://scripts/shapes.gd")
+const Ofen := preload("res://scripts/kitchen_fx/ofen.gd")
 const R := "res://assets/restaurant/"
 const K := "res://assets/kenney/"
 const F := "res://assets/furniture/"
@@ -74,11 +75,13 @@ const BURNERS: Array[Vector3] = [Vector3(3.06, 0.934, -3.32), Vector3(3.58, 0.93
 ## Fester Platz der großen Ölflasche: vorn auf der Arbeitsplatte, gleich neben dem Herd
 const OIL_POS := Vector3(2.42, COUNTER_Y, -3.36)
 ## Wo das Blech im Ofen steht
-const OVEN_SPOT := Vector3(3.32, 0.092, -3.52)
+const OVEN_SPOT := Vector3(3.32, 0.092, -3.37)
 ## Schalter am Herd: "hob" (τα μάτια) und "oven" (ο φούρνος) -> Nummer in doors
 var switches := {}
 ## Nummer der Ofenklappe in doors
 var oven_flap := -1
+## Klappe, Scheibe, Licht und Heizstab des Ofens (kitchen_fx/ofen.gd baut und bewegt sie)
+var oven := {}
 var knife: Node3D
 ## Schubladen (Node3D, bewegt sich beim Öffnen mit), von links nach rechts
 var drawers: Array[Node3D] = []
@@ -200,6 +203,10 @@ func set_door(index: int, open: bool, instant := false) -> void:
 			node.set_indexed(prop, value)
 		else:
 			var tw := create_tween()
+			if d["type"] == "flap":
+				Ofen.swing(tw, node, open, value, oven)
+				entry["tween"] = tw
+				continue
 			if d["type"] == "knob":
 				# Schalter: dreht sich, solange die Hand daran ist, und rastet ein
 				tw.tween_property(node, prop, value, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(0.08)
@@ -1058,28 +1065,11 @@ func _build_stove(pos: Vector3) -> void:
 	var flap := Node3D.new()
 	flap.position = pos + Vector3(0, 0.08, 0.47)
 	add_child(flap)
-	Items.box(flap, Vector3(0.98, 0.6, 0.05), Vector3(0, 0.3, 0), RED.lightened(0.08))
-	Items.box(flap, Vector3(0.6, 0.3, 0.02), Vector3(0, 0.3, 0.03), Color(0.12, 0.14, 0.2))
-	# Griff der Klappe: die Handtuchstange (klappt mit auf)
-	var rail := Node3D.new()
-	rail.position = Vector3(0, 0.44, 0.035)
-	flap.add_child(rail)
-	Items.fit(rail, R + "towelrail.gltf", 0.62)
+	oven = Ofen.build(self, flap, pos)
 	solid(flap, Vector3(0.98, 0.6, 0.07), Vector3(0, 0.3, 0), "door", DOOR_LAYERS)
-	var glow := OmniLight3D.new()
-	glow.position = pos + Vector3(0, 0.35, 0.1)
-	glow.omni_range = 0.8
-	glow.light_energy = 1.2
-	glow.light_color = Color(1.0, 0.6, 0.3)
-	add_child(glow)
-	oven_flap = _add_door("flap", "ο φούρνος", "τον φούρνο", [{"node": flap, "closed": 0.0, "open": 1.5}], [glow])
-	# Heizstab oben im Ofen und leuchtendes Fenster: an, wenn der Ofen heizt
-	var bar := Items.box(self, Vector3(0.8, 0.02, 0.5), pos + Vector3(0, 0.665, -0.02), Color(1.0, 0.35, 0.1))
-	_glow(bar, Color(1.0, 0.3, 0.08), 2.0)
-	var window := Items.box(flap, Vector3(0.6, 0.3, 0.004), Vector3(0, 0.3, 0.042), Color(1.0, 0.55, 0.2))
-	_glow(window, Color(1.0, 0.45, 0.12), 1.3)
+	oven_flap = _add_door("flap", "ο φούρνος", "τον φούρνο", [{"node": flap, "closed": 0.0, "open": 1.5}])
 	# Zwei Schalter: links die Kochplatten, rechts der Ofen
-	for sw in [["hob", -0.3, "το μάτι", []], ["oven", 0.3, "τον φούρνο", [bar, window]]]:
+	for sw in [["hob", -0.3, "το μάτι", []], ["oven", 0.3, "τον φούρνο", []]]:
 		var knob := Node3D.new()
 		knob.position = pos + Vector3(sw[1], 0.78, 0.47)
 		add_child(knob)

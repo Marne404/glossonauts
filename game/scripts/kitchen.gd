@@ -36,6 +36,7 @@ const Holding := preload("res://scripts/holding.gd")
 const Geben := preload("res://scripts/kitchen_fx/geben.gd")
 const DoorsFx := preload("res://scripts/kitchen_fx/tueren.gd")
 const AimWord := preload("res://scripts/kitchen_fx/wort.gd")
+const Ofen := preload("res://scripts/kitchen_fx/ofen.gd")
 const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
@@ -72,6 +73,8 @@ var player
 var holding
 ## Zwischen den Spielern (kitchen_fx/geben.gd): geben, Tauziehen, Emotes, wie die anderen Figuren gehen und schauen
 var geben
+## Backofen: Klappe, Licht, Backen, Küchenuhr (kitchen_fx/ofen.gd)
+var ofen
 ## Anrichten: Pfanne/Blech über dem Geschirr kippen (kitchen_fx/anrichten.gd)
 var serving := Anrichten.new()
 ## Kochen auf dem Herd (kitchen_fx/herd.gd)
@@ -156,6 +159,9 @@ func _ready() -> void:
 	add_child(pantry)
 	world.door_moved.connect(_on_door_moved)
 	_build_sources()
+	ofen = Ofen.new()
+	ofen.k = self
+	pantry.add_child(ofen)
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
 	pantry.add_child(bowl_contents)
@@ -934,6 +940,8 @@ func _on_door_moved(i: int, open: bool) -> void:
 		return   # klingt, wenn sich das Blatt wirklich löst und ankommt
 	var d: Dictionary = world.doors[i]
 	var at: Vector3 = (d["nodes"][0]["node"] as Node3D).global_position
+	if ofen.door_moved(i, open):
+		return
 	if d["name"] == "η βρύση" or d["type"] == "knob":
 		sfx.play("tap", at)
 	elif d["type"] == "drawer":
@@ -1402,6 +1410,9 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		return
 	# Pfanne oder Blech auf dem Kochfeld bzw. im Ofen: rückt auf die Platte bzw. in die Mitte
 	var station := World.station_at(rest["pos"]) if Ing.is_vessel(it["id"]) else ""
+	if Ing.is_vessel(it["id"]) and World.station_at(point) == "oven" and not world.oven_closed():
+		# die Klappe fällt vielleicht noch auf: trotzdem hinein, nicht davor auf den Boden
+		station = "oven"
 	if station != "":
 		var spot := World.station_spot(station, rest["pos"])
 		if _spot_free(spot, uid):
@@ -1410,6 +1421,9 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		_tell(who, "Βάζω %s %s." % [Ing.ITEMS[it["id"]]["acc"], "στο μάτι" if station == "hob" else "στον φούρνο"])
 	else:
 		_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
+	if station == "oven" and rest["pos"] == World.OVEN_SPOT:
+		ofen.slide_in(who, uid, World.OVEN_SPOT)
+		return
 	if station == "hob" and it["id"] == "tigani" and rest["on"] == 0:
 		herd.put_on(uid, rest["pos"])
 		return
@@ -2340,6 +2354,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			geben.event(what, extra)
 		"chop":
 			_chop_fx(at, extra)
+		"oven":
+			ofen.slide_sound(at)
 		"throw":
 			sfx.play("throw", at)
 			if extra != "":
@@ -2496,6 +2512,10 @@ func _set_loose(it: Dictionary, loose: bool) -> void:
 
 
 func _remove_item(uid: int) -> void:
+	var wait = items[uid].get("wait")
+	if wait != null and is_instance_valid(wait):
+		# „Περίμενε…“ gehört der Küche, nicht dem Ding
+		(wait as Node).queue_free()
 	items[uid]["node"].queue_free()
 	items.erase(uid)
 	# ein weggeräumter Teller steht wieder im Gestell (ein zerbrochener nicht, siehe _landed)
@@ -2963,6 +2983,7 @@ func _process(delta: float) -> void:
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
 			if source_grabs.has(id):
 				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
+	ofen.tick(delta)
 	serving.tick(delta)
 	var my_held := ""
 	for uid in items:
@@ -3037,37 +3058,11 @@ func _aim_stream() -> void:
 	world.stream_stop = stop
 
 
-## Dampf und „Περίμενε… 4“ über Pfanne bzw. Ofen, solange gegart wird (bei allen).
+## „Περίμενε… 4“ am Ofen, solange gebacken wird (bei allen); Dampf und alles andere: ofen.gd, Pfanne: herd.gd
 func _cook_fx(it: Dictionary) -> void:
 	var node: Node3D = it["node"]
 	var cooking: bool = it["cooking"]
-	var steam = it.get("steam")
-	if cooking and (steam == null or not is_instance_valid(steam)):
-		var p := CPUParticles3D.new()
-		var m := SphereMesh.new()
-		m.radius = 0.022
-		m.height = 0.044
-		m.radial_segments = 8
-		m.rings = 4
-		var sm := Items.mat(Color(1, 1, 1, 0.3))
-		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.material = sm
-		p.mesh = m
-		p.amount = 14
-		p.lifetime = 1.1
-		p.direction = Vector3.UP
-		p.spread = 16.0
-		p.initial_velocity_min = 0.18
-		p.initial_velocity_max = 0.35
-		p.gravity = Vector3(0, 0.25, 0)
-		p.scale_amount_min = 0.5
-		p.scale_amount_max = 1.5
-		p.position = Vector3(0, 0.06, 0)
-		node.add_child(p)
-		it["steam"] = p
-		steam = p
-	if steam != null and is_instance_valid(steam):
-		(steam as CPUParticles3D).emitting = cooking
+	var station := World.station_at(node.global_position)
 	var wait = it.get("wait")
 	if not cooking:
 		if wait != null and is_instance_valid(wait):
@@ -3080,12 +3075,11 @@ func _cook_fx(it: Dictionary) -> void:
 		(wait as Label3D).fixed_size = true
 		(wait as Label3D).modulate = UIIcons.SUN_LIGHT
 		it["wait"] = wait
-	var station := World.station_at(node.global_position)
 	var left := ceili((1.0 - float(it["cook"])) * float(cook_seconds.get(station, 6.0)))
 	(wait as Label3D).text = "Περίμενε… %d" % maxi(left, 1)
-	# im Ofen steht das Blech hinter der Klappe: die Zahl steht dann vorn über dem Herd
+	# im Ofen steht das Blech hinter der Scheibe: die Zahl steht dann vorn unter dem Fenster
 	(wait as Label3D).position = node.global_position + Vector3(0, 0.3, 0) if station != "oven" \
-		else World.STOVE_POS + Vector3(0, 0.46, 0.56)
+		else World.STOVE_POS + Vector3(0, 0.08, 0.56)
 
 
 ## Nur das angeschaute Ding zeigt sein Wort (nur Griechisch).
