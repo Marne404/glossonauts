@@ -79,6 +79,7 @@ var move := ""
 var move_t := 0.0
 var seat := ""                    # Sitzplatz, auf dem die Figur gerade ist ("sofa", "bed")
 var settled := true
+var haste := 1.0                  # Auftrag: schneller gehen (ab 1.5 rennt sie)
 var quiet := false                # Auftrag: nicht von selbst grüßen oder jubeln
 
 var _shown := false
@@ -760,13 +761,15 @@ func _walk(delta: float) -> bool:
 	if end > 0.0:
 		pace = maxf(pace, 0.55 * end)
 	var top := lerpf(WALK, HURRY, smoothstep(HURRY_FROM, HURRY_FROM + 1.5, total))
+	top *= haste
+	scout.sprint = haste >= 1.5
 	if scout.mood == Scout.Mood.TIRED:
 		top *= 0.85
 	var near_step := ground_local(_on_path(minf(_at + 0.45, total))) != ground_local(_on_path(maxf(_at - 0.35, 0.0)))
 	if near_step:
 		top = minf(top, STEP_PACE)
-	var goal_v := 0.0 if stop else minf(top * pace, sqrt(2.0 * BRAKE * maxf(left - 0.01, 0.0)) + 0.08)
-	_v = move_toward(_v, goal_v, delta * (ACCEL if goal_v > _v else ACCEL * 2.0))
+	var goal_v := 0.0 if stop else minf(top * pace, sqrt(2.0 * BRAKE * haste * maxf(left - 0.01, 0.0)) + 0.08)
+	_v = move_toward(_v, goal_v, delta * haste * (ACCEL if goal_v > _v else ACCEL * 2.0))
 	_at = minf(_at + _v * delta, total)
 	var p := _on_path(_at)
 	node.position.x = p.x
@@ -969,8 +972,12 @@ func face_for(face: Dictionary, seconds: float) -> void:
 ## Alles vergessen, was ein Auftrag gewünscht hat.
 func release() -> void:
 	quiet = false
+	haste = 1.0
+	scout.sprint = false
+	scout.bow = Vector3.ZERO
 	_look_for = 0.0
 	face_for({}, 0.0)
 	scout.attention_w = 0.0
+	scout.pose_fn = Callable()
 	scout.stop_emote()
 	scout.stop_action()
