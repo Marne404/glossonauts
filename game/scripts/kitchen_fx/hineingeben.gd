@@ -16,7 +16,7 @@ const CARRY := 0.32
 const FIRST := 0.32
 const FALL := 0.24
 const SETTLE := 0.2
-const BACK := 0.26
+const BACK := 0.3
 const TILT := 1.05
 ## So viele Stücke hört man höchstens
 const HEARD := 4
@@ -452,6 +452,9 @@ func _move_item(f: Flight) -> void:
 		return
 	var e := w * w * (3.0 - 2.0 * w)
 	var to := tip + f.back * 0.3 + right * 0.12 - Vector3(0, 0.12, 0)
+	if f.who == k.my_id:
+		# der leere Teller verschwindet mit der Hand unten aus dem Bild
+		to = k.player.camera.to_global(Vector3(0.3, -0.62, -0.4))
 	f.item.global_transform = Transform3D(Basis(axis, a * (1.0 - e)) * b, tip.lerp(to, e))
 	(k.items[f.uid]["visual"] as Node3D).scale = Vector3.ONE * maxf(1.0 - smoothstep(0.6, 1.0, w), 0.01)
 
