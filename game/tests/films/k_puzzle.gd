@@ -25,6 +25,7 @@ func run(film) -> void:
 	dot.add_theme_stylebox_override("panel", sb)
 	dot.size = Vector2(16, 16)
 	dot.z_index = 5
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	f._note.get_parent().add_child(dot)
 	var part := OS.get_environment("PART") if OS.has_environment("PART") else "play"
 	var c := Rooms.center("living")

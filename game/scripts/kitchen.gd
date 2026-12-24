@@ -2349,7 +2349,7 @@ func _show_reach(who: int, point: Vector3) -> void:
 			player.kick(Vector3(-0.45, 0.75, -1.3))
 		else:
 			player.reach(point, 0.35)
-	elif peers.has(who):
+	elif peers.has(who) and not books.puzzle.visible:   # ganz nah am Puzzle würde der Arm alles verdecken, dort zeigt es der farbige Rand
 		peers[who]["reach"] = point
 		peers[who]["reach_time"] = 0.5
 

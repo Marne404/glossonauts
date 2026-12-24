@@ -293,7 +293,7 @@ func _place_ui() -> void:
 	_middle(_banner, 2)
 	_middle(_place, 66)
 	# Der Name darf den Knopf rechts nicht berühren
-	var room := v.x - 2.0 * (v.x - _x.position.x + 16.0)
+	var room := v.x - 2.0 * (v.x - (_esc if _esc.visible else _x).position.x + 16.0)
 	_banner.pivot_offset = _banner.size / 2.0
 	_credit.reset_size()
 	_middle(_credit, _rect.end.y + 12)
@@ -660,7 +660,7 @@ func _key(code: int, echo: bool) -> void:
 		_keycaps()
 	if code == KEY_TAB:
 		if not echo:
-			_pick(_next() if _state["solved"] else (int(_state["pic"]) + 1) % Rooms.PUZZLES.size())
+			_pick(_next())
 		return
 	var step: Vector2i = {KEY_LEFT: Vector2i(-1, 0), KEY_A: Vector2i(-1, 0), KEY_RIGHT: Vector2i(1, 0), KEY_D: Vector2i(1, 0),
 		KEY_UP: Vector2i(0, -1), KEY_W: Vector2i(0, -1), KEY_DOWN: Vector2i(0, 1), KEY_S: Vector2i(0, 1)}.get(code, Vector2i.ZERO)

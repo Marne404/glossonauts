@@ -15,6 +15,10 @@
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Apfelbaum und Äpfel im Korb:** `missions/garden_tree.gd` (`house.tree`), läuft bei jedem Auftrag; Filme: `CASE=fast|empty|peer|state|walk tools/film.sh garden_fruit`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
+- **Puzzle:** `puzzle_board.gd` = die zwölf Teile auf dem Tisch (zeigt den Stand aus `house.gd` auf jedem Gerät, fliegt, wendet, rahmt),
+  `puzzle_view.gd` = Nahansicht (Kamera, Maus, Finger, Tasten, Knöpfe), `books.gd` öffnet sie. Film: `PART=play|touch|keys|wild|peer|far tools/film.sh k_puzzle`,
+  Test: `puzzle_test`. Neues Bild: Foto 4:3 nach `assets/puzzle/`, Zeile in `rooms.gd` (`PUZZLES`).
+
 ## Hände führen (Küche und überall sonst)
 **Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem
 selbst in der Ego-Sicht, bei anderen am Scout, auf jedem Gerät und ohne Aufruf
