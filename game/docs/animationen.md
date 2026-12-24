@@ -5,10 +5,19 @@
   `mission_fx.gd` erweitert (dort steht jeder Einstiegspunkt: `begin, step_done, act, tick, hands, finish, end` und das Werkzeug
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
+  Schneiden: `kitchen_fx/schneiden.gd` (Tabelle `PLAN`: Stücke, Takt, Lage, Schnittfläche je Zutat; neue Zutat mit `cut` = eine Zeile).
+  Film: `ONLY=angouri,psomi tools/film.sh k_schneiden` (`CAM=close`, `PEER=1`, `CLIENT=2` = Gerät einer Mitspielerin, `TWO=1`, `MESS=1`).
   Streuen und Schütten aus dem Glas: `kitchen_fx/streuen.gd` (läuft auf jedem Gerät selbst, der Host zählt nur `ARRIVE` und `GONE`). Wo Körner und
   Oliven liegen, steht in `dish.gd` (`sprinkle`, `olive_spots`), dorthin fallen sie. Ansehen: `tools/film.sh k_streuen`, prüfen: `tools/test.sh streuen_test`.
 - **Anrichten:** `scripts/kitchen_fx/anrichten.gd` (Ereignis „serve“; führt Gefäß und Essen auf jedem Gerät selbst, der Abgleich lässt es solange in Ruhe).
   Film: `PART=toast,fries,pizza,quatsch tools/film.sh k_anrichten` (`PEER=1` andere Figur, `CLIENT=1|2` Bild einer Mitspielerin über eine gedachte Leitung).
+- **Backofen:** `kitchen_fx/ofen.gd` (Klappe, Licht, Blech hinein/heraus, Küchenuhr, Dampf) und `ofen_pizza.gd` + `shaders/pizza.gdshader` (ein Mesh kennt
+  roh und gebacken, `bake` 0…1). Alles folgt auf jedem Gerät aus Schalter, Klappe, `cook` und `cooked`. Film: `PART="full early empty careless leave" tools/film.sh k_ofen`.
+- **Herd:** `kitchen_fx/herd.gd` (Pfanne, Platten, Garen, Uhr) folgt nur dem Zustand; den Inhalt der Pfanne baut `herd.food()` statt `Dish.in_vessel`,
+  weil er stufenlos gar wird (`shaders/cooking.gdshader`). Film: `PART=toast|fries|early|wild|client tools/film.sh k_herd`.
+  Waschen: `scripts/kitchen_fx/waschen.gd` – jedes Gerät rechnet die Bewegung selbst (Ereignis „wash“ mit wer|uid, der Abgleich lässt das Ding solange
+  in Ruhe), am Ende ruft der Host `_wash_done`. Nasser Glanz und laufendes Wasser: `shaders/wet.gdshader` als `material_overlay`, passt auf jede Form
+  (`it["wet"]` 0–1, trocknet von selbst). `it["below"] = true`: die Hand hält das Ding auch in Arbeit von unten, `it["grow"]`: so groß wird es dabei gezeigt.
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
 - **Körper der Hausfiguren:** `scripts/npc_motion.gd` (gehen um die Möbel, hinsetzen, hinlegen, aufstehen, umdrehen, grüßen, Schilder; alle Zeiten als
   Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.
@@ -18,11 +27,23 @@
 - **Gehaltenes führen:** `house.fx_pose["potistiri"] = Callable(lage, ding) -> lage` bewegt ein Ding, während es jemand in der Hand hält (kippen, hinhalten);
   die Hand folgt ihm. Beispiel: `missions/garden_can.gd` (Kanne füllen und gießen, für alle Garten-Aufträge; Aufruf steht oben in der Datei).
 - **Blumenbeet:** `scripts/flower_bed.gd` (jede Blume welkt und richtet sich für sich auf: `perk(i)`, `nod(i, …)`, `head(i)`), Shader `flower.gdshader`.
+  im Stehen hindrehen `turn_to()`, Blick `look_to()`, Gesicht `face_for()`, eigene Begrüßung oder eigener Jubel: `quiet()`.
+- **Gartenfenster:** `scripts/house_window.gd` (Flügel, Griff, wehende Vorhänge; folgt nur dem Zustand `living/window`).
 - **Dusche:** Vorhang (oben klar, unten Stoff mit dem Schatten dessen, der duscht), Wasser und Dampf in `scripts/shower.gd`; `PART=weit|eilig|falsch tools/film.sh shower`.
 - **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Apfelbaum und Äpfel im Korb:** `missions/garden_tree.gd` (`house.tree`), läuft bei jedem Auftrag; Filme: `CASE=fast|empty|peer|state|walk tools/film.sh garden_fruit`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
+- **Türen:** `kitchen_fx/tueren.gd` bewegt Kühlschrank, Schubladen, Schränke und Zimmertüren (Federn, je Art eine Zeile in `MOVES`); Zustand weiter über
+  `world.set_door`. Das Blatt hält vor Figuren an, wer klickt, macht weich Platz; Schlösser und das Winken frisch aufgeschlossener Türen stehen auch dort.
+  **Wort am Fadenkreuz und Schein auf dem Angeschauten:** `kitchen_fx/wort.gd`. Film `PART=fridge,rooms,key… tools/film.sh k_tueren`, Prüfung `tools/test.sh tueren_test`.
+- Teilchen mit `BILLBOARD_PARTICLES` brauchen `billboard_keep_scale = true`, sonst steht für noch nicht gestartete ein schwarzer Fleck da.
+- **Feier und Lob:** `kitchen_fx/feier.gd` (Karte, Schnipsel, stolzes Gericht), Karte und Häkchen in `hud.gd`. Der Stand gilt sofort, gefeiert wird im
+  schönsten Moment: von selbst, sobald die Figur an ihrem Platz ist. Hat dein Auftrag eine eigene Auflösung (Kuckuck, neues Kleid, Buch offen),
+  überschreibe `party_delay()` aus `mission_fx.gd`: Sekunden bis dahin, 0 = jetzt. Prüfen: `HUD=1 PART=rooms ROOM=living/read tools/film.sh k_feier`,
+  `tools/test.sh feier_test`.
+- **Teddy (Suchspiel):** `scripts/kitchen_fx/teddy.gd` (Skelett, Handgriffe im Versteck, Freudentanz); Verstecke, Hervorlinsen und Tanzplätze stehen in
+  `HIDES` (`rooms.gd`). Möbel verschoben? `PART=spots FPS=1 COLS=6 W=420 tools/film.sh k_teddy` und `tools/test.sh standfest_test teddy_test`.
 
 ## Hände führen (Küche und überall sonst)
 **Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem
@@ -38,6 +59,8 @@ holding.release(who)                           # früher loslassen
 ```
 - `grip`: Name aus `grip.gd` (so wird das Ding gehalten). `pose`: `"grip"` wie beim Halten, `"over"` von oben gefasst; ohne Angabe passend.
 - Führt die rechte Hand etwas anderes (Messer), hält die linke von selbst das Ding fest, das gerade in Arbeit ist.
+- `{"step": 0.6}`: so weit darf eine andere Figur dafür herantreten (kurze Arme). Beispiel für einen ganzen Ablauf auf jedem Gerät: `scripts/kitchen_fx/giessen.gd`
+  (`it["led"] = true`: der Zustand vom Host verschiebt das Ding so lange nicht).
 - Wer in der Zeit etwas Neues nimmt, hat Vorrang: die Hand gleitet hinüber, das alte Ding macht allein weiter. Nichts muss aufgeräumt werden.
 - Nicht springen lassen: Ein Handgriff beginnt bei der Lage, die der Node gerade hat (`node.global_transform`), auch die Drehung.
   `_hand_anchor(who)` liefert dazu die Mitte des Gehaltenen. Danach `busy = false`: das Ding kehrt weich in die Haltung zurück.
@@ -46,6 +69,24 @@ holding.release(who)                           # früher loslassen
   Abläufe `PART=take_put|throw|shards|doors|big|walk tools/film.sh hold_moves`, Handgriffe `tools/film.sh hold_actions` (`PEER=1`: eine andere Figur).
   Küche: BloxBits, dann KayKit/Kenney, in Farbe angeglichen
   (`tools/kitchen_packs.gd` → `assets/kitchen/`); selbst gebaut (`shapes.gd`) nur, was kein Paket zeigt. Umschalten: `OWN`/`OWN_ONLY` in `items.gd`. `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
+
+## Zwischen den Spielern (`kitchen_fx/geben.gd`)
+- Geben, Tauziehen, Sieg, eigene Emotes, Gehen/Drehen/Schauen der anderen, Namen und Sätze über dem Kopf. Der Spielstand wechselt sofort
+  (`holder`), das Bild holt es nach: `item()` bewegt das Ding zwischen beiden, `hand()` sagt `holding.gd`, wohin jede Hand fasst. Fängt jemand
+  mit dem Ding etwas anderes an (busy, ablegen, werfen, weg), endet es von selbst.
+- Ereignisse `give` und `tugwin` („wer|wem|uid“); jeder Zug steckt im Zähler `tug["n"]` (im Zustand `tn`).
+- Andere Figuren: `peers[id]["pos"/"yaw"/"pitch"]` ist die letzte Meldung (Spielregeln), `["at"]` der geglättete Ort 0,13 s dahinter. Nie `scout.position`
+  setzen. `scout.extra` neigt den Körper zusätzlich, `hand_goal["keep"]` lässt das Gehaltene bei Emotes in Ruhe, `["tight"]` = Hand ohne Nachfedern am Ziel.
+- Ansehen: `PART=give,tug,away,peers,emotes,mine,walk,careless ITEMS=ladi tools/film.sh k_geben` (`HOLD=ladi`: Emotes mit etwas in der Hand).
+
+## Oberfläche
+- **Eine Bewegung für alle Fenster:** `ui_motion.gd` (`arrive(control, woher)`, `leave(control, wohin, danach)`, `fade`). Bewegt nur das Aussehen
+  (`offset_transform`, `modulate`), nie Lage oder Größe, und lässt sich mittendrin umkehren.
+- **Offen heißt `is_open`** (Buch/Puzzle, Garderobe), nicht `visible`: Beim Schließen darf man sofort weiterspielen, die Bewegung läuft noch aus.
+  `hud.menu.visible` ist der Schalter fürs Startmenü; Aussehen (`menu_look`) und Kameraflug (`menu_view.gd`) folgen ihm von selbst.
+- **Grammatikbuch:** `grammar_book.gd` (Bewegung, Finger), `book_page.gd` (Seiten, gezeichnet), `page.gdshader` (gebogenes Blatt). Weitere Verben: nur
+  eine Zeile in `Rooms.GRAMMAR`.
+- Film: `HUD=1 PART=menu|book|card|wardrobe|pause|all TOUCH=1 SIZE=1024x768 tools/film.sh k_buch`, Test: `tools/test.sh buch_test`.
 
 ## Regeln
 - Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
@@ -74,3 +115,7 @@ holding.release(who)                           # früher loslassen
 - Modelle und Räume: `tools/film.sh haus_raeume` (Rundblick und Messung), `haus_nah` (jedes Ding, jeder Zustand; `ROOMS=garden SHOTS="Baum,Korb"`),
   `haus_teddy` (Verstecke), `standfest_test.gd` (nichts schwebt). Kartenbilder ohne Web-Build: `tools/icons.gd`.
 - Nach jedem Umwandeln der BloxBits-Pakete einmal `tools/bloxbits_teile.gd` laufen lassen (Baum ohne Äpfel, Kanne mit eigenem Wasser).
+- **Umrühren:** `scripts/kitchen_fx/umruehren.gd` (Löffel, Hände, Klang) und `ruehrbahn.gd` (Weg, Spuren, Joghurtfläche mit `shaders/yogurt.gdshader`).
+  Wohin Obst und Krümel purzeln, ist vorher ausgerechnet: ändern sich in `dish.gd` Anzahl oder Reihenfolge der Stücke von Obstsalat oder Tzatziki oder
+  der Weg des Löffels, einmal `tools/ruehren_backen.gd` laufen lassen (Aufruf steht oben in der Datei). Film: `PART=tour tools/film.sh k_umruehren`,
+  Test: `tools/test.sh umruehren_test`. `player.lean` beugt den eigenen Blick kurz vor (zurück auf `Vector3.ZERO` stellen!).

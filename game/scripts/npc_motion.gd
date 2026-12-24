@@ -113,6 +113,7 @@ var _was_far := true
 var _mood := ""
 var _stand_yaw := INF              # zu den Spielenden gedreht (INF = Drehung aus POSES)
 var _alone := 0.0
+var turn_wish := INF               # Auftrag: im Stehen dorthin drehen (Drehung im Raum), geht vor allem anderen
 var _look_at := Vector3.INF       # vom Auftrag gewünschter Blickpunkt
 var _look_for := 0.0
 var _look_w := 1.0
@@ -899,14 +900,16 @@ func _turn_to(who: Array, busy: bool, delta: float) -> void:
 	if move != "" or posture != "stand":
 		return
 	var p := _pose_of(_target)
+	if turn_wish != INF:
+		_stand_yaw = turn_wish
 	var near: bool = who[0] < LOOK_NEAR and not busy and not quiet and (_opts(p).get("turns", false) or _target == "sink" and house.finished[key])
 	_alone = 0.0 if near else _alone + delta
 	if near:
 		var to := node.to_local(who[1])
 		var a := atan2(-to.x, -to.z)
-		if absf(a) > TURN_FROM:
+		if absf(a) > TURN_FROM and turn_wish == INF:
 			_stand_yaw = node.rotation.y + a * 0.85
-	elif _stand_yaw != INF and (_alone > TURN_BACK or quiet or busy):
+	elif _stand_yaw != INF and turn_wish == INF and (_alone > TURN_BACK or quiet or busy):
 		_stand_yaw = p[1]
 	if _stand_yaw == INF:
 		return
@@ -917,7 +920,7 @@ func _turn_to(who: Array, busy: bool, delta: float) -> void:
 	if absf(diff) < 0.02 and absf(_yaw_v) < 0.1:
 		_yaw_v = 0.0
 		scout.turn_rate = 0.0
-		if absf(angle_difference(_stand_yaw, p[1])) < 0.05:
+		if absf(angle_difference(_stand_yaw, p[1])) < 0.05 and turn_wish == INF:
 			_stand_yaw = INF
 
 
@@ -1012,6 +1015,7 @@ func face_for(face: Dictionary, seconds: float) -> void:
 ## Alles vergessen, was ein Auftrag gewünscht hat.
 func release() -> void:
 	quiet = false
+	turn_wish = INF
 	haste = 1.0
 	scout.sprint = false
 	scout.bow = Vector3.ZERO

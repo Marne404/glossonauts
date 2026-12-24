@@ -119,8 +119,8 @@ func toggle() -> bool:
 	return enabled
 
 
-## at = Ort in der Küche (Vector3.INF: überall gleich laut, z. B. Oberfläche und Erfolg).
-func play(sound: String, at := Vector3.INF, pitch_var := 0.06, gain_db := 0.0) -> void:
+## at = Ort in der Küche (Vector3.INF: überall gleich laut, z. B. Oberfläche und Erfolg). pitch = Tonhöhe (2 = eine Oktave höher).
+func play(sound: String, at := Vector3.INF, pitch_var := 0.06, gain_db := 0.0, pitch := 1.0) -> void:
 	if sound == "scoop":
 		for wait: float in SCOOP:
 			if wait <= 0.0:
@@ -144,7 +144,7 @@ func play(sound: String, at := Vector3.INF, pitch_var := 0.06, gain_db := 0.0) -
 	_next = (_next + 1) % VOICES
 	p.stream = list[pick]
 	p.volume_db = db
-	p.pitch_scale = 1.0 + _rng.randf_range(-pitch_var, pitch_var)
+	p.pitch_scale = pitch + _rng.randf_range(-pitch_var, pitch_var)
 	p.play()
 
 
@@ -158,12 +158,12 @@ func set_water(on: bool, at := Vector3.INF) -> void:
 
 
 ## Es brutzelt in der Pfanne (Herd an): blendet weich ein und aus.
-func set_sizzle(on: bool, at := Vector3.INF) -> void:
+func set_sizzle(on: bool, at := Vector3.INF, strength := 1.0) -> void:
 	_sizzle_goal = 0.0
 	if on:
-		_sizzle_goal = 1.0
+		_sizzle_goal = strength
 		if at != Vector3.INF and listener != null and is_instance_valid(listener):
-			_sizzle_goal = clampf(1.0 - (listener.global_position.distance_to(at) - 1.5) / 9.0, 0.3, 1.0)
+			_sizzle_goal *= clampf(1.0 - (listener.global_position.distance_to(at) - 1.5) / 9.0, 0.3, 1.0)
 
 
 ## Das Radio spielt: in seinem Raum gut hörbar, nebenan leise.

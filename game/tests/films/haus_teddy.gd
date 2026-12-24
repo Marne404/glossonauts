@@ -7,11 +7,11 @@ const Rooms := preload("res://scripts/rooms.gd")
 
 func run(f) -> void:
 	var first := true
-	for key in ["living", "bedroom", "bathroom", "garden"]:
+	for key in ["kitchen", "living", "bedroom", "bathroom", "garden"]:
 		var c := Rooms.center(key)
 		f.k.player.global_position = c + Vector3(0, -3.0, 0)
 		f.k.player.set_physics_process(false)
-		(f.h.npcs[key]["node"] as Node3D).scale = Vector3.ONE * 0.001
+		if f.h.npcs.has(key): (f.h.npcs[key]["node"] as Node3D).scale = Vector3.ONE * 0.001
 		if key == "bedroom":
 			f.h.state[key]["wardrobe"] = 1
 			f.h._show(key, "wardrobe", true)
