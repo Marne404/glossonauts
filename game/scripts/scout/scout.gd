@@ -164,6 +164,8 @@ var world_state := {}
 var hand_goal: Array = [{}, {}]
 ## Zusätzliche Neigung von außen (geben.gd: nicken, sich ins Ziehen hängen): rig, hip, chest, head; leer = nichts
 var extra := {}
+## Oberkörper zusätzlich neigen (Bogenmaß, x < 0 = nach vorn, z. B. übers Waschbecken); setzt ein Auftrag
+var bow := Vector3.ZERO
 ## Haltung von außen (npc_motion.gd) bei SIT und LIE: pelvis (Hüfte, Ort in Figurkoordinaten), yaw / recline / roll (Drehung,
 ## Zurücklehnen und Rollen des ganzen Körpers um die Hüfte), hip, chest, head (Winkel), leg [[Oberschenkel, Knie] ×2] (Oberschenkel gegen
 ## die Senkrechte: PI/2 = waagerecht nach vorn), arm [[…] ×2], feet = Füße stehen am Boden. Leer = Haltung wie bisher.
@@ -172,8 +174,17 @@ var body := {}
 var ground_fn := Callable()
 ## so viel höher heben die Füße beim Gehen (über eine Schwelle)
 var step_lift := 0.0
+## Kleiner Hüpfer (m, jedes Bild gesetzt; die Füße kommen mit) und auf die Zehenspitzen (0..1)
+var hop := 0.0
+var toes := 0.0
 ## true: nach dem Drehen stellt die Figur die Füße wieder ordentlich unter sich
 var tidy_feet := false
+## Eigene Bewegung eines Auftrags im Stehen, statt der Stimmung (z. B. Tanzen): func(arm, face, fx, moving) -> Dictionary wie
+## ScoutMoods.pose(), dazu "feet": [Vector3 ×2] = so weit stehen die Füße neben ihrem Platz (Figurkoordinaten). Leer = Stimmung.
+var pose_fn := Callable()
+var _fn_rig := Vector3.ZERO
+var _fn_feet := [Vector3.ZERO, Vector3.ZERO]
+var _fn_back := false
 ## wie stark die Stimmung den Körper bewegt (siehe scout_moods.gd; 0 beim Hinsetzen und Aufstehen)
 var mood_w := 1.0
 var _mood_t := 0.0
@@ -381,6 +392,9 @@ func apply_look() -> void:
 	_set_color("pack2", pack.darkened(0.25))
 	_set_color("pad", Color("5b86b5") if pack.b < pack.r else Color("d9824a"))
 	var hat_i: int = wear.get("hat", look["hat"] % HAT_NAMES.size())
+	if wear.has("hat") and hat_i == 3:
+		# zum Schlafanzug gehört eine Schlafmütze (nicht im Aussehen-Menü, steht hinter den anderen)
+		hat_i = HAT_NAMES.size()
 	for i in _hats.size():
 		_hats[i].visible = i == hat_i
 	var ex: int = look["extra"] % EXTRA_NAMES.size()
@@ -863,6 +877,18 @@ func _build_hats(space: Node3D) -> void:
 	_add(sailor, Mesh3.lathe([Vector2(0.0, 1.418), Vector2(rb - 0.01, 1.42), Vector2(rb + 0.01, 1.47), Vector2(rb + 0.035, 1.53), Vector2(rb + 0.03, 1.56), Vector2(0.0, 1.565)], 40, dz), "sock")
 	_add(sailor, Mesh3.lathe([Vector2(rb + 0.002, 1.435), Vector2(rb + 0.012, 1.44), Vector2(rb + 0.02, 1.47), Vector2(rb + 0.012, 1.475)], 40, dz), "hat")
 	_hats.append(sailor)
+	# Schlafmütze: weicher Zipfel, der zur Seite fällt, mit Bommel und weißem Rand
+	var night := _node(inner, "HatNight")
+	var tip := [Vector3(0, 1.43, 0), Vector3(0, 1.5, 0), Vector3(0.004, 1.565, 0.002), Vector3(0.025, 1.625, 0.008), Vector3(0.075, 1.675, 0.018),
+		Vector3(0.145, 1.69, 0.03), Vector3(0.215, 1.66, 0.04), Vector3(0.265, 1.6, 0.045), Vector3(0.29, 1.53, 0.045)]
+	_add(night, Mesh3.tube(tip, [rb + 0.004, rb - 0.012, rb - 0.05, 0.168, 0.128, 0.095, 0.07, 0.05, 0.036], 28, [], 1.0, false), "hat")
+	var rim := []
+	for i in 33:
+		var a := PI + TAU * i / 32.0     # die Naht liegt hinten
+		rim.append(Vector3(sin(a) * (rb + 0.006), 1.425, -cos(a) * (rb + 0.006) * dz))
+	_add(night, Mesh3.tube(rim, 0.036, 10, [], 1.0, false), "sock")
+	_add(night, Mesh3.blob(Vector3(0.06, 0.058, 0.06), 2.0, 10, 14, Transform3D(Basis(), Vector3(0.297, 1.485, 0.045))), "sock")
+	_hats.append(night)
 
 
 # ================================================================ Merging
@@ -1213,9 +1239,17 @@ func animate(delta: float) -> void:
 		_mood_t = 0.0
 		_mood_st = {}
 	_mood_t += delta
-	if mood != Mood.NORMAL and mood_w > 0.01 and (standing and on_floor or posed):
+	var own := pose_fn.is_valid() and standing and on_floor
+	if own or mood != Mood.NORMAL and mood_w > 0.01 and (standing and on_floor or posed):
 		var mf := [Vector2.ZERO, Vector2.ZERO]
-		var moff := ScoutMoods.pose(self, mood, _mood_t, mood_w, smoothstep(0.02, 0.2, a), arm, face, mf, _mood_st)
+		var moff: Dictionary
+		if own:
+			moff = pose_fn.call(arm, face, mf, smoothstep(0.02, 0.2, a))
+			_fn_rig = Vector3(moff["rig"].x, 0, moff["rig"].z)
+			_fn_feet = moff["feet"]
+			moff["rig"] = Vector3(0, moff["rig"].y, 0)
+		else:
+			moff = ScoutMoods.pose(self, mood, _mood_t, mood_w, smoothstep(0.02, 0.2, a), arm, face, mf, _mood_st)
 		hip_rot += moff["hip"]
 		chest_rot += moff["chest"]
 		head_rot += moff["head"]
@@ -1224,6 +1258,15 @@ func animate(delta: float) -> void:
 			for i in 2:
 				feet_fx[i] += mf[i]
 				arm_osc[i] = [arm_osc[i][0] * moff["swing"], arm_osc[i][1] * moff["swing"], arm_osc[i][2] * moff["swing"]]
+	if own:
+		_fn_back = true
+	elif _fn_back:
+		# mittendrin abgebrochen: weich zurück an den Platz
+		_fn_rig = _fn_rig.move_toward(Vector3.ZERO, delta * 0.9)
+		for i in 2:
+			_fn_feet[i] = (_fn_feet[i] as Vector3).move_toward(Vector3.ZERO, delta * 0.9)
+		_fn_back = _fn_rig != Vector3.ZERO or _fn_feet[0] != Vector3.ZERO or _fn_feet[1] != Vector3.ZERO
+	rig_pos += _fn_rig
 
 	# items in the hands (emotes still override them)
 	var hands_busy := pose in [Pose.SWIM, Pose.CLIMB, Pose.LIE] or (not on_floor and _air_t > 0.45)
@@ -1301,8 +1344,15 @@ func animate(delta: float) -> void:
 			face["mouth"] = "teeth"
 			face["brow_a"] = 0.7
 	var wm := _world_moods(delta, face)
+	chest_rot += bow * 0.6
+	hip_rot += bow * 0.4
 	chest_rot.x += wm.x
 	head_rot.x += wm.y
+
+	if standing and on_floor and (hop > 0.0 or toes > 0.0):
+		rig_pos.y += hop + 0.045 * toes
+		for i in 2:
+			feet_fx[i] += Vector2(hop, -0.45 * toes - 1.6 * minf(hop, 0.25))
 
 	# emotes override arms, legs, head and face (blended in and out)
 	if _emote != "":
@@ -1625,6 +1675,7 @@ func _gait_update(gxf: Transform3D, delta: float, gp: Dictionary, feet_fx: Array
 				g = gxf * g_loc
 			ankle = _ankle(g, lerp_angle(ft["lift_yaw"], ft["t_yaw"], e), pitch + feet_fx[i].y)
 		ankle.y += feet_fx[i].x
+		ankle += gxf.basis * (_fn_feet[i] as Vector3)
 		ft["ankle"] = ankle
 		# the pelvis may not be higher than a planted (or landing) leg can reach
 		var al := to_local * ankle
