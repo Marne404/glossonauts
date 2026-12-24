@@ -572,7 +572,7 @@ func _dog(delta: float, held: bool, home: bool) -> void:
 	var want := 1.0 if play else (0.7 if held or mode == "after" else 0.35)
 	dog_fun = move_toward(dog_fun, want, delta * 2.5)
 	# er hüpft und lässt den Ball nicht aus den Augen; hält ihn jemand, geht er vorn runter und will spielen (alles in dog.gd)
-	dog.mood = "beg" if play else ("play" if held else "calm")
+	dog.mood = "cheer" if play else ("play" if held else "calm")
 	if not home:
 		dog.watch(ball)
 	# bellen

@@ -7,9 +7,9 @@ extends Node3D
 ## Vorn ist +z, der Ursprung liegt zwischen den Pfoten am Boden.
 ##
 ## Benutzen (room.dog):
-##   dog.mood = "calm" | "hungry" | "beg" | "wait" | "happy" | "play"
-##        calm: von allein · hungry: leerer Napf, bittet und scharrt · beg: hüpft, will haben, was watch() zeigt
-##        wait: steht gespannt da · happy: sitzt und wedelt · play: Vorderkörper unten, Po oben, wedelt
+##   dog.mood = "calm" | "hungry" | "beg" | "cheer" | "wait" | "happy" | "play"
+##        calm: von allein · hungry: leerer Napf, bittet und scharrt · beg: hüpft, will haben, was watch() zeigt (nah dran setzt er sich)
+##        cheer: wie beg, hüpft aber immer weiter · wait: steht gespannt da · happy: sitzt und wedelt · play: Vorderkörper unten, Po oben, wedelt
 ##   dog.watch(ort, sekunden)       Kopf dorthin (Weltpunkt; für Bewegtes jedes Bild aufrufen). In Ruhe schaut er zu Spielenden in der Nähe.
 ##   dog.hop(höhe)                  ein Freudensprung (Meter, z. B. 0.12)
 ##   dog.sit(true/false)            unabhängig von der Stimmung sitzen; dog.sit_auto() gibt es wieder frei
@@ -361,7 +361,7 @@ func _process(delta: float) -> void:
 		else:
 			match mood:
 				"hungry": _do_hungry()
-				"beg": _do_beg()
+				"beg", "cheer": _do_beg()
 				"wait": _do_wait()
 				"happy": _do_happy()
 				"play": _do_play()
@@ -501,9 +501,9 @@ func _tip_bowl(w: float) -> void:
 	bowl.basis = Basis(Vector3.UP.cross(to).normalized(), 0.13 * w)
 
 
-## Er sieht, was er haben will: hüpft und tänzelt; ist es nah, setzt er sich brav hin.
+## Er sieht, was er haben will: hüpft und tänzelt; ist es nah, setzt er sich brav hin (nur bei „beg“).
 func _do_beg() -> void:
-	var near := _watch_for > 0.0 and _watch.distance_to(global_position) < 1.9
+	var near := mood == "beg" and _watch_for > 0.0 and _watch.distance_to(global_position) < 1.9
 	_w["ears"] = 1.0
 	_w["tail"] = 0.7
 	_w["wag"] = 1.0
