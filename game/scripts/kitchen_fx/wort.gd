@@ -253,6 +253,19 @@ func _glow(body: Object) -> void:
 	best["full"] = full
 
 
+## Das angeschaute Ding wurde neu gebaut (kitchen.gd _restyle): der Schein geht ohne Sprung auf das neue Aussehen über.
+## Was in Pfanne oder Blech liegt, bleibt ohne.
+func rebuilt(from: Node, to: Node) -> void:
+	for g in _glows:
+		if not g["nodes"].any(func(n): return is_instance_valid(n) and from.is_ancestor_of(n)):
+			continue
+		var food := to.get_node_or_null("inside")
+		for m: GeometryInstance3D in _meshes(to):
+			if m.material_overlay == null and (food == null or not food.is_ancestor_of(m)):
+				m.material_overlay = g["mat"]
+				g["nodes"].append(m)
+
+
 func _meshes(node: Node) -> Array:
 	var out: Array = node.find_children("*", "GeometryInstance3D", true, false)
 	if node is GeometryInstance3D:
