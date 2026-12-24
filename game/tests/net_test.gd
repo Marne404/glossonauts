@@ -198,6 +198,9 @@ func _init() -> void:
 			return k.hud.checklist_rows["2:giaourti"]["who"].visible and k.hud.checklist_rows["2:giaourti"]["who"].text == "Πιγκουίνος"))
 		# --- Haus
 		check("Tür zum Wohnzimmer geht auf", await until(func(): return k.world.doors[k.house.room_door["living"]]["is_open"], 30))
+		var living: int = k.house.room_door["living"]
+		check("Tür steht auch bei mir ganz offen, ins Wohnzimmer hinein", await until(func():
+			return absf(k.doors_fx._by_door[living].x - 1.0) < 0.03 and k.doors_fx.side(living) == k.doors_fx._side_of(k.doors_fx._by_door[living], Vector3(2, 0, 3)), 4))
 		check("Raum ist auch bei mir aufgeschlossen", await until(func(): return k.house.unlocked.has("living"), 5))
 		k.player.position = Vector3(0.4, 0, 7.6)
 		check("Karte zeigt den Auftrag", await until(func(): return k.hud.is_mission and k.hud.recipe_title.text == "Θέλω να δω μια ταινία.", 5))
