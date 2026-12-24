@@ -2420,8 +2420,11 @@ func _set_cut(it: Dictionary, cut: bool) -> void:
 ## Aussehen und Wort neu aufbauen: geschnitten, gewaschen (steht im Wort), Inhalt von Pfanne oder Blech.
 func _restyle(it: Dictionary) -> void:
 	var id: String = it["id"]
+	# Lage und Größe in der Hand bleiben (sonst ist es ein Bild lang größer)
+	var was: Transform3D = (it["visual"] as Node3D).transform
 	it["visual"].queue_free()
 	var visual := Items.visual(id, it["cut"])
+	visual.transform = was
 	it["visual"] = visual
 	it["node"].add_child(visual)
 	if house != null:
@@ -2961,6 +2964,8 @@ func _process(delta: float) -> void:
 				holding.guide(tug["taker"], node, 0.1, {"grip": it["grip"], "pose": "over"})
 			if it["holder"] == my_id:
 				my_held = it["id"]
+		if held and house.fx_pose.has(it["id"]):
+			(it["node"] as Node3D).global_transform = house.fx_pose[it["id"]].call((it["node"] as Node3D).global_transform, it)
 		var elsewhere: bool = house.fx_hides.has(it["id"]) and int(it["holder"]) == 0
 		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) and not elsewhere
 		if loose:

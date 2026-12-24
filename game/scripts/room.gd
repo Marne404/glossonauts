@@ -5,6 +5,7 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const FlowerBed := preload("res://scripts/flower_bed.gd")
 const Shower := preload("res://scripts/shower.gd")
 const AlarmClock := preload("res://scripts/alarm_clock.gd")
 const TapWater := preload("res://scripts/tap_water.gd")
@@ -795,6 +796,19 @@ func _garden() -> void:
 	Items.gloss(spout, 0.3)
 	add_child(spout)
 	Items.disc(self, 0.42, 0.04, hose + Vector3(0, 0.02, 0.25), Color(0.42, 0.44, 0.48))
+	# Handrad vorn am Pfosten: dreht sich, wenn Wasser kommt (missions/garden_can.gd)
+	var wheel := Node3D.new()
+	wheel.position = hose + Vector3(0, 0.9, 0.225)
+	add_child(wheel)
+	var ring: Array = []
+	for i in 25:
+		ring.append(Vector3(cos(TAU * i / 24.0), sin(TAU * i / 24.0), 0) * 0.068)
+	var red := Color(0.86, 0.22, 0.17)
+	Items.mesh(wheel, Mesh3.tube(ring, 0.014, 8, [], 1.0, false), Vector3.ZERO, red)
+	for i in 3:
+		Items.mesh(wheel, Mesh3.blob(Vector3(0.066, 0.009, 0.009), 3.0, 6, 10), Vector3.ZERO, red).rotation.z = PI * i / 3.0
+	Items.mesh(wheel, Mesh3.blob(Vector3(0.02, 0.02, 0.05), 3.0, 6, 12), Vector3(0, 0, -0.025), Color(0.5, 0.55, 0.62))
+	_parts["hose_wheel"] = wheel
 	_block(Vector3(0.6, 1.2, 0.5), hose + Vector3(0, 0.6, 0.0))
 	thing("hose", Vector3(0.5, 1.4, 0.6), hose + Vector3(0, 0.75, 0.1))
 	spots["hose"] = hose + Vector3(0, 1.15, 0.3)
@@ -828,8 +842,9 @@ func _garden() -> void:
 		_block(Vector3(2.4, up, 1.25), at + Vector3(0, up * 0.5, 0))
 		thing(b[1], Vector3(2.4, 0.6 if b[1] == "flowers" else 0.3, 1.25), at + Vector3(0, 0.3 if b[1] == "flowers" else 0.15, 0))
 		spots[b[1]] = at + Vector3(0, 0.45, 0)
-	_parts["flowers_mats"] = {}
-	_parts["flowers"] = _plants(FLOWERS_AT, web, 3, _parts["flowers_mats"])
+	_parts["flowers"] = FlowerBed.new()
+	add_child(_parts["flowers"])
+	(_parts["flowers"] as FlowerBed).setup(_plants(FLOWERS_AT, web, 3, {}), Color(1, 1, 1) * (0.9 if web else 1.0))
 	_parts["grown"] = _plants(SOIL_AT, web, 9, {})
 	# Keimlinge: kommen nach dem Gießen als Erstes aus der Erde und bleiben als Blätter am Fuß der Blumen
 	var sprouts: Array = []
@@ -961,7 +976,7 @@ func _bush() -> String:
 	return Items.pick("rpg/bush", KK + "Bush_1_E_Color1.gltf")
 
 
-## Eine Reihe Blumen im Beet (abwechselnd Tulpen und Margeriten); welken und wachsen über scale und Neigung.
+## Eine Reihe Blumen im Beet (abwechselnd Tulpen und Margeriten); wachsen über scale, welken: flower_bed.gd.
 ## mats sammelt die gemeinsamen Materialien (zum Umfärben beim Welken).
 func _plants(at: Vector3, web: bool, rseed: int, mats: Dictionary) -> Array:
 	var rng := RandomNumberGenerator.new()
@@ -973,7 +988,8 @@ func _plants(at: Vector3, web: bool, rseed: int, mats: Dictionary) -> Array:
 		if new:
 			h = _bb("nature/flower_tulip_red" if i % 2 else "nature/flower_daisy_a",
 				at + Vector3(-0.92 + i * 0.263, 0.15, 0.24 if i % 2 else -0.2) + Vector3(rng.randf_range(-0.04, 0.04), 0, rng.randf_range(-0.05, 0.05)),
-				rng.randf_range(-0.5, 0.5), 0.52 if i % 2 else 0.44, false)
+				# die Margeriten schauen abwechselnd nach vorn und nach hinten: von jeder Seite sieht man offene Blüten
+				rng.randf_range(-0.5, 0.5) + (PI if i % 4 == 0 else 0.0), 0.52 if i % 2 else 0.44, false)
 		else:
 			h = _deco(N + ("Flower_3_Group" if i % 2 else "Flower_4_Group") + ".gltf",
 				at + Vector3(-0.9 + i * 0.36, 0.14, rng.randf_range(-0.2, 0.2)), rng.randf() * TAU, rng.randf_range(0.6, 0.75))
@@ -1061,26 +1077,7 @@ func show_state(what: String, v: int, instant := false) -> void:
 		"bathroom/curtain":
 			(_parts["bath"] as Shower).set_closed(v == 1, instant)
 		"garden/flowers":
-			var n := 0
-			for f in _parts["flowers"]:
-				# welk: zusammengesunken und zur Seite geneigt, jede etwas anders
-				var up := Vector3.ONE if v == 1 else Vector3(0.85, 0.72, 0.85)
-				var lean := 0.0 if v == 1 else 0.95 + 0.2 * (n % 3)
-				if instant:
-					(f as Node3D).scale = up
-					(f as Node3D).rotation.x = lean
-				else:
-					_ease("fl%d" % n, f, "scale", up, 1.2)
-					_ease("fr%d" % n, f, "rotation:x", lean, 1.2)
-				n += 1
-			var mats: Dictionary = _parts["flowers_mats"]
-			var fresh := Color(1, 1, 1) * (0.9 if is_web_look() else 1.0)
-			for m in mats.values():
-				var to := fresh if v == 1 else Color(0.5, 0.38, 0.27)
-				if instant:
-					(m as BaseMaterial3D).albedo_color = to
-				else:
-					_ease("fm%d" % (m as Object).get_instance_id(), m, "albedo_color", to, 1.2)
+			(_parts["flowers"] as FlowerBed).show_all(v == 1, instant)
 			_soil_look("flowers_earth", v == 1, sec)
 		"garden/soil":
 			for s in _parts["seeds"]:
