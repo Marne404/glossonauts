@@ -19,7 +19,7 @@ const SHOTS := {
 	"bedroom": [
 		["Schreibtisch", Vector3(-2.0, 1.6, 0.1), Vector3(-3.6, 0.85, 0.5)], ["Schreibtisch oben", Vector3(-3.0, 1.6, 0.4), Vector3(-3.6, 0.7, 0.35)],
 		["Spielecke", Vector3(1.7, 1.4, 2.0), Vector3(2.6, 0.15, 3.3)], ["Bett gemacht", Vector3(0.6, 1.7, 0.9), Vector3(-0.8, 0.4, 2.8)],
-		["Bett leer", Vector3(0.6, 1.7, 0.9), Vector3(-0.8, 0.4, 2.8), {"bed": 0}], ["Bank Decke Kissen", Vector3(2.4, 1.4, -2.2), Vector3(2.5, 0.35, -3.5), {"bed": 3}],
+		["Bett leer", Vector3(0.6, 1.7, 0.9), Vector3(-0.8, 0.4, 2.8), {"bed": 0}], ["Bank Decke Kissen", Vector3(2.4, 1.4, -2.2), Vector3(2.5, 0.35, -3.5), {"bed": 0}],
 		["Schrank offen", Vector3(-1.0, 1.5, -1.7), Vector3(-1.05, 1.0, -3.6), {"wardrobe": 1}], ["Nachttisch", Vector3(0.6, 1.4, 2.5), Vector3(0.8, 0.75, 3.6), {"wardrobe": 0}],
 		["Lampe aus", Vector3(2.8, 2.0, -2.8), Vector3(-0.5, 0.6, 1.5), {"lamp": 0}], ["Tür und Katze", Vector3(1.8, 1.6, 0.2), Vector3(4.0, 1.1, 0.3), {"lamp": 1}]],
 	"bathroom": [

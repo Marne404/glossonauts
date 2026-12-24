@@ -35,7 +35,9 @@ const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
 const DoorsFx := preload("res://scripts/kitchen_fx/tueren.gd")
 const AimWord := preload("res://scripts/kitchen_fx/wort.gd")
+const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
+const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 3
@@ -67,6 +69,10 @@ var world: Node3D
 var player
 ## Dinge in den Händen (holding.gd): wo sie sind und wo die Hände sitzen
 var holding
+## Anrichten: Pfanne/Blech über dem Geschirr kippen (kitchen_fx/anrichten.gd)
+var serving := Anrichten.new()
+## Kochen auf dem Herd (kitchen_fx/herd.gd)
+var herd
 var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
@@ -160,6 +166,8 @@ func _ready() -> void:
 	player.position = Vector3(0, 0, 2.2)
 	add_child(player)
 	holding = Holding.new()
+	serving.k = self
+	herd = Herd.new(self)
 	holding.k = self
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
@@ -1022,6 +1030,7 @@ func recipe() -> Dictionary:
 
 func _set_recipe(i: int) -> void:
 	recipe_i = i
+	serving.cancel()
 	done.clear()
 	steps.clear()
 	# Pfanne und Blech fangen leer an
@@ -1384,6 +1393,9 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 		_tell(who, "Βάζω %s %s." % [Ing.ITEMS[it["id"]]["acc"], "στο μάτι" if station == "hob" else "στον φούρνο"])
 	else:
 		_tell(who, "Αφήνω %s." % Ing.ITEMS[it["id"]]["acc"])
+	if station == "hob" and it["id"] == "tigani" and rest["on"] == 0:
+		herd.put_on(uid, rest["pos"])
+		return
 	_set_down(uid, rest, 0.4, 0.1)
 
 
@@ -1880,30 +1892,22 @@ func _serve(who: int, uid: int) -> void:
 		_nope(who, "Δεν είναι έτοιμο ακόμα!", ("Πρώτα: %s." % rec["steps"][b]["text"]) if b >= 0 else "")
 		return
 	_tell(who, "%s." % rec["steps"][si]["text"])
-	var node: RigidBody3D = it["node"]
 	it["busy"] = true
-	_reach_fx(who, World.BOWL_POS + Vector3(0, 0.25, 0))
-	var above := World.BOWL_POS + Vector3(0.12, 0.2, 0.0)
-	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, above, 0.45, 0.1)
-	tw.tween_property(node, "rotation", Vector3(0, PI / 2.0, 0.75), 0.3).set_trans(Tween.TRANS_SINE)
-	tw.tween_interval(0.2)
-	tw.tween_callback(func():
-		for id in it["in"]:
-			done[id] = who
-		it["in"] = {}
-		it["cooked"] = false
-		it["cook"] = 0.0
-		_restyle(it)
-		if not _mark(si, who):
-			_tell(who, "Μπράβο!", _hint())
-		_refresh_bowl())
-	tw.tween_property(node, "rotation", Vector3(0, PI / 2.0, 0), 0.25).set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(func():
-		# zurück in die Hand; ist der Spieler inzwischen weg, bleibt das Gefäß auf dem Tisch
-		it["busy"] = false
-		if it["holder"] == 0:
-			_settle(uid, node.global_position))
+	_event_all("serve", World.BOWL_POS, "%d|%d" % [who, uid])
+
+
+## Das Essen ist auf dem Tisch gelandet (nur beim Host, siehe kitchen_fx/anrichten.gd).
+func _served(who: int, uid: int) -> void:
+	var it: Dictionary = items[uid]
+	for id in it["in"]:
+		done[id] = who
+	it["in"] = {}
+	it["cooked"] = false
+	it["cook"] = 0.0
+	_restyle(it)
+	if not _mark(Ing.find_step(recipe(), "serve", "", it["id"]), who):
+		_tell(who, "Μπράβο!", _hint())
+	_refresh_bowl()
 
 
 ## Mit dem Löffel im Gefäß umrühren.
@@ -2268,6 +2272,7 @@ func _ask_reset() -> void:
 
 
 func reset() -> void:
+	serving.cancel()
 	_clear_items()
 	rack.fill(0)
 	done.clear()
@@ -2343,6 +2348,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 				if online_role == "client":
 					holding.open_door(int(p[1]), int(p[0]))
 				doors_fx.rattle(int(p[0]), int(p[1]))
+		"serve":
+			serving.begin(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
 		"act":
 			house.act(extra)
 		"switch":
@@ -2439,8 +2446,11 @@ func _set_cut(it: Dictionary, cut: bool) -> void:
 ## Aussehen und Wort neu aufbauen: geschnitten, gewaschen (steht im Wort), Inhalt von Pfanne oder Blech.
 func _restyle(it: Dictionary) -> void:
 	var id: String = it["id"]
+	# Lage und Größe in der Hand bleiben (sonst ist es ein Bild lang größer)
+	var was: Transform3D = (it["visual"] as Node3D).transform
 	it["visual"].queue_free()
 	var visual := Items.visual(id, it["cut"])
+	visual.transform = was
 	it["visual"] = visual
 	it["node"].add_child(visual)
 	if house != null:
@@ -2451,8 +2461,10 @@ func _restyle(it: Dictionary) -> void:
 	elif it["washed"]:
 		word += " · " + Ing.washed_word(id)
 	if Ing.is_vessel(id):
-		var inside := Dish.in_vessel(id, it["in"], it["cooked"])
-		inside.position.y = 0.013 if id == "tigani" else 0.004
+		var inside: Node3D = herd.food(it) if id == "tigani" else Dish.in_vessel(id, it["in"], it["cooked"])
+		inside.name = "inside"   # so findet es anrichten.gd
+		if id != "tigani":
+			inside.position.y = 0.004
 		visual.add_child(inside)
 	(it["node"] as Node).set_meta("label", word)
 
@@ -2485,9 +2497,9 @@ func _refresh_bowl() -> void:
 	var rec := recipe()
 	var on_plate: bool = rec["dish"] == "plate"
 	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
-	bowl_contents.rotation.y = 0.0
+	bowl_contents.rotation.y = serving.yaw
 	bowl_contents.add_child(Dish.build(rec, done, _dish_finished()))
-	if done.size() > _done_count:
+	if done.size() > _done_count and not serving.active():
 		# etwas ist dazugekommen: das Gericht federt kurz und es plumpst (Gestreutes ist leicht und liegt schon)
 		var style := Ing.style(done.keys()[-1])
 		var soft: float = {"shake": 0.0, "scoop": 0.25}.get(style, 1.0)
@@ -2940,17 +2952,15 @@ func _process(delta: float) -> void:
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
 			if source_grabs.has(id):
 				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
+	serving.tick(delta)
 	var my_held := ""
-	var sizzle := Vector3.INF
 	for uid in items:
 		var it: Dictionary = items[uid]
 		if it.has("fly"):
 			_fly_ball(uid, delta)
 		var held: bool = it["holder"] != 0 and not it["busy"]
-		if Ing.is_vessel(it["id"]):
+		if Ing.is_vessel(it["id"]) and it["id"] != "tigani":
 			_cook_fx(it)
-			if it["cooking"] and World.station_at(it["node"].global_position) == "hob":
-				sizzle = it["node"].global_position
 		# Was in einer Schublade liegt, fährt mit ihr mit
 		var carrier = it.get("carrier")
 		if carrier != null and not held and not it["busy"]:
@@ -2978,6 +2988,8 @@ func _process(delta: float) -> void:
 				holding.guide(tug["taker"], node, 0.1, {"grip": it["grip"], "pose": "over"})
 			if it["holder"] == my_id:
 				my_held = it["id"]
+		if held and house.fx_pose.has(it["id"]):
+			(it["node"] as Node3D).global_transform = house.fx_pose[it["id"]].call((it["node"] as Node3D).global_transform, it)
 		var elsewhere: bool = house.fx_hides.has(it["id"]) and int(it["holder"]) == 0
 		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) and not elsewhere
 		if loose:
@@ -3000,7 +3012,8 @@ func _process(delta: float) -> void:
 	else:
 		hud.set_tug(INF, "")
 	sfx.set_radio(int(house.state["living"]["radio"]) == 1, house.rooms["living"].to_global(house.rooms["living"].spots["radio"]))
-	sfx.set_sizzle(sizzle != Vector3.INF, sizzle)
+	herd.tick(delta)
+	sfx.set_sizzle(herd.sizzle > 0.02, herd.pan_at, herd.sizzle)
 	_sync(delta)
 
 
@@ -3214,7 +3227,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 				it["node"].rotation = Vector3(PI / 2.0, 0, 0)
 				rack_from = -1
 		it["node"].collision_layer = 2 if it["holder"] == 0 and not it["busy"] else 0
-		if (it["holder"] == 0 or it["busy"]) and not it.has("led"):
+		if (it["holder"] == 0 or it["busy"]) and not it.has("led") and not (it["busy"] and serving.leads(uid)):
 			var pos := _vec(e, 5)
 			var rot := _vec(e, 8)
 			var node: Node3D = it["node"]

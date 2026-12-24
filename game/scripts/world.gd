@@ -200,8 +200,12 @@ func set_door(index: int, open: bool, instant := false) -> void:
 			node.set_indexed(prop, value)
 		else:
 			var tw := create_tween()
-			# weich anfahren: so ist die Hand am Griff, bevor die Tür losschwingt
-			tw.tween_property(node, prop, value, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+			if d["type"] == "knob":
+				# Schalter: dreht sich, solange die Hand daran ist, und rastet ein
+				tw.tween_property(node, prop, value, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).set_delay(0.08)
+			else:
+				# weich anfahren: so ist die Hand am Griff, bevor die Tür losschwingt
+				tw.tween_property(node, prop, value, 0.5).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 			entry["tween"] = tw
 
 
@@ -1046,15 +1050,11 @@ func _build_stove(pos: Vector3) -> void:
 	var floor_in := solid(self, Vector3(0.96, 0.012, 0.78), pos + Vector3(0, 0.086, -0.02), "station", L_SURFACE)
 	floor_in.set_meta("station", "oven")
 	floor_in.set_meta("label", "ο φούρνος")
-	var hot: Array = []
 	for x in [-0.26, 0.26]:
 		for z in [-0.22, 0.22]:
 			Items.disc(self, 0.15, 0.02, pos + Vector3(x, 0.92, z), Color(0.15, 0.15, 0.17))
 			Items.disc(self, 0.07, 0.024, pos + Vector3(x, 0.922, z), RED)
-			# glüht, wenn der Herd an ist
-			var ring := Items.disc(self, 0.125, 0.004, pos + Vector3(x, 0.9325, z), Color(1.0, 0.32, 0.1))
-			_glow(ring, Color(1.0, 0.3, 0.08), 1.6)
-			hot.append(ring)
+			# das Glühen macht kitchen_fx/herd.gd
 	var flap := Node3D.new()
 	flap.position = pos + Vector3(0, 0.08, 0.47)
 	add_child(flap)
@@ -1079,7 +1079,7 @@ func _build_stove(pos: Vector3) -> void:
 	var window := Items.box(flap, Vector3(0.6, 0.3, 0.004), Vector3(0, 0.3, 0.042), Color(1.0, 0.55, 0.2))
 	_glow(window, Color(1.0, 0.45, 0.12), 1.3)
 	# Zwei Schalter: links die Kochplatten, rechts der Ofen
-	for sw in [["hob", -0.3, "το μάτι", hot], ["oven", 0.3, "τον φούρνο", [bar, window]]]:
+	for sw in [["hob", -0.3, "το μάτι", []], ["oven", 0.3, "τον φούρνο", [bar, window]]]:
 		var knob := Node3D.new()
 		knob.position = pos + Vector3(sw[1], 0.78, 0.47)
 		add_child(knob)
