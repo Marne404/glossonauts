@@ -41,14 +41,14 @@ func mixed(i: int) -> bool:
 	return k.steps.has(str(Ing.find_step(Ing.RECIPES[i], "mix")))
 
 
-## Nichts darf hängen bleiben: Schüssel sichtbar, keine Bühne, Kamera gerade, kein Ding in Arbeit
+## (Drehen darf sie sich: das fertige Gericht feiert, siehe feier.gd.) Nichts darf hängen bleiben: Schüssel sichtbar, keine Bühne, Kamera gerade, kein Ding in Arbeit
 func tidy(label: String) -> void:
 	var busy := 0
 	for uid in k.items:
 		if k.items[uid]["busy"]:
 			busy += 1
 	check(label + ": aufgeräumt", not k.mixing.running() and k.bowl_contents.visible and k.mixing._stage == null and busy == 0
-		and k.player.lean == Vector3.ZERO and k.world.dishes["bowl"]["node"].rotation.length() < 0.001)
+		and k.player.lean == Vector3.ZERO and (k.world.dishes["bowl"]["node"].rotation * Vector3(1, 0, 1)).length() < 0.001)
 
 
 func go() -> void:

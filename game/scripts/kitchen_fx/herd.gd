@@ -19,7 +19,7 @@ const WARM_UP := 0.7
 const COOL_DOWN := 3.5
 ## Halbmesser des Pfannenbodens: über diese Kante kippelt sie
 const RIM := 0.09
-## Käse schmilzt zuerst (bis MELTED), dann kommt die zweite Scheibe obendrauf (ab LID, in LID_FALL) und bräunt
+## Käse schmilzt zuerst (bis MELTED), dann klappt die zweite Scheibe zu, die bis dahin am Rand lehnt (ab LID, in LID_FALL), und bräunt
 const MELTED := 0.42
 const LID := 0.44
 const LID_FALL := 0.075
@@ -50,6 +50,7 @@ var _lid_down := false
 var _food: Node3D         # Inhalt der Pfanne (gehört zum Aussehen des Dings)
 var _lid: Node3D
 var _lid_at := Transform3D()
+var _discs: Node3D        # Salami, die auf dem Käse liegt
 var _glow: MultiMeshInstance3D
 var _glow_mat: StandardMaterial3D
 var _steam: CPUParticles3D
@@ -203,6 +204,7 @@ func _show_pan(it: Dictionary, delta: float) -> void:
 func let_go() -> void:
 	_food = null
 	_lid = null
+	_discs = null
 
 
 func _show_food(it: Dictionary, cooking: bool) -> void:
@@ -225,7 +227,7 @@ func _show_food(it: Dictionary, cooking: bool) -> void:
 		var oil := _mat("oil")
 		oil.set_shader_parameter("heat", _heat if _rested else _heat * 0.4)
 		oil.set_shader_parameter("busy", (1.0 if cooking else 0.35) if it["in"].has("patata") else 0.0)
-	if it["in"].has("psomi"):
+	if it["in"].has("psomi") or it["in"].has("tyri") or it["in"].has("salami"):
 		_food.position.y = _food.get_meta("y") + hop * 0.6
 		_mat("bread").set_shader_parameter("cook", brown)
 		_mat("bread").set_shader_parameter("melt", brown)
@@ -236,18 +238,21 @@ func _show_food(it: Dictionary, cooking: bool) -> void:
 		_show_lid(c)
 
 
-## Die zweite Scheibe: fällt auf den geschmolzenen Käse, federt nach und bekommt ihre Grillstreifen.
+## Die zweite Scheibe: lehnt aufgeklappt am Pfannenrand (dort landet sie beim Hineingeben), klappt auf den geschmolzenen Käse,
+## federt nach und bekommt ihre Grillstreifen. Salami, die auf dem Käse liegt, sinkt mit ihm.
 func _show_lid(c: float) -> void:
+	if is_instance_valid(_discs):
+		_discs.position.y = -(Dish.TOAST_CHEESE - 0.006) * smoothstep(0.08, MELTED, c)
 	if not is_instance_valid(_lid):
 		return
-	_lid.visible = c > LID
 	var t := clampf((c - LID) / LID_FALL, 0.0, 1.0)
 	var toasted := smoothstep(LID + LID_FALL, 1.0, c)
 	_mat("lid").set_shader_parameter("cook", toasted)
 	_mat("lid").set_shader_parameter("melt", toasted)
-	var up := 1.0 - t * t
-	_lid.transform = Transform3D(Basis.from_euler(Vector3(0.7 * up, 0.9 * up, 0.25 * up)), Vector3(0.05 * up, 0.17 * up, 0.09 * up)) * _lid_at
-	_lid.scale = Vector3.ONE * smoothstep(0.0, 0.35, t) if t < 0.35 else Vector3.ONE
+	var e := t * t * (1.6 - 0.6 * t)
+	var open := Dish.LID_OPEN
+	_lid.transform = Transform3D(Basis(open.basis.get_rotation_quaternion().slerp(_lid_at.basis.get_rotation_quaternion(), e)),
+		open.origin.lerp(_lid_at.origin, e) + Vector3(0, sin(t * PI) * 0.045, 0))
 	var down := t >= 1.0
 	if down and not _lid_down and c < 0.8:
 		k.sfx.play("plop", pan_at)
@@ -258,10 +263,11 @@ func _show_lid(c: float) -> void:
 
 ## Was in der Pfanne liegt (statt Dish.in_vessel): dieselben Dinge, aber sie können allmählich gar werden.
 func food(it: Dictionary) -> Node3D:
-	var inside: Dictionary = it["in"]
+	var inside: Dictionary = k.put_fx.shown(it["node"], it["in"])
 	var root := Node3D.new()
 	_food = root
 	_lid = null
+	_discs = null
 	if inside.has("ladi"):
 		var oil := MeshInstance3D.new()
 		oil.mesh = _oil_mesh()
@@ -271,9 +277,9 @@ func food(it: Dictionary) -> Node3D:
 		root.add_child(oil)
 	if inside.has("patata"):
 		var heap := _piece(root, _fries_mesh(), "fries")
-		heap.scale = Vector3(0.8, 0.8, 0.8)
+		heap.scale = Dish.PAN_HEAP
 	if inside.has("psomi") or inside.has("tyri") or inside.has("salami"):
-		_toast(root, inside)
+		_toast(root, inside, false)
 	root.set_meta("y", 0.013)
 	root.position.y = 0.013
 	if it["cooked"]:
@@ -283,8 +289,26 @@ func food(it: Dictionary) -> Node3D:
 	return root
 
 
-## Aufbau und Maße wie Dish._toast (so liegt es danach auch auf dem Teller).
-func _toast(root: Node3D, inside: Dictionary) -> void:
+## Die Stücke von `id` einzeln, wie Dish.loose: fürs Hineingeben (hineingeben.gd). Beim Brot ist das zweite der Deckel.
+func loose(inside: Dictionary, id: String) -> Array:
+	var root := Node3D.new()
+	if id == "patata":
+		var heap := Node3D.new()
+		heap.scale = Dish.PAN_HEAP
+		root.add_child(heap)
+		Dish.fries_apart(heap)
+		Dish._tag(heap, id)
+	else:
+		# vom letzten Toast sind die Materialien vielleicht noch gar
+		for what in ["bread", "lid", "cheese"]:
+			for v in ["cook", "melt", "gloss"]:
+				_mat(what).set_shader_parameter(v, 0.0)
+		_toast(root, inside, true)
+	return Dish.pick(root, id)
+
+
+## Aufbau und Maße wie Dish._toast (so liegt es danach auch auf dem Teller). apart: nur bauen, Stücke einzeln
+func _toast(root: Node3D, inside: Dictionary, apart: bool) -> void:
 	var p := Node3D.new()
 	p.scale = Vector3.ONE * 0.92
 	p.position.y = -0.004
@@ -295,25 +319,50 @@ func _toast(root: Node3D, inside: Dictionary) -> void:
 		var bread := _piece(p, _bread_mesh(), "bread")
 		bread.scale = Vector3.ONE * size
 		bread.position.y = y
-		y += 0.0165
-	if inside.has("salami"):
-		var discs := Node3D.new()
-		p.add_child(discs)
-		for i in 5:
-			var a := TAU * i / 5.0 + 0.3
-			Items.salami_disc(discs, Vector3(cos(a) * 0.041, y + (i % 2) * 0.0035, sin(a) * 0.036), 0.031).rotation = Vector3(0.03, i * 0.7, -0.05)
-		Items.bake(discs)
-		y += 0.0095
-	if inside.has("tyri"):
-		_piece(p, _cheese_mesh(), "cheese").position.y = y
-		y += 0.006
-	if inside.size() == 3:
-		_lid = Node3D.new()
-		p.add_child(_lid)
-		_piece(_lid, _bread_mesh(), "lid").scale = Vector3.ONE * size
-		_lid_at = Transform3D(Basis.from_euler(Vector3(0.025, -0.13, 0.02)), Vector3(-0.006, y, -0.006))
-		_lid.transform = _lid_at
-		_lid.visible = false
+		_like(bread, "bread_slice", 2.0324)
+		Dish._tag(p, "psomi")
+		y += Dish.TOAST_BREAD
+	var shut := y
+	for id in inside:
+		if id == "salami":
+			var discs := Node3D.new()
+			p.add_child(discs)
+			for i in 5:
+				var a := TAU * i / 5.0 + 0.3
+				Items.salami_disc(discs, Vector3(cos(a) * 0.041, y + (i % 2) * 0.0035, sin(a) * 0.036), 0.031).rotation = Vector3(0.03, i * 0.7, -0.05)
+			discs.set_meta("of", "")
+			if apart:
+				Dish._tag(discs, "salami")
+			else:
+				Items.bake(discs)
+				if y > shut:
+					_discs = discs
+			y += 0.0095
+			shut += 0.0095
+		elif id == "tyri":
+			var cheese := _piece(p, _cheese_mesh(), "cheese")
+			cheese.position.y = y
+			_like(cheese, "cheese_slice", 0.132)
+			Dish._tag(p, "tyri")
+			y += Dish.TOAST_CHEESE
+			shut += 0.006
+	if inside.has("psomi"):
+		var lid := Node3D.new()
+		p.add_child(lid)
+		var slice := _piece(lid, _bread_mesh(), "lid")
+		slice.scale = Vector3.ONE * size
+		_like(slice, "bread_slice", 2.0324)
+		lid.transform = Dish.LID_OPEN
+		Dish._tag(p, "psomi")
+		if not apart:
+			_lid = lid
+			_lid_at = Transform3D(Basis.from_euler(Vector3(0.025, -0.13, 0.02)), Vector3(-0.006, shut, -0.006))
+
+
+## Dieses Stück sieht roh so aus wie die Form `what` in der Hand und ist (in seinen eigenen Maßen) `wide` breit.
+func _like(m: MeshInstance3D, what: String, wide: float) -> void:
+	m.set_meta("like", what)
+	m.set_meta("wide", wide)
 
 
 func _piece(parent: Node3D, mesh: Mesh, mat: String) -> MeshInstance3D:
