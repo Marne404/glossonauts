@@ -187,8 +187,10 @@ func _ready() -> void:
 	books = Books.new()
 	add_child(books)
 	books.closed.connect(_recapture)
-	books.swap.connect(func(a: int, b: int): request("puzzle", [a, b]))
-	books.pick.connect(func(i: int): request("puzzle_pick", i))
+	books.puzzle.k = self
+	books.puzzle.swap.connect(func(a: int, b: int, piece: int): request("puzzle", [a, b, piece]))
+	books.puzzle.pick.connect(func(i: int): request("puzzle_pick", i))
+	books.puzzle.holding.connect(func(piece: int): if online_role != "": request("puzzle_hold", piece))
 	hud.hide_pick.connect(func(): request("hide", house.hide_game.is_empty()))
 	touch = TouchControls.new()
 	add_child(touch)
@@ -854,7 +856,6 @@ func house_changed(key: String) -> void:
 			_house_steps[key] = n
 	hud.set_hide(house.hide_text(), _hide_scores(), online_role != "client")
 	books.show_puzzle(house.puzzle)
-	house.rooms["living"].set_puzzle_picture(books.picture(house.puzzle))
 
 
 func _hide_scores() -> String:
@@ -990,8 +991,11 @@ func perform(who: int, action: String, value: Variant) -> void:
 			if who == my_id and typeof(value) == TYPE_BOOL:
 				house.set_hide(value)
 		"puzzle":
-			if value is Array and value.size() == 2:
-				house.puzzle_swap(who, int(value[0]), int(value[1]))
+			if value is Array and value.size() in [2, 3]:
+				house.puzzle_swap(who, int(value[0]), int(value[1]), int(value[2]) if value.size() == 3 else -1)
+		"puzzle_hold":
+			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
+				_event_all("puzzle_hold", Vector3.ZERO, "%d:%d" % [who, int(value)])
 		"puzzle_pick":
 			if typeof(value) in [TYPE_INT, TYPE_FLOAT]:
 				house.puzzle_pick(int(value))
@@ -2231,6 +2235,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 		"found":
 			sfx.play("done", Vector3.INF, 0.0)
 			_paper(at + Vector3(0, 0.3, 0))
+		"puzzle_hold":
+			house.puzzle_held(extra)
 
 
 ## Griechische Meldung unten auf dem Bildschirm: Hauptsatz und (kleiner) zweite Zeile. who = 0: an alle.
@@ -2962,7 +2968,7 @@ func _physics_process(delta: float) -> void:
 	hud.set_aim(kind in ["door", "source", "loose", "cutboard", "bowl", "player", "sink", "use"]
 		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))
-	hover_label.visible = word != ""
+	hover_label.visible = word != "" and not _blocked() and not books.puzzle.visible
 	if word == "":
 		_hover_obj = null
 		return
