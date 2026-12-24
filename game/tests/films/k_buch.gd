@@ -149,6 +149,7 @@ func _menu() -> void:
 		await tap(at(button(k.hud, "Παίζω")))
 	if finger:
 		# Bildschirm ohne Touchscreen: so tun, als wäre einer da
+		await f.wait(0.05)
 		k.touch.enabled = true
 		k.touch.shown = true
 		k._on_touch_mode(true)

@@ -38,6 +38,15 @@ holding.release(who)                           # früher loslassen
   Küche: BloxBits, dann KayKit/Kenney, in Farbe angeglichen
   (`tools/kitchen_packs.gd` → `assets/kitchen/`); selbst gebaut (`shapes.gd`) nur, was kein Paket zeigt. Umschalten: `OWN`/`OWN_ONLY` in `items.gd`. `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
 
+## Oberfläche
+- **Eine Bewegung für alle Fenster:** `ui_motion.gd` (`arrive(control, woher)`, `leave(control, wohin, danach)`, `fade`). Bewegt nur das Aussehen
+  (`offset_transform`, `modulate`), nie Lage oder Größe, und lässt sich mittendrin umkehren.
+- **Offen heißt `is_open`** (Buch/Puzzle, Garderobe), nicht `visible`: Beim Schließen darf man sofort weiterspielen, die Bewegung läuft noch aus.
+  `hud.menu.visible` ist der Schalter fürs Startmenü; Aussehen (`menu_look`) und Kameraflug (`menu_view.gd`) folgen ihm von selbst.
+- **Grammatikbuch:** `grammar_book.gd` (Bewegung, Finger), `book_page.gd` (Seiten, gezeichnet), `page.gdshader` (gebogenes Blatt). Weitere Verben: nur
+  eine Zeile in `Rooms.GRAMMAR`.
+- Film: `HUD=1 PART=menu|book|card|wardrobe|pause|all TOUCH=1 SIZE=1024x768 tools/film.sh k_buch`, Test: `tools/test.sh buch_test`.
+
 ## Regeln
 - Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
   Was die Klasse sehen soll, muss aus dem Zustand (`block()`) oder einem Ereignis (`_event_all`, `_act_all`) folgen.
