@@ -642,7 +642,9 @@ func _knife_at(j: Dictionary, kn: Dictionary, t: float) -> Transform3D:
 		var high := _knife_pose(j, cuts[0], top + wind, -0.3 if single else -0.22, 0.02)
 		if t < hit - down:
 			# erst muss die Hand am Griff sein, dann hebt sie es im Bogen herüber
-			var u := clampf((t - 0.13) / (hit - down - 0.13), 0.0, 1.0)
+			# (eine andere Figur braucht länger: sie beugt sich erst hin)
+			var wait := 0.13 if k.holding._own(j["who"]) else 0.24
+			var u := clampf((t - wait) / (hit - down - wait), 0.0, 1.0)
 			var e := smoothstep(0.0, 1.0, u)
 			var a: Transform3D = kn["from"]
 			var lift := sin(minf(u * 1.3, 1.0) * PI) * 0.07
