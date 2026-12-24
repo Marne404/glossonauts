@@ -166,7 +166,7 @@ func _flush(papers := true) -> void:
 	_wait = {}
 	_card_key = key
 	k.sfx.play("done", Vector3.INF, 0.0)
-	k.hud.celebrate(m["done"], sub, str(m["icon"]), _faces(key))
+	k.hud.celebrate(m["done"], sub, str(m["icon"]), faces(key))
 	k.house._show_wish(key)
 	if papers:
 		var scout: Scout = k.house.npcs[key]["scout"]
@@ -182,7 +182,7 @@ func _card_tick(delta: float) -> void:
 		return
 	_look_in = 0.2
 	if k.hud.celebrating():
-		k.hud.keep_clear(_faces(_card_key))
+		k.hud.keep_clear(faces(_card_key))
 		return
 	var key := _card_key
 	_card_key = ""
@@ -191,7 +191,7 @@ func _card_tick(delta: float) -> void:
 
 
 ## Wo auf dem Bildschirm Gesichter sind: die Figur des Raums und wer mitspielt
-func _faces(key: String) -> Array:
+func faces(key: String) -> Array:
 	var out := []
 	var cam: Camera3D = k.get_viewport().get_camera_3d()
 	if cam == null or k.house.here != key:
@@ -285,7 +285,7 @@ func _start_dish() -> void:
 	var here: bool = k.house.here == "kitchen"
 	if here:
 		k.sfx.play("done", Vector3.INF, 0.0)
-	k.hud.celebrate(k.recipe()["done"], _sub(), "dish_" + _dish_of, _faces("kitchen"))
+	k.hud.celebrate(k.recipe()["done"], _sub(), "dish_" + _dish_of, faces("kitchen"))
 	_card_key = "kitchen"
 	if not here and not k.world.visible:
 		return
@@ -344,8 +344,12 @@ func _throw(at: Vector3, count: int, lift: float) -> void:
 	ray.collision_mask = World.L_SOLID | World.L_SURFACE
 	_bits.clear()
 	for i in count:
-		# Landeplatz: rundherum, aber nie im Gericht, nie zwischen einem selbst und dem Gefeierten und nie dicht vor den Augen
+		var s := -1.0 if i % 2 == 0 else 1.0
+		var from := at + away * 0.22 + side * s * randf_range(0.2, 0.36) + Vector3(0, randf_range(-0.05, 0.12), 0)
+		# Landeplatz: rundherum, aber nie im Gericht, nie zwischen einem selbst und dem Gefeierten; auch der Weg dorthin führt nie dicht
+		# an den eigenen Augen vorbei (sonst weht ein Schnipsel riesengroß durchs Bild)
 		var land := Vector3.ZERO
+		var near := Vector2(from.x - eye.x, from.z - eye.z)
 		for n in 12:
 			var a := randf() * TAU
 			var r := randf_range(0.34, 0.8) if i % 5 < 3 else randf_range(0.8, 1.6)
@@ -356,10 +360,9 @@ func _throw(at: Vector3, count: int, lift: float) -> void:
 				land = Rooms.clamp_to_room(land, room, 0.25)
 			var d := land - eye
 			var ahead := d.dot(away)
-			if Vector2(land.x - at.x, land.z - at.z).length() > 0.3 and (ahead > dist + 0.1 or absf(d.dot(side)) > 0.38) and Vector2(d.x, d.z).length() > 1.1:
+			if Vector2(land.x - at.x, land.z - at.z).length() > 0.3 and (ahead > dist + 0.1 or absf(d.dot(side)) > 0.38) \
+					and Geometry2D.get_closest_point_to_segment(Vector2.ZERO, near, Vector2(d.x, d.z)).length() > minf(1.25, near.length() - 0.02):
 				break
-		var s := -1.0 if i % 2 == 0 else 1.0
-		var from := at + away * 0.22 + side * s * randf_range(0.2, 0.36) + Vector3(0, randf_range(-0.05, 0.12), 0)
 		var up := RISE * lift * randf_range(0.62, 1.0)
 		var sink := SINK * randf_range(0.8, 1.15)
 		ray.from = Vector3(land.x, from.y + 0.9, land.z)
