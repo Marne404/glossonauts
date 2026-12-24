@@ -205,7 +205,7 @@ func _cycle_row(col: VBoxContainer, title: String, key: String) -> Label:
 	line.add_child(t)
 	line.add_child(_arrow("‹", key, -1))
 	var w := UI.label("", 20, UI.INK, UI.display_font())
-	w.custom_minimum_size = Vector2(250, 0)
+	w.custom_minimum_size = Vector2(290, 0)   # auch das längste Wort schiebt den Pfeil nicht weg
 	w.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	w.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	line.add_child(w)
