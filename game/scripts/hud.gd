@@ -197,6 +197,8 @@ func set_tug(v: float, them: String) -> void:
 		return
 	if not tug_panel.visible:
 		tug_panel.visible = true
+		# oben: in der Mitte ziehen beide sichtbar am Ding
+		tug_panel.position.y = hide_panel.position.y + hide_panel.size.y + 8.0 if hide_panel.visible else 58.0
 		_fit_mid(tug_panel)
 		tug_bar.value = v
 		UI.pop(tug_panel, 1.1, 0.3)
@@ -505,7 +507,7 @@ func _build_hud() -> void:
 	hide_panel.visible = false
 	add_child(hide_panel)
 
-	# Tauziehen: Balken in der Mitte – rechts gewinne ich, links die andere Figur
+	# Tauziehen: Balken oben – rechts gewinne ich, links die andere Figur
 	var tv := VBoxContainer.new()
 	tv.add_theme_constant_override("separation", 4)
 	var tt := UI.sticker("Τράβα!", 40, UI.SUN)
@@ -528,9 +530,8 @@ func _build_hud() -> void:
 	tr.add_child(tug_name)
 	tv.add_child(tr)
 	tug_panel = UI.panel(tv, UI.card(UI.PAPER, 24, 14))
-	tug_panel.set_anchors_preset(Control.PRESET_CENTER)
+	tug_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	tug_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	tug_panel.offset_top = 60
 	tug_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tug_panel.visible = false
 	add_child(tug_panel)

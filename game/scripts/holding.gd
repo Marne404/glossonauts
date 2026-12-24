@@ -191,6 +191,11 @@ func _pose(who: int, delta: float) -> void:
 		var gd: Dictionary = guides.get("%d:%d" % [who, h], {})
 		if not gd.is_empty() and is_instance_valid(gd["node"]):
 			goals[h] = _guided(who, h, gd)
+		# zwischen zwei Spielern (geben, Tauziehen) und eigene Emotes: kitchen_fx/geben.gd
+		var between: Dictionary = k.geben.hand(who, h)
+		if not between.is_empty():
+			between["between"] = true
+			goals[h] = between
 	var uid := _in_hand(who)
 	if uid:
 		var it: Dictionary = k.items[uid]
@@ -200,7 +205,7 @@ func _pose(who: int, delta: float) -> void:
 		var m: float = it.get("m", 1.0)
 		var xf := node.global_transform
 		var list := [1, 0] if g["kind"] == "two" else [1]
-		if g["kind"] != "two" and not goals[1].is_empty() and goals[1]["key"] != node.get_instance_id():
+		if g["kind"] != "two" and not goals[1].is_empty() and not goals[1].has("between") and goals[1]["key"] != node.get_instance_id():
 			# rechts ist schon etwas anderes (das Messer): links hält das Ding fest
 			list = [0]
 		for h in list:
@@ -209,6 +214,7 @@ func _pose(who: int, delta: float) -> void:
 				goals[h]["key"] = uid
 				goals[h]["away"] = it["busy"] and it.get("wind", 0) == 0
 				goals[h]["fast"] = it.get("grab_t", 1.0) < TOUCH
+				goals[h]["keep"] = true
 	if swings.has(who) and not uid and goals[1].is_empty():
 		var sw: Dictionary = swings[who]
 		var g: Dictionary = sw["grip"]
@@ -236,7 +242,8 @@ func _pose(who: int, delta: float) -> void:
 			step = to.normalized() * clampf(to.length() - 0.4, 0.0, 0.33)
 	p["step"] = (p.get("step", Vector3.ZERO) as Vector3).lerp(step, 1.0 - exp(-9.0 * delta))
 	for h in 2:
-		scout.hand_goal[h] = {"pos": goals[h]["touch"], "w": 1.0, "open": goals[h].get("open", false)} if not goals[h].is_empty() else {}
+		scout.hand_goal[h] = {"pos": goals[h]["touch"], "w": 1.0, "open": goals[h].get("open", false),
+			"keep": goals[h].get("keep", false), "tight": k.geben.tight(who)} if not goals[h].is_empty() else {}
 
 
 ## Welches Ding hat `who` gerade in der Hand (gehalten, in Arbeit oder eben losgelassen)?

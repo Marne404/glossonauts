@@ -49,6 +49,15 @@ holding.release(who)                           # früher loslassen
   Küche: BloxBits, dann KayKit/Kenney, in Farbe angeglichen
   (`tools/kitchen_packs.gd` → `assets/kitchen/`); selbst gebaut (`shapes.gd`) nur, was kein Paket zeigt. Umschalten: `OWN`/`OWN_ONLY` in `items.gd`. `Items.bake()` macht aus vielen Teilen ein Mesh. **Texte und Schritte:** `rooms.gd`.
 
+## Zwischen den Spielern (`kitchen_fx/geben.gd`)
+- Geben, Tauziehen, Sieg, eigene Emotes, Gehen/Drehen/Schauen der anderen, Namen und Sätze über dem Kopf. Der Spielstand wechselt sofort
+  (`holder`), das Bild holt es nach: `item()` bewegt das Ding zwischen beiden, `hand()` sagt `holding.gd`, wohin jede Hand fasst. Fängt jemand
+  mit dem Ding etwas anderes an (busy, ablegen, werfen, weg), endet es von selbst.
+- Ereignisse `give` und `tugwin` („wer|wem|uid“); jeder Zug steckt im Zähler `tug["n"]` (im Zustand `tn`).
+- Andere Figuren: `peers[id]["pos"/"yaw"/"pitch"]` ist die letzte Meldung (Spielregeln), `["at"]` der geglättete Ort 0,13 s dahinter. Nie `scout.position`
+  setzen. `scout.extra` neigt den Körper zusätzlich, `hand_goal["keep"]` lässt das Gehaltene bei Emotes in Ruhe, `["tight"]` = Hand ohne Nachfedern am Ziel.
+- Ansehen: `PART=give,tug,away,peers,emotes,mine,walk,careless ITEMS=ladi tools/film.sh k_geben` (`HOLD=ladi`: Emotes mit etwas in der Hand).
+
 ## Regeln
 - Der Host entscheidet, alle anderen bekommen nur den Zustand. Eine Animation läuft auf jedem Gerät und ändert nie den Spielstand.
   Was die Klasse sehen soll, muss aus dem Zustand (`block()`) oder einem Ereignis (`_event_all`, `_act_all`) folgen.
