@@ -19,6 +19,7 @@ const Ing := preload("res://scripts/ingredients.gd")
 const Items := preload("res://scripts/items.gd")
 const Dish := preload("res://scripts/dish.gd")
 const World := preload("res://scripts/world.gd")
+const Ball := preload("res://scripts/ball.gd")
 const PlayerScript := preload("res://scripts/player.gd")
 const Net := preload("res://scripts/net.gd")
 const Hud := preload("res://scripts/hud.gd")
@@ -35,7 +36,7 @@ const Holding := preload("res://scripts/holding.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
-const VERSION := 2
+const VERSION := 3
 
 const CODE_CHARS := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const SYNC_INTERVAL := 0.1
@@ -1104,6 +1105,9 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 		return
 	var node: RigidBody3D = it["node"]
 	_tell(who, "Πετάω %s." % Ing.ITEMS[it["id"]]["acc"])
+	if Ing.ITEMS[it["id"]].get("bounces", false):
+		_throw_ball(who, uid, aim)
+		return
 	# Dicht vor einer Wand beginnt der Flug entsprechend früher
 	var from: Vector3 = holding.throw_from(who, holding._grip(it))
 	var eye := _player_pos(who) + Vector3(0, 1.5, 0)
@@ -1169,6 +1173,79 @@ func _throw(who: int, uid: int, aim: Vector3) -> void:
 		push = push.bounce(normal) * 0.6
 	tw.tween_callback(_landed.bind(who, uid, end, normal, speed, push))
 	house.thrown(who, it["id"])
+
+
+## Ein Ball hüpft weiter (ball.gd): Die ganze Bahn steht beim Wurf fest, alle bekommen sie und spielen sie selbst ab.
+func _throw_ball(who: int, uid: int, aim: Vector3) -> void:
+	var it: Dictionary = items[uid]
+	var exclude: Array[RID] = [(it["node"] as RigidBody3D).get_rid()]
+	if peers.has(who):
+		exclude.append((peers[who]["body"] as StaticBody3D).get_rid())
+	var ball := Ball.new()
+	var r := float(it["h"]) * 0.5
+	var from: Vector3 = holding.throw_from(who, holding._grip(it)) + Vector3(0, r, 0)
+	ball.plan(get_world_3d().direct_space_state, _player_pos(who) + Vector3(0, 1.2, 0), from, aim, r, exclude, house.catchers(it["id"]))
+	it["holder"] = 0
+	it["busy"] = true
+	it["on"] = 0
+	it["carrier"] = null
+	_event_all("throw", from, "%d|%s" % [who, ball.pack(uid)])
+	house.thrown(who, it["id"])
+
+
+## Bei allen: `who` holt aus (holding.gd bewegt den Ball so lange noch in der Hand), dann fliegt er los.
+func _start_ball(who: int, text: String) -> void:
+	var ball := Ball.new()
+	var uid := ball.unpack(text)
+	if uid == 0 or not items.has(uid):
+		return
+	var it: Dictionary = items[uid]
+	ball.wait = Holding.WIND
+	it["wind"] = who
+	it["fly"] = ball
+
+
+func _fly_ball(uid: int, delta: float) -> void:
+	var it: Dictionary = items[uid]
+	var ball: Ball = it["fly"]
+	var node: RigidBody3D = it["node"]
+	if ball.wait > 0.0:
+		ball.wait -= delta
+		if ball.wait > 0.0:
+			return
+		it["wind"] = 0
+		it["hand"] = 0
+		it["let_go"] = 0.0
+		ball.hand = node.global_transform * Vector3(0, ball.r * float(it.get("vs", 1.0)), 0)
+		ball.turn_from = node.global_basis.get_rotation_quaternion()
+		node.global_rotation = Vector3(0, node.global_rotation.y, 0)
+	var going := ball.step(delta) and int(it["holder"]) == 0
+	if int(it["holder"]) == 0:
+		node.global_position = ball.pos - Vector3(0, ball.r, 0)
+	if going:
+		(it["visual"] as Node3D).global_transform = ball.look(Quaternion(Vector3.UP, node.global_rotation.y))
+		if ball.bump > 0.7 and house.sees(ball.pos) and not house.fx_hides.has(it["id"]):
+			sfx.play("plop", ball.pos, 0.12, clampf(ball.bump - 6.0, -9.0, 0.0))
+	else:
+		it.erase("fly")
+		(it["visual"] as Node3D).transform = Transform3D()
+	if online_role == "client" or int(it["holder"]) != 0 or not it["busy"] and going:
+		return
+	if going:
+		# nach dem ersten Hüpfer kann man ihn schon fangen
+		if ball.seg > 0 and ball.segs[ball.seg][3] != Ball.STILL and ball.end_of(0) < ball.t:
+			it["busy"] = false
+			it["was_loose"] = true
+			_set_loose(it, true)
+		return
+	it["busy"] = false
+	it["was_loose"] = true
+	_set_loose(it, true)
+	var foot := node.global_position
+	var rest := _rest_point(uid, foot + Vector3(0, 0.3, 0), foot)
+	it["on"] = rest["on"]
+	if (rest["pos"] as Vector3).distance_to(foot) > 0.015 or rest["carrier"] != null:
+		_set_down(uid, rest, 0.25, 0.0)
 
 
 func _landed(who: int, uid: int, at: Vector3, normal: Vector3, speed: float, push := Vector3.ZERO) -> void:
@@ -2202,7 +2279,11 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 		"throw":
 			sfx.play("throw", at)
 			if extra != "":
-				holding.swing(int(extra), holding._in_hand(int(extra)))
+				# wer wirft; bei einem Ball dahinter seine ganze Bahn
+				var p := extra.split("|", true, 1)
+				holding.swing(int(p[0]), holding._in_hand(int(p[0])))
+				if p.size() > 1:
+					_start_ball(int(p[0]), p[1])
 		"land":
 			sfx.play("put", at)
 		"break":
@@ -2224,8 +2305,7 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 		"tick":
 			sfx.play("tap", at)
 		"apple":
-			sfx.play("plop", at)
-			_bits(at, Color(0.45, 0.7, 0.3), 10, 1.0)
+			house.tree.shake(extra)
 		"squeeze":
 			sfx.play("plop", at)
 		"found":
@@ -2817,6 +2897,8 @@ func _process(delta: float) -> void:
 	var sizzle := Vector3.INF
 	for uid in items:
 		var it: Dictionary = items[uid]
+		if it.has("fly"):
+			_fly_ball(uid, delta)
 		var held: bool = it["holder"] != 0 and not it["busy"]
 		if Ing.is_vessel(it["id"]):
 			_cook_fx(it)
@@ -2849,8 +2931,11 @@ func _process(delta: float) -> void:
 				holding.guide(tug["taker"], node, 0.1, {"grip": it["grip"], "pose": "over"})
 			if it["holder"] == my_id:
 				my_held = it["id"]
-		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) \
-			and not (house.fx_hides.has(it["id"]) and int(it["holder"]) == 0)
+		var elsewhere: bool = house.fx_hides.has(it["id"]) and int(it["holder"]) == 0
+		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) and not elsewhere
+		if loose:
+			# was eine Animation gerade woanders zeigt, lässt sich hier nicht anklicken
+			(it["node"] as RigidBody3D).collision_layer = 0 if elsewhere else 2
 
 	holding.hands(delta)
 	player.set_outside(house.here == "garden")
@@ -3114,7 +3199,9 @@ func _apply_snapshot(s: Dictionary) -> void:
 			var pos := _vec(e, 5)
 			var rot := _vec(e, 8)
 			var node: Node3D = it["node"]
-			if is_new:
+			if it.has("fly"):
+				pass   # fliegt hier schon auf seiner eigenen Bahn
+			elif is_new:
 				node.global_position = pos
 				node.global_rotation = rot
 			else:
