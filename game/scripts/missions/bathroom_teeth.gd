@@ -500,20 +500,11 @@ func _brushing(b: float, delta: float) -> void:
 			k.sfx.play("shake", _contact, 0.12, -5.0)
 	# über das Becken beugen
 	var lean := smoothstep(T_TURN + 0.15, T_SPIT - 0.05, b) * (1.0 - smoothstep(T_UP - 0.08, T_UP + 0.12, b))
-	_lean("cx", -0.42 * lean)
-	_lean("hx", -0.22 * lean)
+	scout.bow = Vector3(-0.42 * lean, 0, 0)
 	if prop != null:
 		_style_paste(prop, 1.0 - smoothstep(0.1, 0.8, b))
 		(prop.get_child(prop.get_child_count() - 1) as Node3D).visible = b < 0.8
 	_spitting(b - T_SPIT)
-
-
-## Oberkörper weiter beugen, als die Haltung es tut: die Feder dorthin stellen, zurück schwingt sie von selbst
-func _lean(spring: String, x: float) -> void:
-	if x < -0.001:
-		var s: Vector2 = scout._springs.get(spring, Vector2.ZERO)
-		if s.x > x:
-			scout._springs[spring] = Vector2(x, 0.0)
 
 
 func _puff(i: int, w: float) -> void:
@@ -566,6 +557,7 @@ func _tick_puddle() -> void:
 
 ## Saubere Zähne: breites Lächeln, zwei kleine Funken, dann der Jubel; das Lächeln bleibt
 func _smile(f: float) -> void:
+	scout.bow = Vector3.ZERO
 	_foam_w = 0.0
 	_foam.visible = false
 	_bubbles.emitting = false
