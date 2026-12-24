@@ -133,7 +133,7 @@ func hand(who: int, h: int) -> Dictionary:
 				_dir(w["win"], who), "tug", 0.1, 0.05)
 	if who == k.my_id and _own != "":
 		return _own_hand(h)
-	return {}
+	return NONE
 
 
 ## Emote: bei den anderen macht es die Figur, ich sehe meine eigenen Hände.
@@ -302,7 +302,7 @@ func _signs(p: Dictionary, s: Scout, delta: float) -> void:
 	var far := clampf(deep / 3.2, 0.34, 2.4)
 	var line := 0.21 * far
 	var top := local.y + (line * 1.5 if talks else 0.08 * far)
-	var down := clampf(top - 0.92 * deep * tan(deg_to_rad(cam.fov) * 0.5), 0.0, 0.7)
+	var down := clampf(top - 0.83 * deep * tan(deg_to_rad(cam.fov) * 0.5), 0.0, 0.7)
 	p["down"] = lerpf(p["down"], down, 1.0 - exp(-9.0 * delta)) if delta > 0.0 else down
 	var at := head - cam.global_basis.y * float(p["down"])
 	tag.global_position = at
