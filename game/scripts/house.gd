@@ -37,6 +37,8 @@ const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
 ## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
 const TALK_AFTER := 1500
+## Hauswand zum Garten im Browser (siehe _calm_outside)
+const OUTSIDE_TINT := Color(0.84, 0.82, 0.78)
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
 const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
@@ -181,11 +183,54 @@ func _wall_piece(model: String, x: float, z: float, yaw: float, who: Array, wide
 	var n := _model(R + model + ".gltf", Vector3(x, 0, z), yaw, Vector3(wide, 1, 1))
 	_retex(n, load(R + "room_texture.png"))
 	_walls.append([n, who])
+	if who.has("garden"):
+		for m in n.find_children("*", "MeshInstance3D", true, false):
+			_calm_outside(m)
 	return n
 
 
 func _post(x: float, z: float, who: Array) -> void:
-	_walls.append([Items.box(self, Vector3(0.51, 4.0, 0.51), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91)), who])
+	var box := Items.box(self, Vector3(0.51, 4.0, 0.51), Vector3(x, 2.0, z), Color(0.98, 0.96, 0.91))
+	_walls.append([box, who])
+	if who.has("garden"):
+		_calm_outside(box)
+
+
+## Hauswand zum Garten: In der Sonne brennt das Weiß im Browser aus (man sieht weder Leisten noch Schatten). Die Flächen nach
+## draußen bekommen deshalb ein ruhigeres Weiß; innen bleibt die Wand, wie sie ist.
+func _calm_outside(mi: MeshInstance3D) -> void:
+	if not World.is_web_look():
+		return
+	var out := ArrayMesh.new()
+	var turn := mi.global_basis
+	var mats: Array = []
+	for i in mi.mesh.get_surface_count():
+		var mat := mi.get_active_material(i) as BaseMaterial3D
+		var arrays := mi.mesh.surface_get_arrays(i)
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var index: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		if index.is_empty():
+			index = PackedInt32Array(range(normals.size()))
+		var sides := [PackedInt32Array(), PackedInt32Array()]
+		for t in range(0, index.size(), 3):
+			var n := turn * (normals[index[t]] + normals[index[t + 1]] + normals[index[t + 2]])
+			var side := 1 if n.normalized().z > 0.3 else 0
+			for j in 3:
+				(sides[side] as PackedInt32Array).append(index[t + j])
+		for side in 2:
+			if (sides[side] as PackedInt32Array).is_empty():
+				continue
+			arrays[Mesh.ARRAY_INDEX] = sides[side]
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			var m := mat
+			if side == 1:
+				m = mat.duplicate() as BaseMaterial3D
+				m.albedo_color = mat.albedo_color * OUTSIDE_TINT
+			mats.append(m)
+	mi.mesh = out
+	mi.material_override = null
+	for i in mats.size():
+		mi.set_surface_override_material(i, mats[i])
 
 
 ## Wand mit Türöffnung (1,6 m breit bei `door`, 2,8 m hoch) von a bis b; flat: sie läuft in x-Richtung.
@@ -303,7 +348,7 @@ func _make_npc(key: String) -> void:
 	# Sprechblase: der Wunsch steht über dem Kopf, bis er erfüllt ist
 	var wish := label(holder, "", Vector3(0, 2.2, 0), 0.0032)
 	wish.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	wish.width = 760.0
+	wish.width = 940.0
 	wish.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	var body := solid(holder, Vector3(0.75, 1.6, 0.6), Vector3(0, 0.8, 0), "use", L_PEER)
 	body.set_meta("id", "npc")

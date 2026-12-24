@@ -752,7 +752,7 @@ func _garden() -> void:
 	# Steinplatten von der Tür zum Baum
 	for i in 6:
 		var stone := Items.mesh(self, Mesh3.blob(Vector3(0.37 - 0.03 * (i % 2), 0.05, 0.28 + 0.03 * (i % 3)), 2.8, 8, 20),
-			Vector3(2.0 + sin(i * 1.3) * 0.25 + i * 0.22, -0.005, -4.7 + i * 0.85), Color(0.72, 0.68, 0.62) * (0.8 if web else 1.0))
+			Vector3(2.0 + sin(i * 1.3) * 0.25 + i * 0.22, -0.005, -4.7 + i * 0.85), Color(0.72, 0.68, 0.62) * (0.7 if web else 1.0))
 		stone.rotation.y = i * 0.7
 		stone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Zaun: je Feld ein Pfosten mit zwei Latten; am Ende jeder Reihe steht der Pfosten der nächsten
