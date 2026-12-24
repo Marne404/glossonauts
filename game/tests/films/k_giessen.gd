@@ -1,6 +1,7 @@
 extends RefCounted
 ## Gießen: Öl in den Salat, Öl in die Pfanne, Soße auf die Pizza, Essig (kommt in keinem Rezept vor: direkt aufgerufen).
 ## PART=salad,pan,pizza,vinegar  PEER=1: eine andere Figur gießt, die Kamera steht daneben. VIEW=close: Kamera dicht am Gefäß.
+## PART=client: wie es bei einem Schüler ankommt, wenn die Lehrkraft gießt (nur Zustand und Ereignis, alle 0,1 s).
 ## PART=mess: so, wie ein Kind es stört (gleich das Nächste nehmen, weglaufen, Rezept wechseln, von vorn, Figur geht weg).
 
 var f
@@ -77,7 +78,7 @@ func run(film) -> void:
 		var item := "ladi"
 		var into := 0
 		match part:
-			"salad", "mess":
+			"salad", "mess", "client":
 				k._set_recipe(0)
 				ready(4)
 				stand(table[0], table[1])
@@ -103,6 +104,9 @@ func run(film) -> void:
 		if not started:
 			started = true
 			f.start()
+		if part == "client":
+			await client()
+			continue
 		await act("take", item, part + ": nehmen", 0.8)
 		if part == "mess":
 			await mess()
@@ -168,3 +172,36 @@ func left(how: String) -> void:
 	var bottles: Array = f.k.items.values().filter(func(it): return it.get("to_bowl", false))
 	if not fx.is_empty() or not bottles.is_empty():
 		print("FILM_ERROR nach „%s“ übrig: %d Effekte, %d Flaschen" % [how, fx.size(), bottles.size()])
+
+
+func client() -> void:
+	var k = f.k
+	k._peer(1)
+	k.peers[1]["pos"] = Vector3(0.1, 0, 1.75)
+	var snap: Dictionary = k._snapshot()
+	k.online_role = "client"
+	k.my_id = 2
+	snap["p"] = [[1, 0.1, 0, 1.75, 0.08]]
+	f.cam(Vector3(1.5, 1.6, 0.9), Vector3(0.1, 0.95, 1.1), 45.0)
+	f.mark("bei einem Schueler")
+	var uid := 900
+	var held := [uid, "ladi", false, 1, false, 0, 0, 0, 0, 0, 0, 0]
+	snap["i"] = [held]
+	for i in 32:
+		if i == 8:
+			k._on_message(1, {"ev": ["giessen", 0.0, 0.8, 0.5, "1|%d" % uid]})
+			# ab hier meldet der Host eine Flasche in Arbeit (Ort absichtlich falsch: er darf hier nicht stören)
+			snap["i"] = [[uid, "ladi", false, 0, true, 0.5, 2.0, 0.5, 0, 0, 0, 0]]
+		if i == 26:
+			snap["done"] = snap["done"] + [["ladi", 1]]
+		if i == 31:
+			snap["i"] = []
+		if i % 2 == 0 or i > 24:
+			k._on_message(1, {"s": snap.duplicate(true)})
+		await f.wait(0.1)
+	await f.wait(0.6)
+	left("client")
+	if k.items.has(uid):
+		print("FILM_ERROR Flasche ist beim Schüler noch da")
+	k.online_role = ""
+	k.my_id = 1

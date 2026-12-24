@@ -24,6 +24,15 @@ const IN_HAND := 1.98
 const HOME := 2.5
 ## So hoch steht die Öffnung über dem, worauf es fließt
 const HEIGHT := 0.19
+## Eine Figur hat kurze Arme: tiefer gießen, etwas langsamer hinüberheben (sie muss erst herantreten)
+const HEIGHT_PEER := 0.15
+const LIFT_PEER := 0.6
+## … und nie weiter weg halten, als ihr Arm (mit Vorbeugen) reicht; der Strahl fließt dann im Bogen hinüber
+const ARM_PEER := 0.46
+## So lange fällt es etwa: ab dann kreist der Strahl
+const FALL := 0.17
+## Windungen der Soßenspirale
+const TURNS := 1.3
 const SPEED := 0.3
 const G := 9.8
 ## Weiter weg lässt die Hand los
@@ -160,7 +169,7 @@ func _begin(who: int, uid: int, at: Vector3) -> void:
 	var top := _top()
 	_mouth = Vector3(0, float(_it["h"]), 0) + _upright.inverse() * _lean * top * float(_look["lip"])
 	_hold = g.duplicate()
-	k.holding.guide_item(who, uid, IN_HAND + 0.12, {"grip": _hold, "step": maxf(0.33, _spot.distance_to(k._player_pos(who) + Vector3(0, _spot.y, 0)) - 1.0)})
+	k.holding.guide_item(who, uid, IN_HAND + 0.12, {"grip": _hold, "step": maxf(0.33, _spot.distance_to(k._player_pos(who) + Vector3(0, _spot.y, 0)) - 0.82)})
 	_pair = _materials()
 	_stream = _part(self, _tube, _pair[0])
 	_stream.custom_aabb = AABB(Vector3(-0.5, -0.7, -0.5), Vector3(1, 1, 1))
@@ -187,6 +196,8 @@ func _begin(who: int, uid: int, at: Vector3) -> void:
 		m.set_shader_parameter("grow", 0.0)
 		m.set_shader_parameter("bump", 0.012 if pan else 0.03)
 		m.set_shader_parameter("start", _angle0())
+		m.set_shader_parameter("turns", TURNS)
+		m.set_shader_parameter("gloss", 0.55 if pan else 0.3)
 	else:
 		var y := _dish_y()
 		for i in 8:
@@ -264,8 +275,8 @@ func _drop_mat(film := false) -> StandardMaterial3D:
 	var key := _id + ("|" if film else "")
 	if not _plain.has(key):
 		var m := Items.mat(_look["film" if film else "color"])
-		m.roughness = 0.08
-		m.metallic_specular = 0.8
+		m.roughness = 0.08 if film else 0.2
+		m.metallic_specular = 0.8 if film else 0.45
 		_plain[key] = m
 	return _plain[key]
 
@@ -341,7 +352,7 @@ func _process(delta: float) -> void:
 			if _leg_t > 0.6:
 				queue_free()
 	if _who != k.my_id:
-		_grip = (k.holding._grip(_it)["at"] as Vector3) * lerpf(1.0, 0.35, _ease(_t / LIFT) * (1.0 - _ease(inverse_lerp(BACK, BACK + 0.25, _t)))) if _leg < 2 else _grip
+		_grip = (k.holding._grip(_it)["at"] as Vector3) * lerpf(1.0, 0.15, _ease(_t / LIFT) * (1.0 - _ease(inverse_lerp(BACK, BACK + 0.25, _t)))) if _leg < 2 else _grip
 		_hold["at"] = _grip
 	_flow()
 	if not _arrived and _t >= ARRIVE:
@@ -354,21 +365,25 @@ func _process(delta: float) -> void:
 func _pour_pose() -> void:
 	# erst ein wenig zurück (Schwung holen), dann über den Punkt, an dem es fließt, und langsam weiter, weil die Flasche leerer wird
 	var tilt := -0.12 * sin(clampf(_t / 0.22, 0.0, 1.0) * PI)
-	tilt += 1.72 * _ease(inverse_lerp(0.14, FLOW + 0.06, _t)) + 0.3 * clampf(inverse_lerp(FLOW, _until, _t), 0.0, 1.0)
-	var base := _q0.slerp(_upright, _ease(_t / LIFT))
+	tilt += 1.72 * _ease(inverse_lerp(0.14, FLOW + 0.06, _t)) + (0.3 if _who == k.my_id else 0.1) * clampf(inverse_lerp(FLOW, _until, _t), 0.0, 1.0)
+	var lift := LIFT if _who == k.my_id else LIFT_PEER
+	var base := _q0.slerp(_upright, _ease(_t / lift))
 	var axis := Vector3.UP.cross(_lean).normalized()
 	var q := Quaternion(axis, tilt) * base
 	var hold := Quaternion(axis, maxf(tilt, 1.66)) * base
 	var goal := _mouth_goal() - hold * (_mouth - _grip)
-	var e := _ease(_t / LIFT)
+	var e := _ease(_t / lift)
 	var g := _g0.lerp(goal, e) + Vector3(0, sin(e * PI) * 0.05, 0)
+	if k.peers.has(_who):
+		var shoulder: Vector3 = k.holding._shoulder(_who)
+		g = shoulder + (g - shoulder).limit_length(ARM_PEER)
 	_node.global_transform = Transform3D(Basis(q), g - q * _grip)
 
 
 ## Wo die Öffnung gerade stehen soll: so, dass der Strahl dort ankommt, wo _path() es will.
 func _mouth_goal() -> Vector3:
 	var c := _centre()
-	var h := HEIGHT
+	var h := HEIGHT if _who == k.my_id else HEIGHT_PEER
 	var v := _lean * SPEED * 0.95
 	var down := SPEED * 0.3
 	_fall = (-down + sqrt(down * down + 2.0 * G * h)) / G
@@ -383,12 +398,12 @@ func _swing() -> float:
 
 
 func _spin() -> float:
-	return {"dish": 9.0, "tigani": 5.0, "tapsi": TAU * 1.6 / (STOP_SAUCE - FLOW)}[_kind]
+	return {"dish": 10.0, "tigani": 5.0, "tapsi": TAU * TURNS / (STOP_SAUCE - FLOW - FALL)}[_kind]
 
 
 ## Weg des Auftreffpunkts um die Mitte (x, z)
 func _path(t: float) -> Vector2:
-	var u := clampf(inverse_lerp(FLOW, _until, t), 0.0, 1.0)
+	var u := clampf(inverse_lerp(FLOW + FALL, _until, t), 0.0, 1.0)
 	var r := 0.0
 	match _kind:
 		"tapsi":
@@ -397,7 +412,7 @@ func _path(t: float) -> Vector2:
 			r = 0.018 * smoothstep(0.0, 0.3, u)
 		_:
 			r = 0.082 * smoothstep(0.12, 0.45, u)
-	return Vector2.from_angle(_angle0() + _spin() * u * (_until - FLOW)) * r
+	return Vector2.from_angle(_angle0() + _spin() * u * (_until - FLOW - FALL)) * r
 
 
 func _centre() -> Vector3:
@@ -475,7 +490,6 @@ func _flow() -> void:
 	var m: ShaderMaterial = _pair[0]
 	if on:
 		_last = _node.global_transform * _mouth
-		_cut_v = (_node.global_basis * Vector3.UP * 0.6 + _lean * 0.4) * SPEED
 		if not _sounded:
 			_sounded = true
 			k.sfx.play("pour", _last)
@@ -488,7 +502,14 @@ func _flow() -> void:
 		var acc := Vector3(0, -G, 0) + Vector3(p.x, 0, p.y) / _swing() * w * w
 		# wann er unten ist: aus der echten Höhe der Öffnung
 		var h := maxf(_last.y - _ground(p.length()), 0.02)
-		_fall = (_cut_v.y + sqrt(_cut_v.y * _cut_v.y + 2.0 * G * h)) / G
+		if on:
+			_cut_v.y = -SPEED * 0.3
+			_fall = (_cut_v.y + sqrt(_cut_v.y * _cut_v.y + 2.0 * G * h)) / G
+			# so schnell nach vorn, dass es dort landet, wo es hin soll
+			var c := _centre()
+			var v := Vector3(c.x + p.x - _last.x, 0, c.z + p.y - _last.z) / _fall - Vector3(acc.x, 0, acc.z) * 0.5 * _fall
+			v = v.limit_length(1.0)
+			_cut_v = Vector3(v.x, _cut_v.y, v.z)
 		var head := minf(_t - FLOW, _fall)
 		m.set_shader_parameter("v0", _cut_v)
 		m.set_shader_parameter("acc", acc)
@@ -522,7 +543,7 @@ func _spread() -> void:
 		if _film.visible:
 			var m: ShaderMaterial = _pair[1]
 			var at := _film.to_local(_landing)
-			m.set_shader_parameter("grow", clampf((_t - FLOW - _fall) / (_until - FLOW), 0.0, 1.35) if _kind == "tapsi" else sqrt(u) * (1.0 - _fade))
+			m.set_shader_parameter("grow", clampf(inverse_lerp(FLOW + FALL, _until, _t if _stop == _until else minf(_t, _stop)), 0.0, 1.45) if _kind == "tapsi" else sqrt(u) * (1.0 - _fade))
 			if _t < _stop + _fall:
 				m.set_shader_parameter("drop", Vector2(at.x, at.z))
 			m.set_shader_parameter("ripple", smoothstep(0.0, 0.1, u) * (1.0 - smoothstep(STOP, STOP + 0.4, _t)))
@@ -532,9 +553,9 @@ func _spread() -> void:
 		var b := _blobs[i]
 		var born := 0.0
 		if i < 7:
-			var turn := _spin() * (STOP - FLOW)
+			var turn := _spin() * (STOP - FLOW - FALL)
 			born = fposmod(i * 0.898 + 0.3 - _angle0(), TAU) / turn
-			if born < 0.27:
+			if born < 0.2:
 				born += TAU / turn
 		var s := _ease((u - minf(born, 0.88)) / 0.12) * (1.0 - _fade)
 		b.visible = s > 0.0 and not there

@@ -13,6 +13,7 @@ uniform vec2 drop = vec2(0.0);      // hier kommt der Strahl an (Anteil des Radi
 uniform float ripple = 0.0;
 uniform float time = 0.0;
 uniform float bump = 0.05;
+uniform float gloss = 0.5;
 
 varying vec2 at;
 
@@ -59,7 +60,7 @@ void fragment() {
 	NORMAL = normalize(abs(det) * NORMAL - grad);
 	ALBEDO = color.rgb;
 	ALPHA = color.a;
-	ROUGHNESS = 0.2;
-	SPECULAR = 0.5;
+	ROUGHNESS = 0.45 - gloss * 0.45;
+	SPECULAR = gloss;
 	EMISSION = color.rgb * 0.2;
 }

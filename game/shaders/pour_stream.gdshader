@@ -31,7 +31,7 @@ void vertex() {
 void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
 	ALBEDO = color * (1.0 - 0.3 * rim);
-	ROUGHNESS = 0.12;
-	SPECULAR = 0.8;
+	ROUGHNESS = 0.16;
+	SPECULAR = 0.5;
 	EMISSION = color * 0.22;
 }
