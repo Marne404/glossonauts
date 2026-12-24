@@ -743,7 +743,10 @@ func _put_down_at(hit: Dictionary) -> void:
 			player.reach(hit.position)
 			request("player", hit.collider.get_meta("peer"))
 		_:
-			if kind == "use" and str(hit.collider.get_meta("id", "")) in ["npc", "dogbowl", "soil", "flowers", "basin", "shower"]:
+			var id := str(hit.collider.get_meta("id", ""))
+			# mit der leeren Kanne gibt es am Beet nichts zu gießen: dort will man sie nur loswerden
+			var empty: bool = id in ["soil", "flowers"] and int(house.state["garden"]["can"]) == 0 and items.get(held_by(my_id), {}).get("id", "") == "potistiri"
+			if kind == "use" and not empty and id in ["npc", "dogbowl", "soil", "flowers", "basin", "shower"]:
 				_interact(hit)
 				return
 			player.reach(hit.position)
@@ -1436,6 +1439,11 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 	var rest := _rest_point(uid, _player_pos(who) + Vector3(0, 1.6, 0), point)
 	if it["h"] > float(rest["max_h"]):
 		_nope(who, "Δεν χωράει στο συρτάρι.")
+		return
+	# Kissen aufs Sofa gelegt statt angeklickt: zählt genauso
+	var asked: String = house.wanted_at(it["id"], rest["pos"])
+	if asked != "":
+		house.use(who, asked)
 		return
 	# Pfanne oder Blech auf dem Kochfeld bzw. im Ofen: rückt auf die Platte bzw. in die Mitte
 	var station := World.station_at(rest["pos"]) if Ing.is_vessel(it["id"]) else ""

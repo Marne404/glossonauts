@@ -199,6 +199,33 @@ func _init() -> void:
 	check("Wechsel mitten in der Übergabe verstellt nichts (Kissen %d, Schritte %s)" % [h.state["living"]["cushion"], h.steps["living"]],
 		int(h.state["living"]["cushion"]) == 0 and h.steps["living"].is_empty())
 
+	# --- Mit dem Ablegen-Knopf hingelegt statt angeklickt: zählt genauso
+	for c in [["living", 1, "maxilari", "sofa", Vector3(0.6, 0.1, -0.2)], ["bedroom", 2, "kouverta_y", "bed", Vector3(0.3, 0.2, 0.2)],
+			["bedroom", 2, "maxilari_y", "bed", Vector3(-0.6, 0.2, 0.2)], ["garden", 4, "trofi", "dogbowl", Vector3.ZERO]]:
+		await hold("")
+		if c[2] != "maxilari_y":
+			k.request("mission", [c[0], c[1]])
+		k.player.global_position = Rooms.center(c[0])
+		await wait(0.4)
+		await hold(c[2])
+		await wait(0.2)
+		stand_at(c[0], c[3])
+		var at: Vector3 = h._place_of(c[0], c[3]) + c[4]
+		var before: int = h.steps[c[0]].size()
+		k.request("place", [at.x, at.y, at.z])
+		await wait(1.6)
+		check("%s auf %s abgelegt zählt" % [c[2], c[3]], h.steps[c[0]].size() == before + 1)
+	# ohne passenden Auftrag bleibt es einfach liegen
+	k.request("mission", ["living", 3])
+	k.player.global_position = Rooms.center("living")
+	await wait(0.4)
+	await hold("maxilari")
+	stand_at("living", "sofa")
+	var seat: Vector3 = h._place_of("living", "sofa")
+	k.request("place", [seat.x, seat.y + 0.1, seat.z - 0.2])
+	await wait(1.0)
+	check("ohne Auftrag liegt das Kissen auf dem Sofa", h.steps["living"].is_empty() and k.items.values().any(func(it): return it["id"] == "maxilari" and it["holder"] == 0))
+
 	# --- Zu früh und falsch
 	await hold("")
 	k.request("mission", ["bathroom", 0])

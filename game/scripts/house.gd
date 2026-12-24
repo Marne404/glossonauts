@@ -1110,6 +1110,26 @@ func use_item(who: int, target_id: String) -> bool:
 	return true
 
 
+## Will der Auftrag genau dieses Ding genau dort haben, wo man es gerade ablegt (Decke aufs Bett, Futter in den Napf)? „raum/ding“ oder ""
+func wanted_at(id: String, at: Vector3) -> String:
+	var key := str(Ing.ITEMS[id].get("room", ""))
+	if not rooms.has(key) or finished[key]:
+		return ""
+	var step: Dictionary = current(key)["steps"][maxi(_current_step(key), 0)]
+	if step["do"] != "use" or not step.get("item_to", "") in ["home", "npc"] or not Rooms.step_items(step).has(id):
+		return ""
+	for what in Rooms.step_things(step):
+		if not rooms[key].things.has(what):
+			continue
+		for c in (rooms[key].things[what] as Node).get_children():
+			if c is CollisionShape3D and (c as CollisionShape3D).shape is BoxShape3D:
+				var half: Vector3 = ((c as CollisionShape3D).shape as BoxShape3D).size * 0.5 + Vector3(0.05, 0.3, 0.05)
+				var p := ((c as CollisionShape3D).to_local(at) / half).abs()
+				if p.x < 1.0 and p.y < 1.0 and p.z < 1.0:
+					return "%s/%s" % [key, what]
+	return ""
+
+
 ## Wo Figuren stehen, die dieses geworfene Ding fangen wollen (ihr Auftrag heißt: werfen)
 func catchers(id: String) -> Array:
 	var out := []
