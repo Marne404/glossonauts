@@ -553,20 +553,28 @@ func _move_tug(it: Dictionary, node: Node3D) -> void:
 	var s: float = it.get("vs", 1.0)
 	var size: Vector3 = k.holding._grip(it)["size"]
 	# der Länge nach zwischen beiden: jeder hat ein Ende
-	var axis := Vector3.UP
 	var from: Transform3D = tug["start"]
+	var longest := maxf(size.x, size.z)
+	var tall := size.y > longest * 1.5
+	var l := from.basis.y if tall else (from.basis.x if size.x >= size.z else from.basis.z)
+	var along := dir * (1.0 if l.dot(dir) >= 0.0 else -1.0)
+	if tall or longest > maxf(minf(size.x, size.z), size.y) * 1.6:
+		# mir nicht mit dem Ende ins Gesicht: das ferne Ende zeigt nach oben, so erkennt man es
+		var mine := _own_body(tug["holder"])
+		if mine or _own_body(tug["taker"]):
+			along = ((dir if mine else -dir) * 0.6 + Vector3.UP * (0.85 if tall else 0.4)).normalized()
+		elif tall:
+			along = (along * 0.86 + Vector3.UP * 0.5).normalized()
+	var side := along.cross(dir.cross(Vector3.UP)).normalized()
+	if side.y < 0.0:
+		side = -side
 	var b: Basis
-	if size.y > maxf(size.x, size.z) * 1.5:
-		var sd := signf(from.basis.y.dot(dir))
-		var y := (dir * (sd if sd != 0.0 else 1.0) * 0.86 + Vector3.UP * 0.5).normalized()
-		var x := y.cross(dir.cross(Vector3.UP)).normalized()
-		b = Basis(x, y, x.cross(y))
+	if tall:
+		b = Basis(side, along, side.cross(along))
 	elif size.x >= size.z:
-		var x := dir * (1.0 if from.basis.x.dot(dir) >= 0.0 else -1.0)
-		b = Basis(x, axis, x.cross(axis))
+		b = Basis(along, side, along.cross(side))
 	else:
-		var z := dir * (1.0 if from.basis.z.dot(dir) >= 0.0 else -1.0)
-		b = Basis(axis.cross(z), axis, z)
+		b = Basis(side.cross(along), side, along)
 	var t: float = tug["t"]
 	var strain: float = float(tug["force"][0]) + float(tug["force"][1])
 	var wob := Basis(dir, sin(t * 19.0) * 0.07 * (0.4 + strain)) * Basis(dir.cross(Vector3.UP).normalized(), sin(t * 13.0) * 0.05 - float(tug["v"]) * 0.03)
