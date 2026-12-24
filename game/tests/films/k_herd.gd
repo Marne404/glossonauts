@@ -1,6 +1,7 @@
 extends RefCounted
 ## Kochen am Herd: Pfanne hinstellen, Schalter, garen, fertig, ausschalten.
 ## PART=toast|fries|early (zu früh hochgenommen, zurückgestellt, Schalter vergessen)|wild (leer, falsches Rezept, von vorn)
+## PART=client: dasselbe auf dem Gerät einer Mitspielerin (Zustände des Hosts aufgezeichnet und als Netzmeldungen wieder eingespielt)
 ## VIEW=close: nah an der Pfanne. PEER=1: eine andere Figur macht es, die Kamera steht daneben. BURNER=0..2
 
 var f
@@ -39,6 +40,8 @@ func run(film) -> void:
 			await early()
 		"wild":
 			await wild()
+		"client":
+			await client()
 		_:
 			await cook(1, ["psomi", "tyri", "salami"])
 
@@ -134,3 +137,27 @@ func wild() -> void:
 	f.mark("von vorn")
 	k.reset()
 	await f.wait(2.0)
+
+
+func client() -> void:
+	var tape := []
+	var going := [true]
+	var record := func():
+		while going[0]:
+			tape.append(JSON.stringify(k._snapshot()))
+			await f.wait(k.SYNC_INTERVAL)
+	record.call()
+	await cook(1, ["psomi", "tyri", "salami"])
+	going[0] = false
+	k.reset()
+	await f.wait(3.5)
+	k.online_role = "client"
+	k.my_id = 2
+	f.cam(spot + Vector3(-0.75, 0.75, 0.35), spot + Vector3(0, 0.08, 0.1), 50.0)
+	f.start()
+	f.mark("als Mitspielerin")
+	for s in tape:
+		k._apply_snapshot(JSON.parse_string(s))
+		await f.wait(k.SYNC_INTERVAL)
+	k.online_role = ""
+	k.my_id = 1
