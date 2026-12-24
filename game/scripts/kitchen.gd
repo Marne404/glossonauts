@@ -39,6 +39,7 @@ const DoorsFx := preload("res://scripts/kitchen_fx/tueren.gd")
 const AimWord := preload("res://scripts/kitchen_fx/wort.gd")
 const Ofen := preload("res://scripts/kitchen_fx/ofen.gd")
 const Herd := preload("res://scripts/kitchen_fx/herd.gd")
+const Giessen := preload("res://scripts/kitchen_fx/giessen.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 
@@ -59,8 +60,6 @@ const THROW_LIFT := 1.2
 const BREAKABLE := ["piato", "bol"]
 const BREAK_SPEED := 5.2
 const BREAK_SPEED_WALL := 3.5
-## So hoch über dem Gefäß steht beim Gießen die Öffnung von Flasche oder Streuer
-const POUR_HEIGHT := 0.17
 ## Kollisionsebene der anderen Figuren (nur zum Anklicken)
 const PEER_LAYER := 32
 ## Tauziehen um ein Ding: So viel bringt ein Zug, so lange dauert es höchstens (s)
@@ -234,6 +233,7 @@ func _ready() -> void:
 	for layer in [hud, wardrobe, books]:
 		for b in layer.find_children("*", "BaseButton", true, false):
 			(b as BaseButton).pressed.connect(sfx.play.bind("ui"))
+	Giessen.warm(self)
 	house = House.new()
 	house.k = self
 	add_child(house)
@@ -590,8 +590,6 @@ func _on_message(from: int, data: Dictionary) -> void:
 			_refresh_steps()
 		elif data.has("emote") and data["emote"] is Array and data["emote"].size() == 2:
 			_show_emote(int(data["emote"][0]), str(data["emote"][1]), int(data.get("to", 0)))
-		elif data.has("fx") and data["fx"] is Array and data["fx"].size() == 5:
-			_pour_fx(str(data["fx"][0]), _vec(data["fx"], 1), clampf(float(data["fx"][4]), 0.02, 1.0))
 		elif data.has("ev") and data["ev"] is Array and data["ev"].size() == 5:
 			_event(str(data["ev"][0]), _vec(data["ev"], 1), str(data["ev"][4]))
 
@@ -1798,39 +1796,13 @@ func _pour(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
 	if Ing.style(id) != "pour":
 		_sprinkle(uid, id, at, arrive)
 		return
-	var it: Dictionary = items[uid]
-	var node: RigidBody3D = it["node"]
-	var style := Ing.style(id)
-	var h: float = it.get("h", 0.15)
-	# Man kann schon das Nächste nehmen; bis dahin hält die Hand die Flasche beim Gießen fest.
-	guide_all(it["holder"], uid, 2.0)
-	it["holder"] = 0
-	var tilt: float = {"pour": 2.0, "shake": 2.7, "scoop": 2.3}[style]
-	# Die Öffnung (oben am Ding) soll gekippt genau über der Mitte des Gefäßes stehen, nicht der Boden:
-	# gekippt wird um den Boden, also steht der so weit daneben und darüber, wie das Ding lang ist.
-	var mouth := at + Vector3(0, POUR_HEIGHT, 0)
-	var above := mouth + Vector3(h * sin(tilt), -h * cos(tilt), 0.0)
-	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, above, 0.45, 0.12)
-	tw.tween_property(node, "rotation", Vector3(0, 0, tilt), 0.3).set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(func(): _pour_fx_all(id, node, h, POUR_HEIGHT + 0.02))
-	if style == "pour":
-		tw.tween_interval(0.9)
-	else:
-		for i in 4:
-			tw.tween_property(node, "global_position:y", above.y + 0.05, 0.11)
-			tw.tween_property(node, "global_position:y", above.y, 0.11)
-	tw.tween_callback(arrive)
-	tw.tween_property(node, "rotation", Vector3.ZERO, 0.25).set_trans(Tween.TRANS_SINE)
-	var home: Vector3 = above
-	if sources.has(id):
-		home = (sources[id] as Node3D).global_position - Vector3(0, h * 0.5, 0)
-	tw.tween_method(func(t: float):
-		node.global_position = above.lerp(home, t) + Vector3(0, sin(t * PI) * 0.25, 0), 0.0, 1.0, 0.55) \
-		.set_trans(Tween.TRANS_SINE)
-	tw.tween_callback(func():
-		if items.has(uid):
-			_remove_item(uid))
+	# läuft auf jedem Gerät für sich (kitchen_fx/giessen.gd); hier entscheidet nur noch arrive
+	var giver: int = items[uid]["holder"]
+	var fx := Giessen.start(self, giver, uid, at)
+	if fx != null:
+		fx.arrive = arrive
+	if online_role == "host":
+		net.send({"ev": ["giessen", _r(at.x), _r(at.y), _r(at.z), "%d|%d" % [giver, uid]]})
 
 
 ## Streuen und aus dem Glas schütten: die Bewegung macht jedes Gerät selbst (kitchen_fx/streuen.gd), hier zählt nur die Zeit.
@@ -1972,66 +1944,7 @@ func _mix(who: int, uid: int) -> void:
 			_tell(who, "Μπράβο!", _hint()))
 
 
-## Gießen/Streuen sichtbar machen – hier und bei allen Mitspielenden.
-func _pour_fx_all(id: String, node: Node3D, h: float, drop: float) -> void:
-	var spout := node.global_transform * Vector3(0, h, 0)
-	_pour_fx(id, spout, drop)
-	if online_role == "host":
-		net.send({"fx": [id, _r(spout.x), _r(spout.y), _r(spout.z), _r(drop)]})
-
-
-## Aus der Öffnung nach unten ins Gefäß: Flüssiges als durchgehender dünner Strahl, Gestreutes als Krümel.
-## drop = wie tief es fällt (bis zum Inhalt des Gefäßes), damit nichts durch Schüssel und Tisch hindurchfällt.
-func _pour_fx(id: String, at: Vector3, drop: float) -> void:
-	if not Ing.ITEMS.has(id):
-		return
-	var style := Ing.style(id)
-	sfx.play(style if style in ["pour", "shake", "scoop"] else "plop", at)
-	var color: Color = {"ladi": Color(0.92, 0.75, 0.15), "ksidi": Color(0.45, 0.08, 0.12), "saltsa": Color(0.72, 0.12, 0.07),
-		"alati": Color(0.98, 0.98, 0.98), "piperi": Color(0.12, 0.1, 0.09), "rigani": Color(0.27, 0.45, 0.16),
-		"giaourti": Color(0.98, 0.98, 0.96), "elies": Items.OLIVE}.get(id, Color.WHITE)
-	if style == "pour":
-		_pour_stream(at, drop, color)
-		return
-	var p := CPUParticles3D.new()
-	var m: PrimitiveMesh
-	var speed := 0.35
-	if style == "shake":
-		var b := BoxMesh.new()
-		b.size = Vector3.ONE * 0.006
-		m = b
-		p.amount = 60
-		p.spread = 9.0
-	else:
-		var sp := SphereMesh.new()
-		sp.radius = 0.012
-		sp.height = sp.radius * (2.6 if id == "elies" else 2.0)
-		sp.radial_segments = 8
-		sp.rings = 4
-		m = sp
-		p.amount = 8
-		p.spread = 5.0
-	# so lange fliegen, bis es unten angekommen ist
-	p.lifetime = (-speed + sqrt(speed * speed + 18.0 * drop)) / 9.0
-	var mat := Items.mat(color)
-	mat.roughness = 0.8
-	m.material = mat
-	p.mesh = m
-	p.direction = Vector3.DOWN
-	p.initial_velocity_min = speed * 0.85
-	p.initial_velocity_max = speed
-	p.gravity = Vector3(0, -9.0, 0)
-	p.local_coords = false
-	p.position = at
-	add_child(p)
-	p.emitting = true
-	get_tree().create_timer(0.85).timeout.connect(func():
-		if is_instance_valid(p):
-			p.emitting = false
-			get_tree().create_timer(0.6).timeout.connect(p.queue_free))
-
-
-## Ein durchgehender Strahl (Öl, Essig, Soße): läuft aus der Öffnung nach unten, steht kurz, wird dünner und
+## Ein durchgehender Strahl (Wasser im Garten, house.gd; das Gießen in der Küche macht kitchen_fx/giessen.gd): läuft aus der Öffnung nach unten, steht kurz, wird dünner und
 ## reißt oben ab. Unten, wo er ankommt, breitet sich ein kleiner Fleck aus.
 func _pour_stream(at: Vector3, drop: float, color: Color) -> void:
 	var mat := Items.mat(Color(color, 0.92))
@@ -2373,6 +2286,9 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("break", at)
 			var p := (extra + "|0|0").split("|")
 			_shards(at, float(p[0]), Vector3(float(p[1]), 0, float(p[2])))
+		"giessen":
+			var p := (extra + "|0").split("|")
+			Giessen.start(self, int(p[0]), int(p[1]), at)
 		"sprinkle":
 			Sprinkle.play(self, at, extra)
 		"wash":
