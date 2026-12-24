@@ -163,7 +163,7 @@ func finger(i: int, at: Vector2, on: bool) -> void:
 	e.position = k.get_window().get_final_transform() * at
 	e.pressed = on
 	Input.parse_input_event(e)
-	if i == 3 and k.hud.menu.visible or k._blocked():
+	if i == 3 and not Input.emulate_mouse_from_touch:
 		# Knöpfe hören auf die nachgebildete Maus
 		var m := InputEventMouseButton.new()
 		m.device = InputEvent.DEVICE_ID_EMULATION
@@ -453,7 +453,7 @@ func _is(hit: Dictionary, goal: Dictionary) -> bool:
 	if goal.has("door"):
 		return kind == "door" and int(b.get_meta("door", -1)) == goal["door"]
 	if goal.has("kind"):
-		return kind == goal["kind"]
+		return kind == goal["kind"] and (not goal.has("at") or (goal["at"] == "hob") == ((b as Node3D).global_position.y > 0.7))
 	if goal.has("loose"):
 		return kind == "loose" and int(b.get_meta("uid", 0)) == goal["loose"]
 	if goal.has("point"):
@@ -1010,7 +1010,7 @@ func dish(card_order := true) -> void:
 					if not k.world.doors[k.world.oven_flap]["is_open"]:
 						await click({"door": k.world.oven_flap}, "Ofenklappe auf", func(): return k.world.doors[k.world.oven_flap]["is_open"])
 						await wait(0.3)
-				await click({"kind": "station"}, "%s auf den Herd / in den Ofen" % s["tool"], func(): return held() == "")
+				await click({"kind": "station", "at": s["at"]}, "%s auf den Herd / in den Ofen" % s["tool"], func(): return held() == "")
 				var w := await until(func(): return k._step_done(i), 5.0)
 				if w > 1.0 or w < 0.0:
 					note("WARTEN", "%.1f s, bis es auf dem Herd / im Ofen zählt" % w)

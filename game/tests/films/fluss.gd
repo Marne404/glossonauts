@@ -273,6 +273,10 @@ func wardrobe() -> void:
 	else:
 		await b.tap_key(KEY_C)
 	var w := await b.until(func(): return k.wardrobe.is_open, 2.0)
+	if w < 0.0:
+		b.note("GESCHLUCKT", "Knopf der Garderobe: Fenster offen %s/%s, Knopf %s" % [k.books.is_open, k.hud.menu.visible, k.hud.wardrobe_button.get_global_rect()], true)
+		await b.press(k.hud.wardrobe_button, "Garderobe")
+		w = await b.until(func(): return k.wardrobe.is_open, 2.0)
 	b.note("GARDEROBE", "offen nach %.1f s" % w)
 	await b.wait(1.0)
 	var before := str(k.wardrobe.look)
