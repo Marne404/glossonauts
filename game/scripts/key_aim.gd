@@ -133,7 +133,7 @@ func _visible(player: Node3D, eye: Vector3, body: CollisionObject3D, at: Vector3
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, to, World.RAY_LOOK, exclude))
 		if hit.is_empty() or hit.collider == body:
 			return true
-		if hit.collider.has_meta("glass") or (hit.position as Vector3).distance_to(at) < 0.09:
+		if hit.collider.has_meta("glass") or (str(body.get_meta("kind", "")) == "loose" and player.lets_through(hit.collider)) or (hit.position as Vector3).distance_to(at) < 0.09:
 			exclude.append(hit.rid)
 			continue
 		return false
