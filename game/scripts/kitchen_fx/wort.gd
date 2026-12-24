@@ -148,10 +148,14 @@ func _draw_tag(tag: Dictionary, delta: float) -> void:
 	l.position = ((tag["at"] as Vector2) + Vector2(0, (1.0 - e) * 5.0 if tag["goal"] > 0.0 else 0.0)).round()
 
 
-## Läge das Wort auf einem Gesicht (Figur unter der Dusche, neben dem Bett …), steht es unter dem angeschauten Punkt, zur Not daneben.
+## Läge das Wort auf einem Gesicht (Figur unter der Dusche, neben dem Bett …) oder auf der Garuhr, steht es unter dem angeschauten Punkt, zur Not daneben.
 ## Erst wenn oben mit etwas Abstand wieder frei ist, geht es zurück.
 func _off_faces(tag: Dictionary, at: Vector2, size: Vector2) -> Vector2:
 	var faces: Array = k.feier.faces(k.house.here)
+	for clock in [k.herd.clock, k.ofen.big]:
+		var r: Rect2 = clock.area(k.get_viewport().get_camera_3d())
+		if r.size != Vector2.ZERO:
+			faces.append(r)
 	var free := func(p: Vector2, gap: float) -> bool:
 		var box := Rect2(p, size).grow(gap)
 		return not faces.any(func(f: Rect2): return f.intersects(box))

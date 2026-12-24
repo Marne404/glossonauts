@@ -48,6 +48,14 @@ func show_at(delta: float, at: Vector3, progress: float, seconds: int, shown: bo
 			_number.text = left
 
 
+## Platz auf dem Bildschirm samt „Περίμενε…“ (leer, wenn sie nicht zu sehen ist): dort steht kein anderes Wort (wort.gd)
+func area(cam: Camera3D) -> Rect2:
+	if _disc == null or not _disc.visible or cam.is_position_behind(global_position):
+		return Rect2()
+	var r := radius * 0.25 * get_viewport().get_visible_rect().size.y / tan(deg_to_rad(cam.fov) * 0.5)
+	return Rect2(cam.unproject_position(global_position) - Vector2(1.7, 1.8) * r, Vector2(3.4, 2.8) * r)
+
+
 func _build() -> void:
 	_mat = ShaderMaterial.new()
 	_mat.shader = preload("res://shaders/cook_clock.gdshader")

@@ -52,7 +52,7 @@ var _glow: MultiMeshInstance3D
 var _glow_mat: StandardMaterial3D
 var _steam: CPUParticles3D
 var _spit: CPUParticles3D
-var _clock: CookClock      # Uhr über der Pfanne: Ring und Sekunden, danach das Häkchen
+var clock: CookClock      # Uhr über der Pfanne: Ring und Sekunden, danach das Häkchen
 
 static var _meshes := {}
 static var _mats := {}
@@ -60,8 +60,8 @@ static var _mats := {}
 
 func _init(kitchen: Node3D) -> void:
 	k = kitchen
-	_clock = CookClock.new()
-	k.add_child(_clock)
+	clock = CookClock.new()
+	k.add_child(clock)
 
 
 # ---------------------------------------------------------------- Abstellen (Host)
@@ -114,7 +114,7 @@ func tick(delta: float) -> void:
 		if _steam != null:
 			_steam.emitting = false
 			_spit.emitting = false
-		_clock.show_at(delta, pan_at, 0.0, 0, false)
+		clock.show_at(delta, pan_at, 0.0, 0, false)
 		_lamp(on, delta, false)
 		return
 	var node: Node3D = it["node"]
@@ -148,7 +148,7 @@ func tick(delta: float) -> void:
 		strong = 0.3 if oil else 0.15
 	_show_steam(_heat * strong if seen else 0.0, node, cooking and oil and seen)
 	sizzle = _heat * strong * (1.0 if oil else 0.75) if rest else 0.0
-	_clock.show_at(delta, pan_at + Vector3(0, 0.27, 0), _shown, ceili((1.0 - _shown) * float(k.cook_seconds["hob"])),
+	clock.show_at(delta, pan_at + Vector3(0, 0.27, 0), _shown, ceili((1.0 - _shown) * float(k.cook_seconds["hob"])),
 		rest and full and (cooking or bool(it["cooked"])) and seen, bool(it["cooked"]))
 	_lamp(on, delta, cooking)
 
@@ -178,7 +178,7 @@ func _start_hop(height: float) -> void:
 func _ready() -> void:
 	_start_rock(0.055)
 	_start_hop(0.034)
-	_clock.pop()
+	clock.pop()
 	k.sfx.play("ring", pan_at, 0.0)
 
 

@@ -42,7 +42,7 @@ var _glow := 0.0
 var _shown := [-1.0, -1.0, -1.0]
 var _hand: Node3D      # Zeiger der Uhr
 var _clock: Node3D
-var _big: CookClock     # großer Ring mit den Sekunden, wie am Herd
+var big: CookClock     # großer Ring mit den Sekunden, wie am Herd
 var _ring := 9.0
 var _second := 0
 var _puff: CPUParticles3D
@@ -127,9 +127,9 @@ static func build(world: Node3D, flap: Node3D, pos: Vector3) -> Dictionary:
 func _ready() -> void:
 	var pos: Vector3 = k.World.STOVE_POS
 	# Küchenuhr zwischen den Schaltern: läuft beim Backen ab und klingelt
-	_big = CookClock.new()
-	_big.radius = 0.125
-	add_child(_big)
+	big = CookClock.new()
+	big.radius = 0.125
+	add_child(big)
 	_clock = Node3D.new()
 	_clock.position = pos + Vector3(0, 0.79, 0.452)
 	_clock.rotation.x = PI / 2.0
@@ -363,7 +363,7 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 		_was_cooked = _uid != 0 and k.items[_uid]["cooked"]
 	k.world.oven["wait"] = 0.0
 	if _uid == 0:
-		_big.show_at(delta, Vector3.ZERO, 0.0, 0, false)
+		big.show_at(delta, Vector3.ZERO, 0.0, 0, false)
 		_wisps.emitting = false
 		_inside = false
 		return
@@ -406,11 +406,11 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 	mat.set_shader_parameter("glow", _glow)
 	# der Ring steht über der Klappe, damit man die Pizza hinter der Scheibe sieht
 	var full: bool = not (it["in"] as Dictionary).is_empty()
-	_big.show_at(delta, k.World.STOVE_POS + RING_AT, bake, ceili((1.0 - bake) * float(k.cook_seconds["oven"])),
+	big.show_at(delta, k.World.STOVE_POS + RING_AT, bake, ceili((1.0 - bake) * float(k.cook_seconds["oven"])),
 		there and full and (bool(it["cooking"]) or bool(it["cooked"])), bool(it["cooked"]))
 	if it["cooked"] and not _was_cooked:
 		_ring = 0.0
-		_big.pop()
+		big.pop()
 		k.sfx.play("ring", _clock.global_position, 0.0, 3.0)
 	_was_cooked = it["cooked"]
 	var steaming: bool = hot > 0.08 and bake > 0.35 and not (it["in"] as Dictionary).is_empty() and node.visible and not (there and closed) and not k.serving.leads(_uid)
