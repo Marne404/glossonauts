@@ -7,6 +7,8 @@
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
   Streuen und Schütten aus dem Glas: `kitchen_fx/streuen.gd` (läuft auf jedem Gerät selbst, der Host zählt nur `ARRIVE` und `GONE`). Wo Körner und
   Oliven liegen, steht in `dish.gd` (`sprinkle`, `olive_spots`), dorthin fallen sie. Ansehen: `tools/film.sh k_streuen`, prüfen: `tools/test.sh streuen_test`.
+- **Anrichten:** `scripts/kitchen_fx/anrichten.gd` (Ereignis „serve“; führt Gefäß und Essen auf jedem Gerät selbst, der Abgleich lässt es solange in Ruhe).
+  Film: `PART=toast,fries,pizza,quatsch tools/film.sh k_anrichten` (`PEER=1` andere Figur, `CLIENT=1|2` Bild einer Mitspielerin über eine gedachte Leitung).
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
 - **Körper der Hausfiguren:** `scripts/npc_motion.gd` (gehen um die Möbel, hinsetzen, hinlegen, aufstehen, umdrehen, grüßen, Schilder; alle Zeiten als
   Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.

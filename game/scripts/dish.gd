@@ -17,6 +17,10 @@ const OIL := Color(0.96, 0.78, 0.12, 0.6)
 const CHEESE := Shapes.CHEESE
 const FILL := 1.09
 const OLIVE_R := 0.027 * 0.38
+## Pommes: Anzahl der Stäbchen, Größe des Haufens in der Pfanne, Farbe der Enden
+const FRIES := 60
+const PAN_HEAP := Vector3(0.82, 0.8, 0.82)
+const FRIED_TIP := Color("d98a1c")
 
 
 ## finished = alle Zutaten sind drin (dann z. B. getoastet bzw. gebacken)
@@ -61,7 +65,7 @@ static func in_vessel(vessel: String, inside: Dictionary, cooked: bool) -> Node3
 		Items.gloss(oil, 0.05)
 	if inside.has("patata"):
 		var heap := Node3D.new()
-		heap.scale = Vector3(0.82, 0.8, 0.82)
+		heap.scale = PAN_HEAP
 		root.add_child(heap)
 		_fries_heap(heap, not cooked)
 	if inside.has("psomi") or inside.has("tyri") or inside.has("salami"):
@@ -288,16 +292,25 @@ static func _drizzle(parent: Node3D, y: float) -> void:
 ## Ein Haufen Pommes, kreuz und quer; in der Mitte höher.
 static func _fries_heap(p: Node3D, raw: bool) -> void:
 	var b := Shapes.Build.new()
-	var colour := Shapes.POTATO_RAW if raw else Shapes.FRIED
-	for i in 60:
-		var layer := i / 15
-		var a := i * 2.39996
-		var r := (0.09 - layer * 0.016) * sqrt((i % 15 + 0.4) / 15.0)
-		var turn := Basis(Vector3.UP, i * 1.37) * Basis(Vector3.BACK, 0.22 * sin(i * 2.3)) * Basis(Vector3.RIGHT, i * 0.7)
-		var c := colour.lightened(0.1 * absf(sin(i * 1.9))) if i % 3 else colour.darkened(0.06)
-		b.stick(Vector3(0.062 + 0.018 * sin(i * 3.7), 0.0115, 0.0115), Transform3D(turn, Vector3(cos(a) * r, 0.01 + layer * 0.0125 + 0.003 * sin(i * 5.0) + 2.2 * r * r, sin(a) * r)),
-			c, c.darkened(0.04) if raw else Color("d98a1c"))
+	for i in FRIES:
+		var c := fry_colour(i, raw)
+		b.stick(Vector3.ONE, fry_at(i), c, c.darkened(0.04) if raw else FRIED_TIP)
 	var heap := MeshInstance3D.new()
 	heap.mesh = b.done()
 	heap.material_override = Shapes.material()
 	p.add_child(heap)
+
+
+## Lage des i-ten Stäbchens im Haufen (samt Größe). kitchen_fx/anrichten.gd lässt sie einzeln in die Schüssel purzeln.
+static func fry_at(i: int) -> Transform3D:
+	var layer := i / 15
+	var a := i * 2.39996
+	var r := (0.09 - layer * 0.016) * sqrt((i % 15 + 0.4) / 15.0)
+	var turn := Basis(Vector3.UP, i * 1.37) * Basis(Vector3.BACK, 0.22 * sin(i * 2.3)) * Basis(Vector3.RIGHT, i * 0.7)
+	return Transform3D(turn * Basis.from_scale(Vector3(0.062 + 0.018 * sin(i * 3.7), 0.0115, 0.0115)),
+		Vector3(cos(a) * r, 0.01 + layer * 0.0125 + 0.003 * sin(i * 5.0) + 2.2 * r * r, sin(a) * r))
+
+
+static func fry_colour(i: int, raw: bool) -> Color:
+	var colour := Shapes.POTATO_RAW if raw else Shapes.FRIED
+	return colour.lightened(0.1 * absf(sin(i * 1.9))) if i % 3 else colour.darkened(0.06)
