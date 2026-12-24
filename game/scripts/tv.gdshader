@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode unshaded, shadows_disabled;
-// Das Bild im Fernseher: 0 aus, 1 Auswahl (drei Filme), 2 Zeichentrick, 3 Komödie, 4 Abenteuer, 5 Videospiel.
+// Das Bild im Fernseher: 0 aus, 1 Auswahl (drei Filme), 2 Zeichentrick, 3 Komödie, 4 Abenteuer. Das Videospiel liegt davor (tv_game.gdshader).
 // Ein einziges Rechteck, alles wird gerechnet (keine Texturen, kaum Kosten auf Tablets). Uhren und Übergänge stellt tv.gd:
 // Jeder Film hat eine laufende Uhr t (hüpfen, Wellen) und eine Geschichte story, die sich nach LOOPS (tv.gd) wiederholt.
 uniform int now = 0;
@@ -311,25 +311,10 @@ vec3 adventure(vec2 p, float s) {
 	return c;
 }
 
-vec3 game(vec2 p, float t0) {
-	vec2 g = floor((p + 1.0) * 26.0) / 26.0 - 1.0;
-	vec3 c = vec3(0.12, 0.13, 0.28);
-	c = mix(c, vec3(0.35, 0.8, 0.45), step(g.y, -0.26));
-	float x = fract(t0 * 0.22) * 2.2 - 1.1;
-	float hop = max(0.0, sin(t0 * 5.0)) * 0.22;
-	c = mix(c, vec3(1.0, 0.8, 0.25), step(abs(g.x - x), 0.055) * step(abs(g.y + 0.2 - hop), 0.055));
-	for (int i = 0; i < 4; i++) {
-		float cx = -0.6 + 0.4 * float(i);
-		c = mix(c, vec3(0.95, 0.45, 0.4), step(abs(g.x - cx), 0.04) * step(abs(g.y - 0.12 - 0.03 * sin(t0 * 4.0 + float(i))), 0.04));
-	}
-	return c;
-}
-
 vec3 film(int m, vec2 p, float s) {
 	if (m == 2) { return cartoon(p, s); }
 	if (m == 3) { return comedy(p, s); }
 	if (m == 4) { return adventure(p, s); }
-	if (m == 5) { return game(p, t); }
 	return vec3(0.0);
 }
 

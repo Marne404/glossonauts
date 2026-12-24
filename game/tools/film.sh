@@ -7,6 +7,7 @@
 #           FROM=3 TO=6 (nur diese Sekunden, dann ruhig FPS=12)  COLS=5  W=384 (Breite je Bild)
 # Ergebnis: <name>.mp4 und <name>_1.png, _2.png … (je höchstens 30 Bilder, oben links die Sekunde)
 set -u
+export TMPDIR=${TMPDIR:-$HOME/.cache/glossonauts-tmp}; mkdir -p "$TMPDIR"   # nicht /tmp: das liegt im Arbeitsspeicher
 cd "$(dirname "$0")/.."
 name=${1//\//_}; out=${2:-$HOME/.cache/glossonauts-shots/film}; mkdir -p "$out"
 [[ -d .godot ]] || godot --headless --path . --import > /dev/null 2>&1
