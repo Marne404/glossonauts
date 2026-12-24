@@ -92,6 +92,10 @@ func settled() -> bool:
 func posture() -> String:
 	return npc["motion"].posture
 
+## Wird dieses Ding gerade übergeben? (Unterwegs und in keiner Hand ist es auch, wenn es jemand hinlegt oder wirft.)
+func given(id: String) -> bool:
+	return house._acts.any(func(a): return a["room"] == key and a["act"] == "give_" + id)
+
 func moving() -> String:
 	return npc["motion"].move
 

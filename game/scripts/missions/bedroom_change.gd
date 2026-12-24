@@ -278,7 +278,7 @@ func _watch_gift() -> void:
 		return
 	for uid in k.items:
 		var it: Dictionary = k.items[uid]
-		if it["busy"] and int(it["holder"]) == 0 and NEW.has(it["id"]):
+		if it["busy"] and int(it["holder"]) == 0 and NEW.has(it["id"]) and given(it["id"]):
 			_start(it["id"], (it["node"] as Node3D).global_position)
 			return
 

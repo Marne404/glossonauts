@@ -237,7 +237,7 @@ func _bag(delta: float) -> void:
 			# Die Tüte ist gerade losgeflogen: ab hier fliegt unsere, gleich mit Schwung in die Kippe
 			for uid in k.items:
 				var it: Dictionary = k.items[uid]
-				if it["id"] == "sporoi" and it["busy"] and it["holder"] == 0:
+				if it["id"] == "sporoi" and it["busy"] and it["holder"] == 0 and given("sporoi"):
 					_start_bag((it["node"] as Node3D).global_transform, (it["visual"] as Node3D).scale.x)
 					break
 		return

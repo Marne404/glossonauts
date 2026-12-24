@@ -170,7 +170,7 @@ func _watch() -> void:
 		return
 	for uid in k.items:
 		var it: Dictionary = k.items[uid]
-		if it["busy"] and it["holder"] == 0 and it["id"] in IDS:
+		if it["busy"] and it["holder"] == 0 and it["id"] in IDS and given(it["id"]):
 			_start(it["id"], (it["node"] as Node3D).global_position)
 			return
 
