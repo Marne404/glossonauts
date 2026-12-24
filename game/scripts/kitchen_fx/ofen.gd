@@ -387,7 +387,8 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 		hot = move_toward(hot, 0.0, delta / (30.0 if station else 14.0))
 	_glow = move_toward(_glow, light * 0.3 if station else 0.0, delta * 1.2)
 	var mat: ShaderMaterial = Pizza.live()
-	if bake != _shown[1] or _seen != it.get("oven_seen"):
+	# (Blech leer: die Pizza rutscht vielleicht gerade noch auf den Teller, sie bleibt gebacken)
+	if not (it["in"] as Dictionary).is_empty() and (bake != _shown[1] or _seen != it.get("oven_seen")):
 		it["oven_seen"] = _seen
 		_shown[1] = bake
 		mat.set_shader_parameter("bake", bake)
@@ -397,7 +398,7 @@ func _tray(delta: float, on: bool, closed: bool) -> void:
 		_ring = 0.0
 		k.sfx.play("ring", _clock.global_position, 0.0, 3.0)
 	_was_cooked = it["cooked"]
-	var steaming: bool = hot > 0.08 and bake > 0.35 and not (it["in"] as Dictionary).is_empty() and node.visible and not (there and closed)
+	var steaming: bool = hot > 0.08 and bake > 0.35 and not (it["in"] as Dictionary).is_empty() and node.visible and not (there and closed) and not k.serving.leads(_uid)
 	_wisps.emitting = steaming
 	if steaming:
 		_wisps.global_position = at + Vector3(0, 0.045, 0)

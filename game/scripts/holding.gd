@@ -106,6 +106,8 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 			# gerade genommen: gehört schon der Hand, die Bewegung holt nach
 			it["grab_from"] = node.global_transform
 			it["grab_t"] = TOUCH if it.get("hand", 0) == who else 0.0
+			# war schon in dieser Hand (Handgriff am Tisch zu Ende): von genau dort zurück, auch wenn es weit weg ist
+			it["grab_near"] = it["grab_t"] == 0.0
 			it["grab"] = 0.0
 			if it.get("hand", 0) != who:
 				it["m"] = ground
@@ -118,7 +120,9 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 			it["grab_t"] += delta
 			var from: Transform3D = it["grab_from"]
 			var shoulder := _shoulder(who)
-			var meet := shoulder + (from.origin - shoulder).limit_length(ARM if _own(who) else ARM_SCOUT)
+			var meet := from.origin
+			if it.get("grab_near", true):
+				meet = shoulder + (from.origin - shoulder).limit_length(ARM if _own(who) else ARM_SCOUT)
 			var t := float(it["grab_t"]) / TOUCH
 			if t < 1.0 and it["oven"]:
 				goal = from
