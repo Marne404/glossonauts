@@ -98,7 +98,7 @@ func _enjoy(delta: float) -> void:
 				scout.stop_emote()
 			want = 1.0 if c < 4.9 else 0.0
 			# Nase an die Blüte, aber das Gesicht bleibt zu sehen
-			look_to(scout.to_global(Vector3(0, 0.45, -1.3)))
+			look_to(scout.to_global(Vector3(0, 0.95, -1.4)))
 			# tief einatmen, Augen zu, Bäckchen
 			face_for({"eyes": "closed", "mouth": "smile", "blush": 0.8, "brow_r": 0.5} if c > 2.5 else {"eyes": "happy", "mouth": "smile"}, 0.3)
 			if c > 3.2 and _first("duft"):
