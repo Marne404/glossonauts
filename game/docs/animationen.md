@@ -16,10 +16,12 @@
 - **Gehaltenes führen:** `house.fx_pose["potistiri"] = Callable(lage, ding) -> lage` bewegt ein Ding, während es jemand in der Hand hält (kippen, hinhalten);
   die Hand folgt ihm. Beispiel: `missions/garden_can.gd` (Kanne füllen und gießen, für alle Garten-Aufträge; Aufruf steht oben in der Datei).
 - **Blumenbeet:** `scripts/flower_bed.gd` (jede Blume welkt und richtet sich für sich auf: `perk(i)`, `nod(i, …)`, `head(i)`), Shader `flower.gdshader`.
+- **Dusche:** Vorhang (oben klar, unten Stoff mit dem Schatten dessen, der duscht), Wasser und Dampf in `scripts/shower.gd`; `PART=weit|eilig|falsch tools/film.sh shower`.
 - **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Apfelbaum und Äpfel im Korb:** `missions/garden_tree.gd` (`house.tree`), läuft bei jedem Auftrag; Filme: `CASE=fast|empty|peer|state|walk tools/film.sh garden_fruit`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
+
 ## Hände führen (Küche und überall sonst)
 **Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem
 selbst in der Ego-Sicht, bei anderen am Scout, auf jedem Gerät und ohne Aufruf
