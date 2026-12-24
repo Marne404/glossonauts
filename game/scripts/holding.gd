@@ -70,7 +70,7 @@ func open_door(who: int, i: int) -> void:
 	var d: Dictionary = k.world.doors[i]
 	var free := 0 if k.held_by(who) else 1
 	var spot := _handle(d, k._player_pos(who))
-	guide(who, spot[0], (0.5 if k.doors_fx.moves(i) else 0.4) if d["type"] != "knob" else 0.32, {"hand": free, "at": spot[1]})
+	guide(who, spot[0], k.doors_fx.hold(i) if k.doors_fx.moves(i) else (0.4 if d["type"] != "knob" else 0.32), {"hand": free, "at": spot[1]})
 	k.doors_fx.touched(who, i)
 
 

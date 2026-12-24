@@ -231,6 +231,14 @@ func grip(i: int, eye: Vector3) -> Array:
 	return []
 
 
+## So lange bleibt die Hand am Griff (dann schwingt das Blatt allein weiter; länger, und sie ginge durch es hindurch)
+func hold(i: int) -> float:
+	var l: Leaf = _by_door[i]
+	if _locked(i):
+		return 0.62
+	return {"fridge": 0.5, "drawer": 0.5, "cupboard": 0.32 if l.x < 0.5 else 0.45, "room": 0.42}[l.kind]
+
+
 ## Was beim Ansehen sanft leuchtet: [Meshes, Stärke]. Am besten nur der Griff: der zeigt, wo man anfasst.
 func shine(i: int) -> Array:
 	if not _by_door.has(i):
@@ -419,7 +427,8 @@ func _move(l: Leaf, dt: float) -> void:
 			l.stopped = true
 			_reached(l)
 		# was darin steht, bleibt beim Anfahren zurück und schwingt beim Anhalten nach
-		l.wob_v -= clampf(l.v - before, -0.6, 0.6) * (0.22 if l.kind == "drawer" else 0.7)
+		if not l.loose.is_empty():
+			l.wob_v -= clampf(l.v - before, -0.6, 0.6) * (0.22 if l.kind == "drawer" else 0.7)
 		l.stuck = l.stuck + dt if held and absf(l.x - to) < 0.04 else maxf(l.stuck - dt * 2.0, 0.0)
 		if l.stuck > GIVE_UP:
 			l.ghost = true
@@ -524,8 +533,9 @@ func _landed(l: Leaf) -> void:
 	match l.kind:
 		"fridge":
 			k.sfx.play("door_close", at, 0.04, 0.0, 0.72)
-			k.sfx.play("put", at, 0.1, -10.0, 1.5)
-			l.wob_v += 2.2
+			if not l.loose.is_empty():
+				k.sfx.play("put", at, 0.1, -10.0, 1.5)
+				l.wob_v += 2.2
 		"drawer":
 			k.sfx.play("drawer_close", at)
 			if not l.loose.is_empty():
