@@ -796,7 +796,9 @@ func _interact(hit: Dictionary) -> void:
 		player.reach(hit.position)
 	match kind:
 		"door":
-			request("door", body.get_meta("door"))
+			# mit dem gewünschten Ergebnis: Klicken zwei zugleich (oder einer noch einmal, bevor die Antwort da ist), geht sie nicht gleich wieder zu
+			var i := int(body.get_meta("door"))
+			request("door", [i, not world.doors[i]["is_open"]])
 		"source":
 			request("take", str(body.get_meta("id")) + ("@rack" if body.has_meta("rack") else ""))
 		"loose":
@@ -1110,6 +1112,7 @@ func recipe() -> Dictionary:
 func _set_recipe(i: int) -> void:
 	feier.stop_dish()
 	recipe_i = i
+	_round += 1
 	serving.cancel()
 	done.clear()
 	steps.clear()
@@ -1817,7 +1820,10 @@ func _put_into(who: int, uid: int, vuid: int) -> void:
 	var at: Vector3 = World.BOWL_POS
 	if vuid != 0:
 		at = (items[vuid]["node"] as Node3D).global_position + Vector3(0, 0.05, 0)
+	var turn := _round
 	var arrive := func():
+		if turn != _round:
+			return
 		if vuid == 0:
 			_added(who, id)
 		else:
@@ -2261,6 +2267,7 @@ func _ask_reset() -> void:
 func reset() -> void:
 	feier.stop_dish()
 	feier.next()
+	_round += 1
 	serving.cancel()
 	_clear_items()
 	rack.fill(0)
@@ -2752,6 +2759,8 @@ func _set_mode(on: bool) -> void:
 	competitive = on
 	feier.next()
 	if on:
+		_round += 1
+		serving.cancel()
 		done.clear()
 		steps.clear()
 		for uid in items:
