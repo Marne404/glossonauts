@@ -640,11 +640,6 @@ func current(key: String) -> Dictionary:
 	return Rooms.missions(key)[int(mission[key])]
 
 
-## Karte: Schritte, wie hud.gd sie kennt
-func done_steps(key: String) -> Dictionary:
-	return steps[key]
-
-
 func _current_step(key: String) -> int:
 	var m := current(key)
 	for i in m["steps"].size():

@@ -21,7 +21,6 @@ var _rig: Node3D                  # der Controller in seinen Händen, mit Daumen
 var _thumbs: Array[MeshInstance3D] = []
 var _fly_t := -1.0                # Flug vom Spieler in seine Hände (<0: keiner)
 var _fly_from := Transform3D()
-var _fly_at := Vector3.ZERO
 var _loose := false               # er ist unterwegs, niemand hält ihn
 var _not_mine := false            # … aber geworfen oder abgelegt
 var _weight := 0.0                # Nachfedern beim Fangen

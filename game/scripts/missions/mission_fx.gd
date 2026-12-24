@@ -148,10 +148,6 @@ func _hide_original(on: bool) -> void:
 	else:
 		house.fx_hides.erase(prop_id)
 
-## 0→1 weich in der Zeit von a bis b
-static func ease_in_out(x: float, a: float, b: float) -> float:
-	return smoothstep(a, b, x)
-
 ## 0→1→0: blendet am Anfang ein und am Ende aus
 static func bell(x: float, dur: float, fade := 0.25) -> float:
 	return smoothstep(0.0, fade, x) * (1.0 - smoothstep(dur - fade, dur, x))

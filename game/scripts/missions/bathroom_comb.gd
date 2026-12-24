@@ -11,7 +11,6 @@ const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const STROKES := [[0.12, 0.62, 30.0, INF], [0.74, 1.2, 52.0, 34.0], [1.32, 1.78, 76.0, 64.0]]
 const POP := 1.86        # der Wirbel stellt sich auf
 const PAT := 2.16        # und wird angedrückt
-const DONE := 2.4
 ## Kamm in der Hand der Figur etwas größer, damit man ihn von weitem erkennt
 const BIG := 1.3
 const FLY := 0.42

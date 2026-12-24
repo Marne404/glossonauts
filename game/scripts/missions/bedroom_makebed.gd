@@ -9,7 +9,6 @@ extends "res://scripts/missions/mission_fx.gd"
 
 const COVER := "kouverta_y"
 const PILLOW := "maxilari_y"
-const BK := 2.5 / 3.1
 ## So lange dauert die Decke vom Entfalten bis glatt, danach liegt wieder das Modell da
 const COVER_TIME := 2.45
 ## Bis dahin hat Ελένη mit der Decke zu tun
@@ -33,7 +32,6 @@ var _sheet_mat: ShaderMaterial
 var _cloth: MeshInstance3D
 var _cloth_mat: ShaderMaterial
 var _pack: Node3D
-var _pack_h := 0.1
 var _feather: ArrayMesh
 
 var _has_cover := false
