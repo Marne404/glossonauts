@@ -3015,6 +3015,9 @@ func _physics_process(delta: float) -> void:
 		or (kind == "station" and held_by(my_id) != 0))
 	touch.set_context(_context(kind, hit))
 	_hover_obj = hit.collider if word != "" else null
+	# solange die eigene Hand gießt, schneidet oder streut, stünde das Wort mitten im Handgriff
+	if holding.at_work(my_id):
+		word = ""
 	aim_word.aim(word, hit)
 
 
