@@ -6,6 +6,7 @@ render_mode cull_disabled;
 // Am Ende (t groß, mess = 0) liegt der Stoff genau auf der Oberfläche des Modells: danach wird unsichtbar getauscht.
 uniform int mode = 0;
 uniform sampler2D palette : source_color, filter_linear_mipmap;
+uniform vec3 lining : source_color = vec3(0.8, 0.93, 0.96);   // helles Futter, auch am umgeschlagenen Rand
 uniform float t = 0.0;          // Sekunden seit dem Entfalten
 uniform float tug = 0.0;        // die Figur zieht an der Kante
 uniform vec2 mess = vec2(1.0);  // zerwühlt: x = Fläche, y = Kopfende
@@ -135,7 +136,8 @@ void fragment() {
 		float line = max(smoothstep(0.13 + w, 0.13 - w, x), 0.8 * smoothstep(0.03 + w, 0.03 - w, thin));
 		ALBEDO = mix(vec3(0.86, 0.80, 0.68), vec3(0.36, 0.50, 0.66), line * 0.85);
 	} else {
-		ALBEDO = texture(palette, UV).rgb * (1.0 - vec3(0.24, 0.18, 0.12) * v_deep);
+		bool inside = mode == 0 && !FRONT_FACING;
+		ALBEDO = (inside ? lining : texture(palette, UV).rgb) * (1.0 - vec3(0.24, 0.18, 0.12) * v_deep);
+		ROUGHNESS = inside ? 0.75 : 0.5;
 	}
-	ROUGHNESS = 0.5;
 }

@@ -1,6 +1,6 @@
 extends RefCounted
 ## Θέλω να στρώσω το κρεβάτι in beiden Reihenfolgen und wie ein unachtsames Kind.
-##   ORDER=cover|pillow|quick|careless VIEW=player|close|side|top|bench [WALK=s] tools/film.sh makebed
+##   ORDER=cover|pillow|quick|careless|wechsel VIEW=player|close|side|top|bench [WALK=s] tools/film.sh makebed
 
 const COVER := "kouverta_y"
 const PILLOW := "maxilari_y"
@@ -22,6 +22,29 @@ func run(f) -> void:
 	f.mark("wartet")
 	await f.wait(1.0)
 	match how:
+		"wechsel":
+			# mit Νυστάζω! im Wechsel: nie zwei Decken, nie keine
+			f.mark("Decke sinkt, dann schlafen")
+			await f.hold(COVER)
+			await f.use("bedroom", "bed", 1.1)
+			f.h.pick_mission("bedroom", 0)
+			await f.wait(1.0)
+			f.mark("sie liegt")
+			f.h.npcs["bedroom"]["at"] = "bed_lie"
+			f.h.npcs["bedroom"]["mood"] = "asleep"
+			f.h.npcs["bedroom"]["motion"].snap()
+			await f.wait(3.0)
+			f.mark("wieder Bett machen")
+			f.h.pick_mission("bedroom", 2)
+			await f.wait(3.4)
+			f.mark("Kissen und Decke")
+			await f.hold(PILLOW)
+			await f.use("bedroom", "bed", 0.8)
+			await f.hold(COVER)
+			await f.use("bedroom", "bed", 5.0)
+			f.mark("fertig, dann schlafen")
+			f.h.pick_mission("bedroom", 0)
+			await f.wait(1.0)
 		"careless":
 			f.mark("falsches Ding")
 			await f.hold("pitzames")

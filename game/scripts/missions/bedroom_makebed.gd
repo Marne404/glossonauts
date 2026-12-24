@@ -51,6 +51,7 @@ var _hand_p := [Vector3.ZERO, Vector3.ZERO]
 var _proud_t := -1.0
 var _idle_t := 0.0
 var _hop_t := -1.0
+var _asleep := -1.0          # sie liegt noch im Bett (Νυστάζω! war dran): erst wenn sie aufsteht, wird es zerwühlt
 
 
 # ---------------------------------------------------------------- Anfang und Ende
@@ -97,6 +98,9 @@ func begin() -> void:
 	_has_cover = v & 1 != 0
 	_has_pillow = v & 2 != 0
 	_mess = Vector2(0.0 if _has_cover else 1.0, 0.0 if _has_cover or _has_pillow else 1.0)
+	if v == 0 and posture() != "stand":
+		_asleep = 0.0
+		_mess = Vector2.ZERO
 	_place()
 
 
@@ -172,6 +176,7 @@ func tick(delta: float) -> void:
 	_watch_flights(delta)
 	_run_cover(delta)
 	_run_pillows(delta)
+	_get_out(delta)
 	_run_mess(delta)
 	_mood(delta)
 
@@ -294,6 +299,25 @@ func _drop(i: int, x: float, fly: float, from: Transform3D) -> void:
 static func _squash(y: float) -> Basis:
 	var w := 1.0 + (1.0 - y) * 0.32
 	return Basis.from_scale(Vector3(w, y, w))
+
+
+## Sie steht aus dem Bett auf: das Kissen unter ihrem Kopf verschwindet erst, wenn er oben ist, das Laken zerknautscht hinter ihr
+func _get_out(delta: float) -> void:
+	if _asleep < 0.0:
+		return
+	if _has_cover or _has_pillow or _flying.has(PILLOW):
+		_asleep = -1.0
+		return
+	if posture() != "lie" or moving() == "sit_up" and npc["motion"].move_t > 0.5:
+		_asleep += delta
+	var u := smoothstep(0.0, 0.3, _asleep)
+	(_pillows[0] as Node3D).visible = u < 0.98
+	_put_pillow(0, Transform3D(Basis.from_scale(Vector3.ONE * maxf(1.0 - u, 0.02)), REST[0]))
+	if posture() == "stand":
+		_mess = _mess.move_toward(Vector2.ONE, delta * 2.2)
+		_sheet_mat.set_shader_parameter("mess", _mess)
+		if _mess == Vector2.ONE:
+			_asleep = -1.0
 
 
 ## Das Laken: wird unter der sinkenden Decke glatt; ein Kissen allein ordnet nur das Kopfende
