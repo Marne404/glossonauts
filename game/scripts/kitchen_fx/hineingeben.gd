@@ -195,12 +195,15 @@ func _make_pieces(f: Flight, it: Dictionary, list: Array) -> void:
 	vis.scale = old.scale
 	f.item.add_child(vis)
 	it["visual"] = vis
+	# Gewaschenes glänzt noch nass (waschen.gd)
+	var wet: Material = it.get("wet_mat")
 	old.queue_free()
 	f.half = clampf(float(it["w"]) * 0.5, 0.04, 0.1)
 	var have: Array = []
 	for m in vis.find_children("*", "MeshInstance3D", true, false):
 		if (m as MeshInstance3D).mesh != null:
 			have.append([m, _within(m, vis)])
+			(m as MeshInstance3D).material_overlay = wet
 	have.sort_custom(func(a, b): return (a[1] as Transform3D).origin.y > (b[1] as Transform3D).origin.y)
 	if f.id == "zymi":
 		_make_dough(f, have, list)
@@ -235,6 +238,7 @@ func _make_pieces(f: Flight, it: Dictionary, list: Array) -> void:
 		if not from.is_empty():
 			used.append(from["m"])
 			(from["m"] as MeshInstance3D).visible = false
+			(mi as MeshInstance3D).material_overlay = wet
 			p.src = (from["xf"] as Transform3D) * _within(mi, p.node).affine_inverse()
 			f.shrink = p.goal.basis.get_scale().y / p.src.basis.get_scale().y
 			ready.append(p)

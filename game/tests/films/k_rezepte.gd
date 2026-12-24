@@ -1,7 +1,7 @@
 extends RefCounted
 ## Ganze Rezepte von Anfang bis Ende aus den Augen des Spielers, um die Übergänge zwischen den Handgriffen anzusehen.
 ## PART="salad toast pizza fruit fries tzatziki" (Auswahl), ORDER="tyri,salami,…" (Reihenfolge beim Hineingeben).
-## Geholt, gewaschen und geschnitten wird nur, wenn WASH=1; sonst ist alles gleich fertig in der Hand.
+## Gewaschen und geschnitten kommt alles gleich in die Hand (das zeigen k_waschen und k_schneiden).
 
 const AT_TABLE := Vector3(0, 0, 1.3)
 const SPOT := Vector3(-0.55, 0.92, -3.3)
@@ -81,9 +81,8 @@ func cook() -> void:
 				for id in list:
 					k.request("take", id)
 					var uid: int = k.held_by(1)
-					k.items[uid]["washed"] = true
-					if Ing.needs_cut(id):
-						k._set_cut(k.items[uid], true)
+					k.items[uid]["washed"] = Ing.WASHABLE.has(id)
+					k._set_cut(k.items[uid], Ing.needs_cut(id))
 					await f.wait(0.4)
 					await act("into" if vessel else "bowl", vessel if vessel else null, id, 1.6 if Ing.style(id) == "" else 2.6)
 					if not (k.items[vessel]["in"] if vessel else k.done).has(id):
