@@ -53,7 +53,7 @@ func go() -> void:
 				var hits := space.intersect_shape(sq).filter(func(h): return not h["collider"] is CharacterBody3D)
 				var ray := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.22, 0), at - Vector3(0, 1, 0), 1 | 64))
 				var gap: float = at.y - (ray["position"] as Vector3).y if not ray.is_empty() else 9.0
-				var ok := hits.is_empty() and absf(gap) <= 0.03 and Rooms.room_at(at) == key
+				var ok: bool = hits.is_empty() and absf(gap) <= 0.03 and Rooms.room_at(at) == key
 				if not ok:
 					failed += 1
 				print("%s  Teddy tanzt frei: %s %d %s (%d im Weg, Abstand %.0f mm)" % ["PASS" if ok else "FAIL", key, i, o, hits.size(), gap * 1000.0])

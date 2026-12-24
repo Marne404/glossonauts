@@ -55,7 +55,7 @@ func near(key: String, i: int, d := 1.25) -> Vector3:
 	var peek: Vector3 = Rooms.HIDES[key][i][3].get("peek", Vector3.ZERO)
 	var outs: Array = Rooms.HIDES[key][i][3]["out"]
 	var yaw: float = Rooms.HIDES[key][i][1]
-	var dir := (Rooms.center(key) + outs[0] - p) * Vector3(1, 0, 1) if not outs.is_empty() else Vector3(sin(yaw), 0, cos(yaw))
+	var dir: Vector3 = (Rooms.center(key) + outs[0] - p) * Vector3(1, 0, 1) if not outs.is_empty() else Vector3(sin(yaw), 0, cos(yaw))
 	return Rooms.clamp_to_room(p + peek + dir.normalized() * d, key, 0.3) * Vector3(1, 0, 1)
 
 
