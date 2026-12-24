@@ -214,14 +214,14 @@ const WEAR := ["", "pitzames", "roucha_kokkina", "roucha_prasina", "roucha_kitri
 
 ## Suchspiel „Πού είναι το αρκουδάκι;“: Verstecke je Raum (Ort in Raumkoordinaten, Drehung, wo es ist, dazu für teddy.gd:
 ## peek = so weit rutscht es beim Hervorlinsen (turn = und dreht sich dabei), out = freie Plätze für den Freudentanz ([] = gleich
-## dort, z. B. auf dem Tisch: da schaut man ohnehin hin), arc = wie hoch es dorthin springt, low = kein Platz zum Aufstehen, up = so hoch springt es am Ende, in = steckt hinter Türen)
+## dort, z. B. auf dem Tisch: da schaut man ohnehin hin), arc = wie hoch es dorthin springt, low = kein Platz zum Aufstehen, up = so hoch springt es am Ende, big = so groß wird es dabei, in = steckt hinter Türen)
 const HIDE_ASK := "Πού είναι το αρκουδάκι;"
 const HIDE := {"gr": "το αρκουδάκι", "acc": "το αρκουδάκι"}
 const HIDES := {
 	"kitchen": [
 		[Vector3(0.3, 0.75, 0.06), 0.2, "Είναι πάνω στο τραπέζι.", {"peek": Vector3(0.1, 0, 0), "out": []}],
 		[Vector3(-1.05, 0.36, 0.5), 1.6, "Είναι πάνω στην καρέκλα.", {"out": []}],
-		[Vector3(-3.68, 0.0, -3.5), 0.5, "Είναι δίπλα στο ψυγείο.", {"peek": Vector3(0.1, 0, 0.85), "out": [Vector3(-2.9, 0, -1.95), Vector3(-2.3, 0, -2.0)], "arc": 0.18}],
+		[Vector3(-3.68, 0.0, -3.5), 0.5, "Είναι δίπλα στο ψυγείο.", {"peek": Vector3(0.1, 0, 0.85), "out": [Vector3(-2.75, 0, -2.4), Vector3(-2.3, 0, -2.0)], "arc": 0.18}],
 		[Vector3(-3.1, 0.0, 3.75), 2.6, "Είναι δίπλα στη γλάστρα.", {"out": [Vector3(-2.7, 0, 2.95), Vector3(-2.2, 0, 3.4)], "arc": 0.2}],
 	],
 	"living": [
@@ -232,7 +232,7 @@ const HIDES := {
 	],
 	"bedroom": [
 		[Vector3(-1.75, 0.0, 1.36), 3.0, "Είναι μπροστά στο κρεβάτι.", {"out": [Vector3(-1.5, 0, 0.6), Vector3(-0.6, 0, 0.75)], "arc": 0.2}],
-		[Vector3(-1.05, 1.001, -3.55), 0.0, "Είναι μέσα στην ντουλάπα.", {"out": [], "in": "wardrobe", "up": 0.1}],
+		[Vector3(-1.05, 1.649, -3.55), 0.0, "Είναι μέσα στην ντουλάπα.", {"out": [], "arc": 0.03, "in": "wardrobe", "up": 0.03, "big": 1.0}],
 		[Vector3(-0.3, 0.0, -3.7), 0.3, "Είναι δίπλα στην ντουλάπα.", {"peek": Vector3(0.1, 0, 0.3), "out": [Vector3(0.2, 0, -2.7), Vector3(0.6, 0, -3.2)], "arc": 0.2}],
 		[Vector3(-3.2, 0.362, -2.2), 1.2, "Είναι πάνω στην πολυθρόνα.", {"out": []}],
 	],

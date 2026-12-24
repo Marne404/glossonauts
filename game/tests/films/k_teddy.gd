@@ -19,6 +19,12 @@ func run(film) -> void:
 	seed(5)
 	f.k.player.set_physics_process(false)
 	var part := OS.get_environment("PART") if OS.has_environment("PART") else "spots"
+	if OS.has_environment("MISSION"):
+		# mit einem laufenden Auftrag daneben (bedroom/change: Kleider im Schrank)
+		var m := OS.get_environment("MISSION").split("/")
+		for j in Rooms.missions(m[0]).size():
+			if Rooms.missions(m[0])[j]["key"] == m[1]:
+				f.h.pick_mission(m[0], j)
 	go("kitchen", 0)
 	await f.wait(0.5)
 	await call(part)

@@ -446,7 +446,7 @@ func _dance(delta: float) -> void:
 		rate = 26.0
 	elif t < LAND:
 		var u := (t - LEAP) / (LAND - LEAP)
-		var arc: float = _opt.get("arc", 0.3)
+		var arc: float = _opt.get("arc", 0.2)
 		at = _from.lerp(_to, smoothstep(0.0, 1.0, u) * 0.5 + u * 0.5)
 		# erst hinauf, dann hinüber (vom Tisch, aus dem Schrank); unter Möbeln flach
 		at.y = lerpf(_from.y, _to.y, u * u) + sin(u * PI) * arc
@@ -504,7 +504,7 @@ func _dance(delta: float) -> void:
 		_arm_to(ARX, Vector3(-0.35, 1.0, 0.1), 1.0)
 	position = at
 	# vor Freude ein Stück größer: man soll es auch von weitem gut sehen
-	_size = lerpf(1.0, PROUD, smoothstep(LEAP, LAND, t)) * (1.0 - smoothstep(GONE - 0.13, GONE, t) * 0.96)
+	_size = lerpf(1.0, float(_opt.get("big", PROUD)), smoothstep(LEAP, LAND, t)) * (1.0 - smoothstep(GONE - 0.13, GONE, t) * 0.96)
 	_follow(delta, rate)
 	_apply()
 	_cues(t)
