@@ -41,6 +41,11 @@ var _last := -1
 var _again := false
 
 
+## Gefeiert wird, sobald er im Takt mitgeht
+func party_delay() -> float:
+	return 0.0 if _from >= 0.0 and _beat >= _tap else 1.0
+
+
 func end() -> void:
 	if scout.pose_fn == Callable(self, "_pose"):
 		scout.pose_fn = Callable()

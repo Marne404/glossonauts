@@ -5,6 +5,8 @@ extends SceneTree
 
 var k: Node3D
 var failed := 0
+## Schüler: Kam eine Übergabe als Bewegung an?
+var saw_give := false
 
 
 func check(label: String, ok: bool) -> void:
@@ -65,6 +67,7 @@ func _init() -> void:
 	k.People.save_mine({"name": 11, "skin": 5, "hat": 3} if role != "host" else {})
 	k.online_role = "host" if role == "host" else "client"
 	k.room_code = code
+	k.net.message.connect(func(_from, _data): saw_give = saw_give or not k.geben.gives.is_empty())
 	k.net.open(code, role == "host")
 	check("verbunden", await until(func(): return k.net.online()))
 	if role == "host":
@@ -107,6 +110,7 @@ func _init() -> void:
 		k.request("take", "angouri")
 		await create_timer(0.3).timeout
 		k.request("player", sid)
+		check("Übergabe läuft von Hand zu Hand", not k.geben.gives.is_empty())
 		check("Gurke dem Schüler gegeben", await until(func(): return k.held_by(sid) != 0 and k.items[k.held_by(sid)]["id"] == "angouri"))
 		check("meine Hand ist leer", k.held_by(k.my_id) == 0)
 		k.request("player", sid)
@@ -120,6 +124,7 @@ func _init() -> void:
 		for n in 12:
 			k.request("pull")
 			await create_timer(0.1).timeout
+		check("Sieg wird gezeigt", await until(func(): return not k.geben.wins.is_empty(), 8))
 		check("beim zweiten Mal ziehe ich schneller", await until(func(): return k.held_by(k.my_id) != 0 and k.held_by(sid) == 0, 8))
 		# --- Wettkampf
 		k.request("mode", true)
@@ -179,13 +184,18 @@ func _init() -> void:
 		check("Schüler kann den Wettkampf nicht einschalten", not k.competitive)
 		# --- neben die Lehrkraft stellen: sie gibt mir die Gurke und nimmt sie wieder
 		k.player.position = Vector3(0.6, 0, 1.5)
+		check("Übergabe kommt als Bewegung an", await until(func(): return saw_give, 30))
 		check("bekomme die Gurke von der Lehrkraft", await until(func():
 			return k.held_by(k.my_id) != 0 and k.items[k.held_by(k.my_id)]["id"] == "angouri", 30))
 		check("Tauziehen kommt an", await until(func(): return not k.tug.is_empty(), 30))
 		check("Balken ist zu sehen", await until(func(): return k.hud.tug_panel.visible, 3))
+		var pulled := 0
 		for n in 14:
 			k.request("pull")
 			await create_timer(0.1).timeout
+			if not k.tug.is_empty():
+				pulled = maxi(pulled, int(k.tug["n"][1]))
+		check("meine Züge kommen zurück (%d)" % pulled, pulled >= 2)
 		check("ich habe sie noch", await until(func(): return k.tug.is_empty() and k.held_by(k.my_id) != 0, 8))
 		check("Lehrkraft nimmt sie mir beim zweiten Mal weg", await until(func(): return k.held_by(k.my_id) == 0, 30))
 		check("Wettkampf kommt an", await until(func(): return k.competitive, 30))
@@ -198,6 +208,9 @@ func _init() -> void:
 			return k.hud.checklist_rows["2:giaourti"]["who"].visible and k.hud.checklist_rows["2:giaourti"]["who"].text == "Πιγκουίνος"))
 		# --- Haus
 		check("Tür zum Wohnzimmer geht auf", await until(func(): return k.world.doors[k.house.room_door["living"]]["is_open"], 30))
+		var living: int = k.house.room_door["living"]
+		check("Tür steht auch bei mir ganz offen, ins Wohnzimmer hinein", await until(func():
+			return absf(k.doors_fx._by_door[living].x - 1.0) < 0.03 and k.doors_fx.side(living) == k.doors_fx._side_of(k.doors_fx._by_door[living], Vector3(2, 0, 3)), 4))
 		check("Raum ist auch bei mir aufgeschlossen", await until(func(): return k.house.unlocked.has("living"), 5))
 		k.player.position = Vector3(0.4, 0, 7.6)
 		check("Karte zeigt den Auftrag", await until(func(): return k.hud.is_mission and k.hud.recipe_title.text == "Θέλω να δω μια ταινία.", 5))

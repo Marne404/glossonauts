@@ -21,6 +21,8 @@ const SWING := 0.5
 ## Weiter reicht kein Arm: Entferntes kommt der Hand das letzte Stück entgegen
 const ARM := 1.15
 const ARM_SCOUT := 0.4
+## So weit weg lässt die Hand auch ein Ding los, an dem noch gearbeitet wird
+const AWAY := 1.9
 ## Bewegung beim Werfen relativ zur Haltung (Blickrichtung = -Z): ausholen, loslassen, ausschwingen
 const SWING_PATH := [[0.0, Vector3.ZERO], [0.1, Vector3(0.05, 0.12, 0.13)], [WIND, Vector3(-0.06, 0.2, -0.2)],
 	[0.31, Vector3(-0.13, 0.02, -0.2)], [SWING, Vector3(-0.1, -0.3, -0.02)]]
@@ -36,13 +38,14 @@ var swings := {}
 
 ## Die Hand von `who` hält `node` fest (auch wenn er sich bewegt oder kippt), bis `seconds` um sind.
 ## opts: hand (1 = rechts, 0 = links), grip (Name aus grip.gd, z. B. "maxairi"), at (Griffpunkt im Node),
-##       pose ("grip" = wie beim Halten, "over" = von oben gefasst; ohne Angabe passend zum Griff)
+##       pose ("grip" = wie beim Halten, "over" = von oben gefasst; ohne Angabe passend zum Griff),
+##       step (so weit darf eine andere Figur dafür herantreten, Meter); guides[..]["aim"] = Ort, zu dem sie herantritt
 func guide(who: int, node: Node3D, seconds: float, opts := {}) -> void:
 	var grip: Dictionary = Grip.HANDLE
 	if opts.has("grip"):
 		grip = Grip.of(opts["grip"]) if opts["grip"] is String else opts["grip"]
 	guides["%d:%d" % [who, int(opts.get("hand", 1))]] = {"node": node, "at": opts.get("at", Vector3.INF), "grip": grip, "left": seconds,
-		"pose": str(opts.get("pose", ""))}
+		"pose": str(opts.get("pose", "")), "step": float(opts.get("step", 0.33))}
 
 
 ## Wie guide(), für ein Ding aus k.items.
@@ -70,7 +73,11 @@ func open_door(who: int, i: int) -> void:
 	var d: Dictionary = k.world.doors[i]
 	var free := 0 if k.held_by(who) else 1
 	var spot := _handle(d, k._player_pos(who))
-	guide(who, spot[0], 0.4 if d["type"] != "knob" else 0.32, {"hand": free, "at": spot[1]})
+	if d["name"] == "η βρύση" and free == 1:
+		# zwei Hebel: jede Hand nimmt den auf ihrer Seite und greift nicht durch den Strahl
+		spot = [d["nodes"][1]["node"], Vector3(0.09, 0.1, 0.02)]
+	guide(who, spot[0], k.doors_fx.hold(i) if k.doors_fx.moves(i) else (0.4 if d["type"] != "knob" else 0.32), {"hand": free, "at": spot[1]})
+	k.doors_fx.touched(who, i)
 
 
 ## Werfen: ausholen und ausschwingen (bei allen).
@@ -92,7 +99,8 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 	var g := _grip(it)
 	var who: int = it["holder"]
 	var held: bool = who != 0 and not it["busy"]
-	var ground := 1.0 if g["stand"] else 0.0
+	# below: bleibt von unten gehalten, auch in Arbeit (Waschen)
+	var ground := 1.0 if g["stand"] or it.has("below") else 0.0
 	var scale := 1.0
 	if it.get("wind", 0) != 0:
 		# ausholen: noch in der Hand
@@ -106,28 +114,42 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 			# gerade genommen: gehört schon der Hand, die Bewegung holt nach
 			it["grab_from"] = node.global_transform
 			it["grab_t"] = TOUCH if it.get("hand", 0) == who else 0.0
+			# war schon in dieser Hand (Handgriff am Tisch zu Ende): von genau dort zurück, auch wenn es weit weg ist
+			it["grab_near"] = it["grab_t"] == 0.0
 			it["grab"] = 0.0
 			if it.get("hand", 0) != who:
 				it["m"] = ground
 			it["hand"] = who
 			it["landed"] = false
+			it["oven"] = k.ofen.holds(node)
 		scale = _scale(who, g)
 		var goal := hold_xf(who, g)
 		if it["grab"] < 1.0:
 			it["grab_t"] += delta
 			var from: Transform3D = it["grab_from"]
 			var shoulder := _shoulder(who)
-			var meet := shoulder + (from.origin - shoulder).limit_length(ARM if _own(who) else ARM_SCOUT)
+			var meet := from.origin
+			if it.get("grab_near", true):
+				meet = shoulder + (from.origin - shoulder).limit_length(ARM if _own(who) else ARM_SCOUT)
 			var t := float(it["grab_t"]) / TOUCH
-			if t < 1.0:
+			if t < 1.0 and it["oven"]:
+				goal = from
+				scale = it.get("vs", 1.0)
+			elif t < 1.0:
 				goal = Transform3D(from.basis, from.origin.lerp(meet, t * t * t))
 				scale = it.get("vs", 1.0)
 			else:
 				it["grab"] = clampf((float(it["grab_t"]) - TOUCH) / BRING, 0.0, 1.0)
 				var b: float = it["grab"]
 				var e := b * b * (3.0 - 2.0 * b)
-				goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), e)),
-					meet.lerp(goal.origin, e) + Vector3(0, sin(e * PI) * 0.045, 0))
+				if it["oven"]:
+					# aus dem Ofen: erst gerade heraus, dann hoch
+					it["grab"] = clampf((float(it["grab_t"]) - TOUCH) / k.Ofen.OUT, 0.0, 1.0)
+					b = it["grab"]
+					goal = k.ofen.pull(from, goal, b)
+				else:
+					goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), e)),
+						meet.lerp(goal.origin, e) + Vector3(0, sin(e * PI) * 0.045, 0))
 				it["m"] = maxf(float(it["m"]), smoothstep(0.0, 0.8, b))
 				if b > 0.8 and not it["landed"]:
 					# kommt an: gibt mit seinem Gewicht kurz nach
@@ -137,6 +159,7 @@ func move(uid: int, it: Dictionary, delta: float) -> void:
 		node.global_transform = goal
 	elif it["busy"] and (who != 0 or float(it.get("let_go", 0.0)) > 0.0):
 		it["m"] = move_toward(float(it.get("m", ground)), ground, delta * 5.0)
+		scale = it.get("grow", 1.0)
 	if held or it.get("wind", 0) != 0 or (it["busy"] and who != 0):
 		it["let_go"] = LET_GO
 	else:
@@ -187,6 +210,11 @@ func _pose(who: int, delta: float) -> void:
 		var gd: Dictionary = guides.get("%d:%d" % [who, h], {})
 		if not gd.is_empty() and is_instance_valid(gd["node"]):
 			goals[h] = _guided(who, h, gd)
+		# zwischen zwei Spielern (geben, Tauziehen) und eigene Emotes: kitchen_fx/geben.gd
+		var between: Dictionary = k.geben.hand(who, h)
+		if not between.is_empty():
+			between["between"] = true
+			goals[h] = between
 	var uid := _in_hand(who)
 	if uid:
 		var it: Dictionary = k.items[uid]
@@ -196,7 +224,7 @@ func _pose(who: int, delta: float) -> void:
 		var m: float = it.get("m", 1.0)
 		var xf := node.global_transform
 		var list := [1, 0] if g["kind"] == "two" else [1]
-		if g["kind"] != "two" and not goals[1].is_empty() and goals[1]["key"] != node.get_instance_id():
+		if g["kind"] != "two" and not goals[1].is_empty() and not goals[1].has("between") and goals[1]["key"] != node.get_instance_id():
 			# rechts ist schon etwas anderes (das Messer): links hält das Ding fest
 			list = [0]
 		for h in list:
@@ -205,6 +233,7 @@ func _pose(who: int, delta: float) -> void:
 				goals[h]["key"] = uid
 				goals[h]["away"] = it["busy"] and it.get("wind", 0) == 0
 				goals[h]["fast"] = it.get("grab_t", 1.0) < TOUCH
+				goals[h]["keep"] = true
 	if swings.has(who) and not uid and goals[1].is_empty():
 		var sw: Dictionary = swings[who]
 		var g: Dictionary = sw["grip"]
@@ -228,11 +257,16 @@ func _pose(who: int, delta: float) -> void:
 	for h in 2:
 		if not goals[h].is_empty() and goals[h].get("away", true) and h == (1 if not goals[1].is_empty() else 0):
 			var base: Vector3 = p["pos"] + Basis(Vector3.UP, p["yaw"]) * Vector3(0.2 if h == 1 else -0.2, 0, 0)
-			var to: Vector3 = (goals[h]["touch"] - base) * Vector3(1, 0, 1)
-			step = to.normalized() * clampf(to.length() - 0.4, 0.0, 0.33)
+			var to: Vector3 = (goals[h].get("aim", goals[h]["touch"]) - base) * Vector3(1, 0, 1)
+			step = to.normalized() * clampf(to.length() - 0.4, 0.0, goals[h].get("step", 0.33))
+			if uid and k.items[uid].has("below"):
+				# an die Spüle: ganz heran, bis der Bauch an der Platte ist
+				step = to.normalized() * clampf(to.length() - 0.4, 0.0, 1.2)
+				step.z = maxf(step.z, k.World.COUNTER_FRONT + 0.09 - p["pos"].z)
 	p["step"] = (p.get("step", Vector3.ZERO) as Vector3).lerp(step, 1.0 - exp(-9.0 * delta))
 	for h in 2:
-		scout.hand_goal[h] = {"pos": goals[h]["touch"], "w": 1.0, "open": goals[h].get("open", false)} if not goals[h].is_empty() else {}
+		scout.hand_goal[h] = {"pos": goals[h]["touch"], "w": 1.0, "open": goals[h].get("open", false),
+			"keep": goals[h].get("keep", false), "tight": k.geben.tight(who)} if not goals[h].is_empty() else {}
 
 
 ## Welches Ding hat `who` gerade in der Hand (gehalten, in Arbeit oder eben losgelassen)?
@@ -241,6 +275,8 @@ func _in_hand(who: int) -> int:
 	for uid in k.items:
 		var it: Dictionary = k.items[uid]
 		if it["holder"] == who or it.get("wind", 0) == who:
+			if it["busy"] and it.get("wind", 0) == 0 and (it["node"] as Node3D).global_position.distance_to(_shoulder(who)) > AWAY:
+				continue   # mitten in der Arbeit weggegangen: kein meterlanger Arm
 			return uid
 		if it.get("hand", 0) == who and it["busy"]:
 			# weiter weg, als der Arm reicht: loslassen
@@ -264,6 +300,9 @@ func _guided(who: int, h: int, gd: Dictionary) -> Dictionary:
 		var m := 1.0 if gd["pose"] == "grip" or (gd["pose"] == "" and (g["stand"] or g["kind"] == "fist")) else 0.0
 		out = _on_item(who, h, node.global_transform.orthonormalized(), g, 1.0, m)
 	out["key"] = node.get_instance_id()
+	out["step"] = gd["step"]
+	if gd.has("aim"):
+		out["aim"] = gd["aim"]
 	return out
 
 
@@ -386,12 +425,15 @@ func _path(t: float) -> Vector3:
 
 ## Griff einer Tür: [Node, Punkt darin]. `eye` = wo der Spieler steht (Zimmertüren haben auf beiden Seiten einen).
 func _handle(d: Dictionary, eye: Vector3) -> Array:
+	var own: Array = k.doors_fx.grip(k.world.doors.find(d), eye)
+	if not own.is_empty():
+		return own
 	var node: Node3D = d["nodes"][0]["node"]
 	match str(d["type"]):
 		"drawer":
 			return [node, Vector3(0, 0, 0.52)]
 		"flap":
-			return [node, Vector3(0, 0.45, 0.08)]
+			return [node, Vector3(0, k.Ofen.RAIL_Y + 0.01, 0.08)]
 		"knob":
 			return [node, Vector3(0, 0, 0.045)]
 	if d["name"] == "η βρύση":
@@ -399,15 +441,4 @@ func _handle(d: Dictionary, eye: Vector3) -> Array:
 	for c in node.get_children():
 		if c is MeshInstance3D and (c as MeshInstance3D).mesh is SphereMesh:
 			return [node, c.position + Vector3(0, 0, 0.02)]
-	# Kühlschrank und Zimmertüren: am freien Rand des Türblatts, auf der Seite, auf der man steht
-	for c in node.get_children():
-		if c is StaticBody3D:
-			for s in c.get_children():
-				if s is CollisionShape3D and s.shape is BoxShape3D:
-					var box: Vector3 = (s.shape as BoxShape3D).size
-					var mid: Vector3 = c.transform * s.position
-					var fridge: bool = d["name"] == "το ψυγείο"
-					var front := 1.0 if fridge else signf(node.to_local(eye).z - mid.z)
-					var y := clampf(node.to_local(Vector3(0, 1.32 if fridge else 1.1, 0)).y, mid.y - box.y * 0.2, mid.y + box.y * (0.41 if fridge else 0.3))
-					return [node, Vector3(mid.x + signf(mid.x) * (box.x * 0.5 - (0.22 if fridge else 0.1)), y, mid.z + front * (box.z * 0.5 + (0.06 if fridge else 0.02)))]
 	return [node, Vector3.ZERO]

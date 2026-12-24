@@ -99,7 +99,7 @@ func _init() -> void:
 	k.books.open_puzzle(k.house.puzzle)
 	await wait(1.6)
 	check("Kamera über dem Tisch", v._cam.current and v._cam.global_position.distance_to(board.global_position) < 1.2)
-	check("Anzeige aus, solange man puzzelt", not k.hud.visible)
+	check("Karte und Meldungen aus, solange man puzzelt", not k.hud.recipe_card.visible and not k.hud.feedback_panel.visible)
 	check("Alle Teile liegen richtig", tidy())
 
 	# --- antippen
@@ -179,7 +179,7 @@ func _init() -> void:
 	await wait(0.2)
 	k.books.close()
 	await wait(1.2)
-	check("Zurück in den Augen", k.player.camera.current and k.hud.visible and not v.visible and tidy())
+	check("Zurück in den Augen", k.player.camera.current and k.hud.recipe_card.visible and k.hud.feedback_panel.visible and not v.visible and tidy())
 	check("In Ruhe rechnet nichts", not board.is_processing())
 
 	# --- nur Tasten bis zum Ende
@@ -230,7 +230,10 @@ func _init() -> void:
 	await wait(2.2)
 	check("Keine Antwort: es kehrt zurück", tidy())
 	k.online_role = ""
-	k.books.close()
-	await wait(0.8)
+
+	# --- Verbindung weg, während man puzzelt
+	k._on_net_failed("host left")
+	await wait(1.4)
+	check("Verbindung weg: Puzzle zu, Menü da", not k.books.is_open and not v.visible and k.hud.menu.visible)
 	print("FERTIG ", failed)
 	quit(1 if failed else 0)

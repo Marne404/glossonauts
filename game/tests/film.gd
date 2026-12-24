@@ -49,6 +49,7 @@ func go() -> void:
 		h.unlocked[key] = true
 	await wait(0.4)
 	k._start_playing()
+	k.player.camera.current = true   # ohne den Kameraflug aus dem Menü
 	k.hud.visible = OS.get_environment("HUD") == "1"
 	if k.touch:
 		k.touch.visible = k.hud.visible
@@ -146,6 +147,10 @@ func _frame(key: String) -> void:
 	if n["at"] in ["sink", "shower"]:
 		# vor der Figur ist die Wand: von schräg hinten zusehen
 		from = spot + side * (1.25 if n["at"] == "sink" else -0.9) + fwd * (0.1 if n["at"] == "sink" else 1.6)
+	if n["at"] == "makebed":
+		# über das Bett hinweg, wie jemand, der Decke und Kissen bringt
+		from = spot + Vector3(3.2, 0, -2.3)
+		target = spot + Vector3(1.0, 0.45, 0.1)
 	from = Rooms.clamp_to_room(Vector3(from.x, 0, from.z), key, 0.4)
 	if view == "player":
 		player(from, target)

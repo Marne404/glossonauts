@@ -795,8 +795,8 @@ func _oil_drops(b: Build) -> void:
 	for i in 8:
 		var a := i * 0.898 + 0.3
 		var r := 0.0 if i == 7 else 0.082 + 0.012 * sin(i * 2.0)
-		var s := 0.03 if i == 7 else 0.012 + 0.004 * sin(i * 1.7)
-		b.lathe([[1.0, 0.0, c], [0.9, 0.0012, c], [0.6, 0.002, c], [0.0, 0.0022, c]], 28, Transform3D(Basis.from_scale(Vector3(s * 1.25, 1, s)), Vector3(cos(a) * r, -0.028 if r > 0.0 else 0.0, sin(a) * r)),
+		var s := 0.03 if i == 7 else 0.017 + 0.004 * sin(i * 1.7)
+		b.lathe([[1.0, 0.0, c], [0.9, 0.0012, c], [0.6, 0.002, c], [0.0, 0.0022, c]], 28, Transform3D(Basis.from_scale(Vector3(s * 1.25, 1, s)), Vector3(cos(a) * r, -0.024 if r > 0.0 else 0.0, sin(a) * r)),
 			func(t): return _splash(t + i, 1.0, 0.16))
 
 

@@ -23,6 +23,8 @@ var t := 0.0
 var act_name := ""
 var act_t := 0.0
 var act_for := 0.0
+## So lange ist die Figur schon an ihrem Platz, ohne dass ein Handgriff läuft (zählt ab finish())
+var calm_t := 0.0
 ## Das Ding, das die Figur gerade zeigt (take_prop), am Raum hängend
 var prop: Node3D
 var prop_id := ""
@@ -54,6 +56,14 @@ func hands(_delta: float) -> bool:
 
 func finish() -> void:
 	pass
+
+## Wann ist der schönste Moment? Ab finish() jedes Bild gefragt: so viele Sekunden dauert es noch, bis Karte und Schnipsel kommen
+## (0 = jetzt; der Spielstand gilt längst, wer weiterklickt, wartet nicht). Ohne eigene Angabe: sobald die Figur an ihrem Platz ist
+## (steht, sitzt, liegt) und kein Handgriff mehr läuft. Eigene Auflösung (Kuckuck, neues Kleid …)? Dann hier überschreiben, z. B.
+## func party_delay() -> float: return TADA - _s     oder     return 0.0 if _state == "read" else 1.0
+## Nach 8 s kommt die Feier in jedem Fall.
+func party_delay() -> float:
+	return 0.35 - calm_t
 
 func end() -> void:
 	pass
@@ -97,6 +107,11 @@ func face_for(face: Dictionary, seconds: float) -> void:
 ## true: Die Figur grüßt und jubelt nicht von selbst (der Auftrag zeigt etwas Eigenes). Endet mit dem Auftrag.
 func quiet(on := true) -> void:
 	npc["motion"].quiet = on
+
+## Im Stehen zu einem Weltpunkt drehen und so bleiben; Vector3.INF = wieder wie sonst (zu den Spielenden oder zurück)
+func turn_to(p: Vector3) -> void:
+	var to: Vector3 = room.to_local(p) - (npc["node"] as Node3D).position if p != Vector3.INF else p
+	npc["motion"].turn_wish = atan2(-to.x, -to.z) if p != Vector3.INF else INF
 
 func hand_pos(i: int) -> Vector3:
 	return (scout._arms[i][2] as Node3D).global_position

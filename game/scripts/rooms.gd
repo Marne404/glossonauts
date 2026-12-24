@@ -134,7 +134,7 @@ const MISSIONS := {
 			{"do": "take", "item": ["roucha_kokkina", "roucha_prasina", "roucha_kitrina"], "text": "Διαλέγω ρούχα"},
 			{"do": "use", "thing": "npc", "item": ["roucha_kokkina", "roucha_prasina", "roucha_kitrina"], "text": "Φοράω τα ρούχα", "item_to": "home", "wear": true},
 		]},
-		{"key": "makebed", "icon": "maxilari_y", "name": "Θέλω να στρώσω το κρεβάτι.", "setup": {"bed": 0, "lamp": 1}, "done": "Τα κατάφερες! Το κρεβάτι είναι έτοιμο.", "steps": [
+		{"key": "makebed", "icon": "maxilari_y", "name": "Θέλω να στρώσω το κρεβάτι.", "setup": {"bed": 0, "lamp": 1}, "npc": "makebed", "done": "Τα κατάφερες! Το κρεβάτι είναι έτοιμο.", "steps": [
 			{"do": "use", "thing": "bed", "items": ["kouverta_y", "maxilari_y"], "text": "Βάζω την κουβέρτα και το μαξιλάρι στο κρεβάτι", "item_to": "home"},
 		]},
 		{"key": "wake", "icon": "alarm", "name": "Θέλω να ξυπνήσω στις επτά.", "setup": {"alarm": 4, "lamp": 1}, "npc": "bedside", "done": "Μπράβο! Το ξυπνητήρι χτυπάει στις επτά.", "steps": [
@@ -180,7 +180,7 @@ const MISSIONS := {
 	"garden": [
 		{"key": "water", "icon": "potistiri", "name": "Θέλω να ποτίσω τα λουλούδια.", "setup": {"flowers": 0, "can": 0}, "done": "Μπράβο! Τα λουλούδια είναι χαρούμενα!", "steps": [
 			{"do": "take", "item": "potistiri", "text": "Παίρνω το ποτιστήρι"},
-			{"do": "use", "thing": "hose", "item": "potistiri", "text": "Γεμίζω το ποτιστήρι με νερό", "item_to": "keep", "set": {"can": 1}, "act": "fill", "seconds": 1.4},
+			{"do": "use", "thing": "hose", "item": "potistiri", "text": "Γεμίζω το ποτιστήρι με νερό", "item_to": "keep", "set": {"can": 1}, "act": "fill", "seconds": 1.4, "npc": "flowers"},
 			{"do": "use", "thing": "flowers", "item": "potistiri", "text": "Ποτίζω τα λουλούδια", "item_to": "keep", "set": {"can": 0, "flowers": 1}, "act": "water", "seconds": 1.8},
 		]},
 		{"key": "plant", "icon": "sporoi", "name": "Θέλω να φυτέψω λουλούδια.", "setup": {"soil": 0, "can": 0}, "done": "Τέλεια! Τα λουλούδια μεγαλώνουν!", "steps": [
@@ -198,9 +198,9 @@ const MISSIONS := {
 			{"do": "take", "item": "kalathi", "text": "Παίρνω το καλάθι"},
 			{"do": "set", "thing": "apples", "is": [3], "text": "Μαζεύω τρία μήλα από το δέντρο"},
 		]},
-		{"key": "dog", "icon": "trofi", "name": "Ο σκύλος πεινάει!", "setup": {"dogbowl": 0}, "done": "Τέλεια! Ο σκύλος τρώει!", "steps": [
+		{"key": "dog", "icon": "trofi", "name": "Ο σκύλος πεινάει!", "setup": {"dogbowl": 0}, "npc": "dog", "done": "Τέλεια! Ο σκύλος τρώει!", "steps": [
 			{"do": "take", "item": "trofi", "text": "Παίρνω τη σκυλοτροφή"},
-			{"do": "use", "thing": "dogbowl", "item": "trofi", "text": "Βάζω φαγητό στο μπολ του σκύλου", "item_to": "home", "set": {"dogbowl": 1}},
+			{"do": "use", "thing": ["dogbowl", "dog"], "item": "trofi", "text": "Βάζω φαγητό στο μπολ του σκύλου", "item_to": "home", "set": {"dogbowl": 1}},
 		]},
 	],
 }
@@ -212,38 +212,40 @@ const APPLES := ["", "Ένα μήλο!", "Δύο μήλα!", "Τρία μήλα!
 ## Kleidung der Figur: wear -> Ding, das gerade getragen wird (0 = das, womit sie kommt)
 const WEAR := ["", "pitzames", "roucha_kokkina", "roucha_prasina", "roucha_kitrina"]
 
-## Suchspiel „Πού είναι το αρκουδάκι;“: Verstecke je Raum (Ort in Raumkoordinaten, Drehung, wo es ist)
+## Suchspiel „Πού είναι το αρκουδάκι;“: Verstecke je Raum (Ort in Raumkoordinaten, Drehung, wo es ist, dazu für teddy.gd:
+## peek = so weit rutscht es beim Hervorlinsen (turn = und dreht sich dabei), out = freie Plätze für den Freudentanz ([] = gleich
+## dort, z. B. auf dem Tisch: da schaut man ohnehin hin), arc = wie hoch es dorthin springt, via = im Bogen um diese Stelle herum, low = kein Platz zum Aufstehen, up = so hoch springt es am Ende, big = so groß wird es dabei, in = steckt hinter Türen)
 const HIDE_ASK := "Πού είναι το αρκουδάκι;"
 const HIDE := {"gr": "το αρκουδάκι", "acc": "το αρκουδάκι"}
 const HIDES := {
 	"kitchen": [
-		[Vector3(0.12, 0.75, 0.98), 0.3, "Είναι πάνω στο τραπέζι."],
-		[Vector3(-1.05, 0.36, 0.5), 1.6, "Είναι πάνω στην καρέκλα."],
-		[Vector3(-3.75, 0.0, -3.5), 0.8, "Είναι δίπλα στο ψυγείο."],
-		[Vector3(-3.1, 0.0, 3.75), 2.6, "Είναι δίπλα στη γλάστρα."],
+		[Vector3(0.3, 0.75, 0.06), 0.2, "Είναι πάνω στο τραπέζι.", {"peek": Vector3(0.1, 0, 0), "out": []}],
+		[Vector3(-1.05, 0.36, 0.5), 1.6, "Είναι πάνω στην καρέκλα.", {"out": []}],
+		[Vector3(-3.68, 0.0, -3.5), 0.5, "Είναι δίπλα στο ψυγείο.", {"peek": Vector3(0.1, 0, 0.85), "via": Vector3(-3.7, 0, -2.2), "out": [Vector3(-2.85, 0, -2.1), Vector3(-2.3, 0, -2.0)], "arc": 0.18}],
+		[Vector3(-3.1, 0.0, 3.75), 2.6, "Είναι δίπλα στη γλάστρα.", {"out": [Vector3(-2.7, 0, 2.95), Vector3(-2.2, 0, 3.4)], "arc": 0.2}],
 	],
 	"living": [
-		[Vector3(-1.5, 0.032, -1.25), 0.3, "Είναι κάτω από το τραπέζι."],
-		[Vector3(-1.2, 0.0, 1.62), 2.9, "Είναι πίσω από τον καναπέ."],
-		[Vector3(-0.05, 0.0, -3.55), 0.2, "Είναι δίπλα στην τηλεόραση."],
-		[Vector3(3.55, 0.0, 2.35), -1.4, "Είναι δίπλα στο ραδιόφωνο."],
+		[Vector3(-1.5, 0.032, -1.25), 0.3, "Είναι κάτω από το τραπέζι.", {"peek": Vector3(0.1, 0, 0.42), "out": [Vector3(-1.4, 0.03, -0.4), Vector3(-0.1, 0.03, -1.3)], "arc": 0.02, "low": true}],
+		[Vector3(-0.35, 0.0, 1.8), 2.6, "Είναι πίσω από τον καναπέ.", {"peek": Vector3(0.45, 0, 0), "turn": 0.0, "out": [Vector3(0.75, 0, 2.0), Vector3(-0.8, 0, 2.5)], "arc": 0.2}],
+		[Vector3(-0.17, 0.0, -3.68), 0.2, "Είναι δίπλα στην τηλεόραση.", {"peek": Vector3(0.05, 0, 0.3), "out": [Vector3(0.1, 0, -2.75), Vector3(-0.2, 0, -2.4)], "arc": 0.2}],
+		[Vector3(3.7, 0.0, 1.95), -1.4, "Είναι δίπλα στο ραδιόφωνο.", {"peek": Vector3(-0.3, 0, 0.05), "out": [Vector3(2.8, 0, 2.0), Vector3(2.9, 0, 2.8)], "arc": 0.2}],
 	],
 	"bedroom": [
-		[Vector3(-0.9, 0.0, 1.35), 3.0, "Είναι μπροστά στο κρεβάτι."],
-		[Vector3(-1.05, 1.001, -3.55), 0.0, "Είναι μέσα στην ντουλάπα."],
-		[Vector3(0.15, 0.0, -3.6), 0.3, "Είναι δίπλα στην ντουλάπα."],
-		[Vector3(-3.2, 0.362, -2.2), 1.2, "Είναι πάνω στην πολυθρόνα."],
+		[Vector3(-1.75, 0.0, 1.36), 3.0, "Είναι μπροστά στο κρεβάτι.", {"out": [Vector3(-1.5, 0, 0.6), Vector3(-0.6, 0, 0.75)], "arc": 0.2}],
+		[Vector3(-1.05, 1.649, -3.55), 0.0, "Είναι μέσα στην ντουλάπα.", {"out": [], "arc": 0.03, "in": "wardrobe", "up": 0.03, "big": 1.0}],
+		[Vector3(-0.3, 0.0, -3.7), 0.3, "Είναι δίπλα στην ντουλάπα.", {"peek": Vector3(0.1, 0, 0.3), "out": [Vector3(0.2, 0, -2.7), Vector3(0.6, 0, -3.2)], "arc": 0.2}],
+		[Vector3(-3.2, 0.362, -2.2), 1.2, "Είναι πάνω στην πολυθρόνα.", {"out": []}],
 	],
 	"bathroom": [
-		[Vector3(0.0, 0.0, -2.72), 0.0, "Είναι κάτω από τον νιπτήρα."],
-		[Vector3(-2.4, 0.88, 2.55), 2.9, "Είναι πάνω στο πλυντήριο."],
-		[Vector3(1.55, 0.0, 2.6), -2.6, "Είναι δίπλα στο ντους."],
+		[Vector3(0.0, 0.0, -2.72), 0.0, "Είναι κάτω από τον νιπτήρα.", {"peek": Vector3(0.38, 0, 0.45), "out": [Vector3(0.0, 0, -1.7), Vector3(0.6, 0, -1.6)], "arc": 0.05}],
+		[Vector3(-2.4, 0.88, 2.55), 2.9, "Είναι πάνω στο πλυντήριο.", {"out": []}],
+		[Vector3(1.55, 0.0, 2.7), -2.6, "Είναι δίπλα στο ντους.", {"peek": Vector3(0, 0, -0.25), "out": [Vector3(0.9, 0, 2.5), Vector3(0.4, 0, 1.7)], "arc": 0.2}],
 	],
 	"garden": [
-		[Vector3(4.9, 0.0, 2.3), 2.8, "Είναι πίσω από το δέντρο."],
-		[Vector3(-2.0, 0.0, -4.35), 0.2, "Είναι κάτω από το τραπέζι."],
-		[Vector3(-3.0, 0.0, 0.2), 1.3, "Είναι δίπλα στα λουλούδια."],
-		[Vector3(6.1, 0.0, -2.9), -0.6, "Είναι δίπλα στον σκύλο."],
+		[Vector3(4.9, 0.0, 1.6), 2.8, "Είναι πίσω από το δέντρο.", {"peek": Vector3(-0.42, 0, 0), "out": [Vector3(4.0, 0, 1.3), Vector3(5.4, 0, 2.2)], "arc": 0.2}],
+		[Vector3(-2.0, 0.0, -4.35), 0.2, "Είναι κάτω από το τραπέζι.", {"peek": Vector3(0.05, 0, 0.4), "out": [Vector3(-1.9, 0, -3.2), Vector3(-0.8, 0, -4.2)], "arc": 0.05}],
+		[Vector3(-2.84, 0.0, 0.2), 1.3, "Είναι δίπλα στα λουλούδια.", {"out": [Vector3(-2.1, 0, 0.3), Vector3(-2.2, 0, -0.6)], "arc": 0.2}],
+		[Vector3(5.7, 0.0, -3.38), -0.3, "Είναι δίπλα στον σκύλο.", {"peek": Vector3(0.55, 0, 0.2), "out": [Vector3(6.6, 0, -3.1), Vector3(4.9, 0, -3.8)], "arc": 0.2}],
 	],
 }
 

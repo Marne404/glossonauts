@@ -95,6 +95,7 @@ var _path := PackedVector3Array()
 var _at := 0.0                    # zurückgelegter Weg auf dem Pfad
 var _len := PackedFloat32Array()
 var _v := 0.0
+var _way := Vector3.ZERO           # Richtung des letzten Schritts
 var _yaw_v := 0.0
 var _wait := 0.0
 var _replan := 0.0
@@ -110,6 +111,7 @@ var _was_far := true
 var _mood := ""
 var _stand_yaw := INF              # zu den Spielenden gedreht (INF = Drehung aus POSES)
 var _alone := 0.0
+var turn_wish := INF               # Auftrag: im Stehen dorthin drehen (Drehung im Raum), geht vor allem anderen
 var _look_at := Vector3.INF       # vom Auftrag gewünschter Blickpunkt
 var _look_for := 0.0
 var _look_w := 1.0
@@ -236,6 +238,8 @@ func _next() -> bool:
 		_goal = Vector3(goal.x, 0, goal.z)
 		_goal_yaw = p[1]
 		_plan()
+		# mitten im Gehen umentschieden: nur den Schwung behalten, der in die neue Richtung geht (sonst liefe sie auf der Stelle rückwärts)
+		_v *= clampf(_way.dot((_on_path(0.2) - _path[0]).normalized()), 0.0, 1.0)
 		move = "walk"
 		scout.stop_emote()
 		move_t = 0.0
@@ -772,6 +776,8 @@ func _walk(delta: float) -> bool:
 	_v = move_toward(_v, goal_v, delta * haste * (ACCEL if goal_v > _v else ACCEL * 2.0))
 	_at = minf(_at + _v * delta, total)
 	var p := _on_path(_at)
+	if p.distance_to(here) > 0.001:
+		_way = (p - here).normalized()
 	node.position.x = p.x
 	node.position.z = p.z
 	# über die Schwelle der Dusche steigen
@@ -859,14 +865,16 @@ func _turn_to(who: Array, busy: bool, delta: float) -> void:
 	if move != "" or posture != "stand":
 		return
 	var p := _pose_of(_target)
+	if turn_wish != INF:
+		_stand_yaw = turn_wish
 	var near: bool = who[0] < LOOK_NEAR and not busy and not quiet and (_opts(p).get("turns", false) or _target == "sink" and house.finished[key])
 	_alone = 0.0 if near else _alone + delta
 	if near:
 		var to := node.to_local(who[1])
 		var a := atan2(-to.x, -to.z)
-		if absf(a) > TURN_FROM:
+		if absf(a) > TURN_FROM and turn_wish == INF:
 			_stand_yaw = node.rotation.y + a * 0.85
-	elif _stand_yaw != INF and (_alone > TURN_BACK or quiet or busy):
+	elif _stand_yaw != INF and turn_wish == INF and (_alone > TURN_BACK or quiet or busy):
 		_stand_yaw = p[1]
 	if _stand_yaw == INF:
 		return
@@ -877,7 +885,7 @@ func _turn_to(who: Array, busy: bool, delta: float) -> void:
 	if absf(diff) < 0.02 and absf(_yaw_v) < 0.1:
 		_yaw_v = 0.0
 		scout.turn_rate = 0.0
-		if absf(angle_difference(_stand_yaw, p[1])) < 0.05:
+		if absf(angle_difference(_stand_yaw, p[1])) < 0.05 and turn_wish == INF:
 			_stand_yaw = INF
 
 
@@ -972,6 +980,7 @@ func face_for(face: Dictionary, seconds: float) -> void:
 ## Alles vergessen, was ein Auftrag gewünscht hat.
 func release() -> void:
 	quiet = false
+	turn_wish = INF
 	haste = 1.0
 	scout.sprint = false
 	scout.bow = Vector3.ZERO

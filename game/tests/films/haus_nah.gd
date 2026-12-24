@@ -19,7 +19,7 @@ const SHOTS := {
 	"bedroom": [
 		["Schreibtisch", Vector3(-2.0, 1.6, 0.1), Vector3(-3.6, 0.85, 0.5)], ["Schreibtisch oben", Vector3(-3.0, 1.6, 0.4), Vector3(-3.6, 0.7, 0.35)],
 		["Spielecke", Vector3(1.7, 1.4, 2.0), Vector3(2.6, 0.15, 3.3)], ["Bett gemacht", Vector3(0.6, 1.7, 0.9), Vector3(-0.8, 0.4, 2.8)],
-		["Bett leer", Vector3(0.6, 1.7, 0.9), Vector3(-0.8, 0.4, 2.8), {"bed": 0}], ["Bank Decke Kissen", Vector3(2.4, 1.4, -2.2), Vector3(2.5, 0.35, -3.5), {"bed": 3}],
+		["Bett leer", Vector3(0.6, 1.7, 0.9), Vector3(-0.8, 0.4, 2.8), {"bed": 0}], ["Bank Decke Kissen", Vector3(2.4, 1.4, -2.2), Vector3(2.5, 0.35, -3.5), {"bed": 0}],
 		["Schrank offen", Vector3(-1.0, 1.5, -1.7), Vector3(-1.05, 1.0, -3.6), {"wardrobe": 1}], ["Nachttisch", Vector3(0.6, 1.4, 2.5), Vector3(0.8, 0.75, 3.6), {"wardrobe": 0}],
 		["Lampe aus", Vector3(2.8, 2.0, -2.8), Vector3(-0.5, 0.6, 1.5), {"lamp": 0}], ["Tür und Katze", Vector3(1.8, 1.6, 0.2), Vector3(4.0, 1.1, 0.3), {"lamp": 1}]],
 	"bathroom": [
@@ -34,8 +34,8 @@ const SHOTS := {
 		["1–2 s", Vector3(-3.4, 1.4, 1.7), Vector3(-4.3, 0.2, 3.1)], ["2–3 s", Vector3(-3.4, 1.4, 1.7), Vector3(-4.3, 0.2, 3.1)],
 		["Baum", Vector3(2.9, 1.6, -1.2), Vector3(4.9, 1.9, 1.0), {"apples": 0}], ["1 Apfel gepflückt", Vector3(2.9, 1.6, -1.2), Vector3(4.9, 1.9, 1.0), {"apples": 1}],
 		["3 Äpfel gepflückt", Vector3(2.9, 1.6, -1.2), Vector3(4.9, 1.9, 1.0), {"apples": 3}], ["Korb in der Hand", Vector3(2.9, 1.6, -1.2), Vector3(4.9, 1.5, 1.0), {"apples": 3}, "kalathi"],
-		["Korb leer, Ball", Vector3(2.2, 1.4, 1.2), Vector3(3.0, 0.1, 2.5), {"apples": 0}], ["Hund, Napf leer", Vector3(4.0, 1.4, -1.4), Vector3(5.1, 0.2, -3.0), {"dogbowl": 0}],
-		["Napf voll", Vector3(4.0, 1.4, -1.4), Vector3(5.1, 0.2, -3.0), {"dogbowl": 1}], ["Napf nah", Vector3(4.5, 0.9, -2.2), Vector3(4.7, 0.05, -3.0)],
+		["Korb leer, Ball", Vector3(2.2, 1.4, 1.2), Vector3(3.0, 0.1, 2.5), {"apples": 0}], ["Hund, Napf leer", Vector3(3.7, 1.4, -2.0), Vector3(5.3, 0.3, -2.7), {"dogbowl": 0}],
+		["Napf voll", Vector3(3.7, 1.4, -2.0), Vector3(5.3, 0.3, -2.7), {"dogbowl": 1}], ["Napf nah", Vector3(4.6, 0.9, -1.8), Vector3(5.15, 0.05, -2.35)],
 		["Tisch", Vector3(-1.9, 1.5, -3.0), Vector3(-2.0, 0.75, -4.3), {"dogbowl": 0}], ["Wasserhahn, Kanne leer", Vector3(-4.3, 1.5, -3.8), Vector3(-5.2, 0.5, -5.1), {"can": 0}],
 		["Kanne leer in der Hand", Vector3(-3.9, 1.6, -3.4), Vector3(-5.6, 0.9, -5.1), {"can": 0}, "potistiri"], ["Kanne voll in der Hand", Vector3(-3.9, 1.6, -3.4), Vector3(-5.6, 0.9, -5.1), {"can": 1}, "potistiri"], ["Schuppen", Vector3(-3.6, 1.6, -1.2), Vector3(-6.7, 0.9, -2.2), {"can": 0}],
 		["Liege", Vector3(4.4, 1.6, 4.4), Vector3(6.8, 0.6, 3.9)], ["Weg und Laterne", Vector3(2.6, 1.6, -2.0), Vector3(1.6, 0.4, -5.0)],

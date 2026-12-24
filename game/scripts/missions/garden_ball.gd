@@ -39,29 +39,11 @@ var _face := ""
 var _beat := -1
 var _rest_poses := {}
 
-var dog: Node3D
-var dog_rest := Transform3D()
-var dog_yaw := 0.0
+var dog: Node3D            # dog.gd
 var dog_fun := 0.0
-var dog_t := 0.0
 var bark: Label3D
 var bark_in := 1.2
 var bark_t := 9.0
-var tail: Tail
-
-
-## Der Schwanz wedelt über der laufenden Animation des Hundes.
-class Tail extends SkeletonModifier3D:
-	var bones: Array[int] = []
-	var angle := 0.0
-
-	func _process_modification() -> void:
-		var sk := get_skeleton()
-		for i in bones.size():
-			var b := bones[i]
-			var g := sk.get_bone_global_pose(b)
-			var up := g.basis.inverse() * Vector3.UP
-			sk.set_bone_pose_rotation(b, sk.get_bone_pose_rotation(b) * Quaternion(up.normalized(), angle * (1.0 + 0.4 * i)))
 
 
 func begin() -> void:
@@ -69,19 +51,16 @@ func begin() -> void:
 	_rest_poses = npc["motion"].poses
 	npc["motion"].poses = {"stand": (_rest_poses["stand"] as Array).duplicate()}
 	r = float(Ing.ITEMS[ID]["size"]) * 0.5
-	dog = room._parts["dog"]
-	dog_rest = dog.transform
-	for s in dog.find_children("*", "Skeleton3D", true, false):
-		tail = Tail.new()
-		for b in ["Tail1", "Tail2", "Tail3"]:
-			var i: int = (s as Skeleton3D).find_bone(b)
-			if i >= 0:
-				tail.bones.append(i)
-		s.add_child(tail)
+	dog = room.dog
 	bark = house.label(self, "Γαβ!", Vector3.ZERO, 0.0032)
 	bark.modulate = Color(1.0, 0.93, 0.75)
 	bark.visible = false
 	_to("wait")
+
+
+## Gefeiert wird, wenn sie den Ball hat
+func party_delay() -> float:
+	return 0.0 if mode in ["hold", "carry", "up", "throw", "after"] else 1.0
 
 
 func end() -> void:
@@ -89,10 +68,7 @@ func end() -> void:
 	scout.hop = 0.0
 	scout.toes = 0.0
 	npc["motion"].haste = 1.0
-	if is_instance_valid(dog):
-		dog.transform = dog_rest
-	if is_instance_valid(tail):
-		tail.queue_free()
+	dog.release()
 
 
 # ---------------------------------------------------------------- Ablauf
@@ -600,29 +576,17 @@ func _dog(delta: float, held: bool, home: bool) -> void:
 	var play := fly != null and fly.t < fly.dur or mode in ["catch", "chase", "lift", "hold", "carry", "up", "throw"]
 	var want := 1.0 if play else (0.7 if held or mode == "after" else 0.35)
 	dog_fun = move_toward(dog_fun, want, delta * 2.5)
-	dog_t += delta
-	# er dreht sich zum Ball, ein Stück weit
-	var d := room.to_local(ball) - dog_rest.origin
-	var to := 0.0
-	if not home and d.length() > 0.3:
-		to = clampf(angle_difference(dog_rest.basis.get_euler().y, atan2(d.x, d.z)), -0.9, 0.9)
-	dog_yaw = lerp_angle(dog_yaw, to, 1.0 - exp(-5.0 * delta))
-	# Freudensprünge in Schüben, dazwischen steht er
-	var c := fmod(dog_t, 1.7)
-	var jump := absf(sin(c / 0.42 * PI)) if c < 0.84 and dog_fun > 0.5 else 0.0
-	var wag := sin(dog_t * lerpf(9.0, 19.0, dog_fun))
-	if tail != null:
-		tail.angle = wag * lerpf(0.2, 0.55, dog_fun)
-	var b := Basis(Vector3.UP, dog_yaw + wag * 0.035 * dog_fun) * dog_rest.basis
-	b = b * Basis(Vector3.RIGHT, -0.16 * jump * dog_fun)
-	dog.transform = Transform3D(b, dog_rest.origin + Vector3(0, 0.2 * jump * dog_fun, 0))
+	# er hüpft und lässt den Ball nicht aus den Augen; hält ihn jemand, geht er vorn runter und will spielen (alles in dog.gd)
+	dog.mood = "cheer" if play else ("play" if held else "calm")
+	if not home:
+		dog.watch(ball)
 	# bellen
 	bark_in -= delta
 	bark_t += delta
 	if bark_in <= 0.0 and dog_fun > 0.6:
 		bark_in = randf_range(1.5, 2.6)
 		bark_t = 0.0
-		bark.position = dog.transform * Vector3.ZERO + Vector3(-0.2, 1.05, 0)
+		bark.position = dog.position + Vector3(-0.2, 1.05, 0)
 	bark.visible = bark_t < 0.7
 	if bark.visible:
 		bark.scale = Vector3.ONE * (ease(clampf(bark_t / 0.12, 0.0, 1.0), 0.4) * (1.0 - smoothstep(0.55, 0.7, bark_t)) + 0.01)

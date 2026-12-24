@@ -32,7 +32,7 @@ const EMOTES := ScoutEmotes.EMOTES
 const DEFAULT_WHEEL := ScoutEmotes.DEFAULT_WHEEL
 
 enum Pose { STAND, CROUCH, SIT, LIE, SWIM, CLIMB }
-enum Mood { NORMAL, TIRED, KNOCKED_OUT, ASLEEP, JOY, EFFORT, SCARED, COLD, HOT, DANCE }
+enum Mood { NORMAL, TIRED, KNOCKED_OUT, ASLEEP, JOY, EFFORT, SCARED, COLD, HOT, DANCE, FRESH }
 
 # Proportions (meters, feet at y = 0, facing -Z)
 const HIP_Y := 0.58
@@ -162,6 +162,8 @@ var _att_w := 0.0
 var world_state := {}
 ## the hands (Hands): per hand {"pos": world point, "w": 0..1, "open": bool}; empty = the animation decides
 var hand_goal: Array = [{}, {}]
+## Zusätzliche Neigung von außen (geben.gd: nicken, sich ins Ziehen hängen): rig, hip, chest, head; leer = nichts
+var extra := {}
 ## Oberkörper zusätzlich neigen (Bogenmaß, x < 0 = nach vorn, z. B. übers Waschbecken); setzt ein Auftrag
 var bow := Vector3.ZERO
 ## Haltung von außen (npc_motion.gd) bei SIT und LIE: pelvis (Hüfte, Ort in Figurkoordinaten), yaw / recline / roll (Drehung,
@@ -1307,6 +1309,8 @@ func animate(delta: float) -> void:
 				arm_osc[i] = [arm_osc[i][0] * 0.4, arm_osc[i][1] * 0.4, arm_osc[i][2] * 0.4]
 	# the hands reach, punch and hold (world points from Hands)
 	var pulling := 0.0
+	var kept := [[], []]
+	var tight := [0.0, 0.0]
 	for i in 2:
 		var hg: Dictionary = hand_goal[i]
 		var w := _spring("hgw%d" % i, float(hg.get("w", 0.0)), delta, 260.0, 26.0)
@@ -1329,6 +1333,9 @@ func animate(delta: float) -> void:
 				pulling = maxf(pulling, w)
 			if hg.get("fist", false):
 				chest_rot.y += (0.25 if i == 1 else -0.25) * w
+			if hg.get("keep", false):
+				kept[i] = arm[i]
+			tight[i] = clampf(w, 0.0, 1.0) * float(hg.get("tight", 0.0))
 	# leaning against a pull, gritted teeth
 	if pulling > 0.05:
 		chest_rot.x -= 0.18 * pulling
@@ -1364,8 +1371,10 @@ func animate(delta: float) -> void:
 			chest_rot += off["chest"]
 			head_rot += off["head"]
 	var waving_now := (waving or _wave_t > 0.0) and (standing and on_floor or posed and pose == Pose.SIT)
+	# wer etwas in der Hand hat, macht das Emote mit der anderen: das Gehaltene bleibt, wo es ist
+	var wave_arm := 1 if kept[1].is_empty() else 0
 	if waving_now:
-		arm[1] = [0.3, 2.7, 0.2]
+		arm[1] = [0.35, 2.55, 0.25]
 		head_rot.z = 0.18
 		chest_rot.z = -0.06
 		# a happy little bounce in the knees
@@ -1374,6 +1383,18 @@ func animate(delta: float) -> void:
 		face["mouth"] = "open"
 		face["open"] = 0.7
 		face["brow_r"] = 0.6
+	if waving_now or _emote != "":
+		if not kept[1].is_empty() and kept[0].is_empty() and (waving_now or _emote in ["thumbs", "yes", "point", "salute", "no", "beckon", "wait"]):
+			var m: Array = arm[1]
+			arm[0] = [m[0], -m[1], m[2], -m[3] if m.size() > 3 else 0.0, m[4] if m.size() > 4 else 0.0, -m[5] if m.size() > 5 else 0.0]
+		for i in 2:
+			if not kept[i].is_empty():
+				arm[i] = kept[i]
+	if not extra.is_empty():
+		rig_pos += extra["rig"]
+		hip_rot += extra["hip"]
+		chest_rot += extra["chest"]
+		head_rot += extra["head"]
 
 	# lip sync: the voice opens the mouth unless an emote or a strong mood face is showing
 	if talk > 0.04 and _emote == "" and not waving_now and mood in [Mood.NORMAL, Mood.TIRED, Mood.COLD, Mood.JOY] and pose != Pose.LIE:
@@ -1419,6 +1440,12 @@ func animate(delta: float) -> void:
 	for i in 2:
 		var am: Array = _arms[i]
 		var ar: Array = arm[i]
+		if tight[i] > 0.0 and ar.size() > 5 and (_emote == "" or not kept[i].is_empty()):
+			# die Hand sitzt genau am Ziel: Federn dorthin ziehen, statt sie nachschwingen zu lassen
+			for n in 6:
+				var key: String = ARM_KEYS[i][n]
+				var sp: Vector2 = _springs.get(key, Vector2.ZERO)
+				_springs[key] = Vector2(lerpf(sp.x, ar[n], tight[i] * (1.0 - exp(-40.0 * delta))), sp.y * (1.0 - tight[i]))
 		var sx: float = _spring("ax%d" % i, ar[0], delta, 140.0, 11.0) + arm_osc[i][0] * ow
 		var sz: float = _spring("az%d" % i, ar[1], delta, 110.0, 8.0) + arm_osc[i][1] * ow
 		var ex: float = _spring("ex%d" % i, ar[2], delta, 110.0, 9.0) + arm_osc[i][2] * ow
@@ -1427,7 +1454,7 @@ func animate(delta: float) -> void:
 		var wx: float = _spring("wx%d" % i, ar[4] if ar.size() > 4 else 0.0, delta, 160.0, 13.0)
 		var wz: float = _spring("wz%d" % i, ar[5] if ar.size() > 5 else 0.0, delta, 160.0, 13.0)
 		am[0].rotation = Vector3(sx, sy, sz)
-		var wave_z := sin(_t * 11.0) * 0.6 if waving_now and i == 1 else 0.0
+		var wave_z := sin(_t * 11.0) * 0.45 if waving_now and i == wave_arm and kept[i].is_empty() else 0.0
 		am[1].rotation = Vector3(ex, 0, _spring("ez%d" % i, wave_z, delta, 160.0, 10.0))
 		am[2].rotation = Vector3(ex * 0.25 + wx, 0, wz)
 	# pack and hat bounce with the body's up and down movement
@@ -1885,6 +1912,7 @@ func _hold_pose(arm: Array, osc: Array, delta: float) -> float:
 ## Arm IK: the arm angles [pitch, roll, elbow, twist, wrist pitch, wrist roll] that bring the middle of the mitten
 ## to target (chest space, the model's rest coordinates). The elbow stays low and a little outside.
 const UPPER_ARM := 0.2
+const ARM_KEYS := [["ax0", "az0", "ex0", "ay0", "wx0", "wz0"], ["ax1", "az1", "ex1", "ay1", "wx1", "wz1"]]
 const FOREARM := 0.215     # elbow to the middle of the mitten
 const SHOULDER := Vector3(0.205, 0.965, 0.0)
 
@@ -2067,6 +2095,10 @@ func _face_base() -> Dictionary:
 			f["brow_a"] = -0.6
 			f["blush"] = 1.0
 			f["sweat"] = 1.0
+		Mood.FRESH:
+			f["eyes"] = "happy"
+			f["brow_r"] = 0.5
+			f["blush"] = 0.3
 		Mood.DANCE:
 			f["eyes"] = "happy"
 			f["mouth"] = "grin"

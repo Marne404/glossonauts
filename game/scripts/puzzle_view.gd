@@ -33,7 +33,6 @@ var _cam: Camera3D
 var _u := 0.0
 var _fly := FLY
 var _turn := 0.0               # Winkel, um den die Kamera um den Tisch muss (läuft weiter, springt nicht)
-var _hud_was := true
 var _ui: Control
 var _title: Label
 var _task: PanelContainer
@@ -146,10 +145,9 @@ func show_view() -> void:
 	var eye: Camera3D = k.player.camera
 	if not visible:
 		_u = 0.0
-		_hud_was = k.hud.visible
 	open = true
 	visible = true
-	k.hud.visible = false
+	_hush(true)
 	board.near = true
 	_chosen = null
 	_drags.clear()
@@ -175,15 +173,22 @@ func hide_view() -> void:
 	if not open:
 		return
 	open = false
+	_hush(false)
 	_let_go()
 	_cursor = -1
 	_marks()
 
 
+## Karten und Knöpfe räumt hud.gd selbst weg (overlay); die Meldungen in der Mitte lägen hier mitten auf dem Bild,
+## und das Lob steht schon oben.
+func _hush(on: bool) -> void:
+	k.hud.feedback_panel.visible = not on
+	k.hud.celebrate_panel.visible = not on
+
+
 func _finish_close() -> void:
 	visible = false
 	board.near = false
-	k.hud.visible = _hud_was
 	if _cam.current:
 		k.player.camera.current = true
 
@@ -260,7 +265,8 @@ func _wink() -> void:
 		_arrow.position = Vector2(r.position.x - 40 + bob, r.get_center().y - 17.5)
 		_arrow.rotation = 0.0
 	else:
-		_arrow.position = Vector2(r.get_center().x - 17.5, r.position.y - 40 + bob)
+		# ragt oben ins Bild hinein: Darüber steht der Name der Fotografin oder des Fotografen
+		_arrow.position = Vector2(r.get_center().x - 17.5, r.position.y - 12 + bob)
 		_arrow.rotation = PI / 2.0
 	b.pivot_offset = b.size / 2.0
 	b.scale = Vector2.ONE * (1.03 + sin(_cheer * 5.0) * 0.03)
