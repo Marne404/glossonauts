@@ -825,9 +825,17 @@ func _changed(key: String) -> void:
 
 # ---------------------------------------------------------------- Benutzen (nur Host)
 
+## Klick auf das Ding id im Raum key als Wunsch: bei Schaltern gleich dazu, wie es danach sein soll („living/window=1“).
+func wish(key: String, id: String) -> String:
+	if Rooms.THINGS.has(id) and Rooms.THINGS[id].has("on") and state.has(key) and state[key].has(id):
+		return "%s/%s=%d" % [key, id, 0 if int(state[key][id]) > 0 else 1]
+	return "%s/%s" % [key, id]
+
+
 ## who klickt auf das Ding id im Raum key.
 func use(who: int, id: String) -> void:
-	var parts := id.split("/")
+	var want := id.get_slice("=", 1) if id.contains("=") else ""
+	var parts := id.get_slice("=", 0).split("/")
 	if parts.size() != 2:
 		return
 	var key := parts[0]
@@ -854,6 +862,8 @@ func use(who: int, id: String) -> void:
 		return
 	if _use_for_mission(who, key, what, uid, held):
 		return
+	if want != "" and state[key].has(what) and (int(state[key][what]) > 0) == (int(want) > 0):
+		return   # jemand hat im selben Moment gedrückt: es ist schon so, wie es sein soll
 	_use_freely(who, key, what, uid, held)
 
 

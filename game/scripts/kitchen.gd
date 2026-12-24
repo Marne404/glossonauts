@@ -820,7 +820,7 @@ func _interact(hit: Dictionary) -> void:
 					books.open_puzzle(house.puzzle)
 					_free_mouse()
 				var id:
-					request("use", "%s/%s" % [body.get_meta("room", ""), id])
+					request("use", house.wish(str(body.get_meta("room", "")), id))
 
 
 func _free_mouse() -> void:
@@ -1014,8 +1014,12 @@ func perform(who: int, action: String, value: Variant) -> void:
 	var uid := held_by(who)
 	match action:
 		"door":
-			if typeof(value) in [TYPE_INT, TYPE_FLOAT] and int(value) >= 0 and int(value) < world.doors.size():
-				var i := int(value)
+			# Nummer (umschalten) oder [Nummer, offen?]
+			var wish: Array = value if value is Array and value.size() == 2 else [value, null]
+			if typeof(wish[0]) in [TYPE_INT, TYPE_FLOAT] and int(wish[0]) >= 0 and int(wish[0]) < world.doors.size():
+				var i := int(wish[0])
+				if typeof(wish[1]) == TYPE_BOOL and wish[1] == world.doors[i]["is_open"]:
+					return   # schon geschehen, jemand war schneller
 				if not world.doors[i]["is_open"]:
 					if not house.may_open(who, i):
 						if who != my_id:
