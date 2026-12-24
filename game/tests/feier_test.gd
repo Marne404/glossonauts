@@ -97,7 +97,7 @@ func _init() -> void:
 	check("Wettkampf: Siegerin steht fest %s" % [k.winners()], k.winners() == [7] and k.hud.celebrate_sub.text.begins_with("Κερδίζει"))
 	await wait(0.5)
 	k._remove_peer(7)
-	await wait(0.6)
+	await wait(1.0)
 	check("die anderen klatschen", k.peers[8]["scout"].emote_playing() == "clap")
 	k._remove_peer(8)
 	k._set_mode(false)

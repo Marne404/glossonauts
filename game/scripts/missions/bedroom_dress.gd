@@ -153,7 +153,10 @@ func tick(delta: float) -> void:
 	if _s >= 0.0:
 		_change(delta)
 	elif house.finished[key]:
+		# dazugekommen, als schon alles vorbei war
 		_s = FREE
+		_swapped = true
+		_v = int(house.state[key]["wear"])
 		_closet.wearing(int(house.state[key]["wear"]))
 	elif settled() and posture() == "stand":
 		_wait(delta)
@@ -352,7 +355,7 @@ func _change(delta: float) -> void:
 
 ## Das Kleid fliegt aus der Hand vor ihre Brust, faltet sich dabei auf und schlüpft auf sie zu.
 func _flying(feet: Vector3, yours: float) -> void:
-	if not _dress.visible:
+	if _dress == null or not _dress.visible:
 		return
 	var u := smoothstep(0.0, 1.0, clampf(_s / HOLD, 0.0, 1.0))
 	var on := smoothstep(HOLD - 0.02, 0.62, _s)
