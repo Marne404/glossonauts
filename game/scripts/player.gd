@@ -58,6 +58,8 @@ var _fall := 0.0
 var _dip := 0.0      # Blick gibt beim Landen nach
 var _dip_v := 0.0
 var _lunge := Vector3.ZERO
+## Vorbeugen (im Raum des Spielers): zum Umrühren ein Stück über den Tisch (kitchen_fx/umruehren.gd)
+var lean := Vector3.ZERO
 var _glow := 0.18
 var _outside := false
 var _dark := 0.0
@@ -226,7 +228,7 @@ func _process(delta: float) -> void:
 	_bob += delta * 9.0 * _bob_w
 	_springs(delta)
 	# Der Blick wippt beim Gehen ganz leicht mit (kaum sichtbar, aber die Bewegung fühlt sich echter an)
-	camera.position = Vector3(cos(_bob) * 0.006 * _bob_w, EYE - absf(sin(_bob)) * 0.014 * _bob_w + _dip, 0)
+	camera.position = Vector3(cos(_bob) * 0.006 * _bob_w, EYE - absf(sin(_bob)) * 0.014 * _bob_w + _dip, 0) + lean
 	if int(_bob / PI) != _steps:
 		_steps = int(_bob / PI)
 		if _bob_w > 0.4 and is_on_floor():

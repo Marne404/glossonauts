@@ -32,6 +32,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const Umruehren := preload("res://scripts/kitchen_fx/umruehren.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -63,6 +64,8 @@ var world: Node3D
 var player
 ## Dinge in den Händen (holding.gd): wo sie sind und wo die Hände sitzen
 var holding
+## Umrühren mit dem Löffel (kitchen_fx/umruehren.gd)
+var mixing := Umruehren.new()
 var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
@@ -157,6 +160,7 @@ func _ready() -> void:
 	add_child(player)
 	holding = Holding.new()
 	holding.k = self
+	mixing.k = self
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
 	player.stepped.connect(func(): sfx.play("step", Vector3.INF, 0.14))
@@ -1799,24 +1803,30 @@ func _mix(who: int, uid: int) -> void:
 	if steps.has(str(si)):
 		_nope(who, "Αυτό το έχουμε ήδη!")
 		return
-	if _not_yet(who, si):
+	if mixing.running() or _not_yet(who, si):
 		return
 	_tell(who, "%s." % rec["steps"][si]["text"])
-	var node: RigidBody3D = it["node"]
 	it["busy"] = true
-	_reach_fx(who, World.BOWL_POS + Vector3(0, 0.2, 0))
-	var centre := World.BOWL_POS + Vector3(0, 0.07, 0)
-	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, centre + Vector3(0.05, 0, 0), 0.4, 0.15)
-	tw.tween_method(func(a: float):
-		node.global_position = centre + Vector3(cos(a), 0, sin(a)) * 0.05
-		bowl_contents.rotation.y = -a * 0.35, 0.0, TAU * 3.0, 1.5)
-	tw.tween_callback(func():
-		it["busy"] = false
-		if it["holder"] == 0:
-			_settle(uid, node.global_position + Vector3(0, 0.2, 0))
-		if not _mark(si, who):
-			_tell(who, "Μπράβο!", _hint()))
+	_event_all("mix", World.BOWL_POS, "%d|%d" % [who, uid])
+
+
+## Fertig gerührt (nur beim Host, siehe kitchen_fx/umruehren.gd). Das Rezept könnte inzwischen gewechselt haben.
+func _mixed(who: int) -> void:
+	var si := Ing.find_step(recipe(), "mix")
+	if si < 0 or steps.has(str(si)) or _blocking(si) >= 0:
+		return
+	if not _mark(si, who):
+		_tell(who, "Μπράβο!", _hint())
+
+
+## Der Löffel ist wieder frei: zurück in die Hand oder, wenn der Spieler inzwischen weg ist, auf den Tisch.
+func _mix_over(uid: int) -> void:
+	if not items.has(uid):
+		return
+	var it: Dictionary = items[uid]
+	it["busy"] = false
+	if it["holder"] == 0:
+		_settle(uid, it["node"].global_position + Vector3(0, 0.2, 0))
 
 
 ## Gießen/Streuen sichtbar machen – hier und bei allen Mitspielenden.
@@ -2216,6 +2226,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			_drops(at, 10, 0.7)
 		"shake":
 			_drops(at, 16, 1.3)
+		"mix":
+			mixing.begin(int(extra.get_slice("|", 0)), int(extra.get_slice("|", 1)))
 		"act":
 			house.act(extra)
 		"switch":
@@ -2360,6 +2372,8 @@ func _refresh_bowl() -> void:
 	var on_plate: bool = rec["dish"] == "plate"
 	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
 	bowl_contents.rotation.y = 0.0
+	if done.size() < (rec["items"] as Array).size():
+		mixing.cancel()
 	bowl_contents.add_child(Dish.build(rec, done, _dish_finished()))
 	if done.size() > _done_count:
 		# etwas ist dazugekommen: das Gericht federt kurz und es plumpst
@@ -2811,6 +2825,7 @@ func _process(delta: float) -> void:
 			(sources[id] as StaticBody3D).collision_layer = 0 if out else 2
 			if source_grabs.has(id):
 				(source_grabs[id] as StaticBody3D).collision_layer = 0 if out else World.L_DOOR
+	mixing.tick(delta)
 	var my_held := ""
 	var sizzle := Vector3.INF
 	for uid in items:
@@ -3108,7 +3123,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 				it["node"].rotation = Vector3(PI / 2.0, 0, 0)
 				rack_from = -1
 		it["node"].collision_layer = 2 if it["holder"] == 0 and not it["busy"] else 0
-		if it["holder"] == 0 or it["busy"]:
+		if (it["holder"] == 0 or it["busy"]) and not (it["busy"] and mixing.leads(uid)):
 			var pos := _vec(e, 5)
 			var rot := _vec(e, 8)
 			var node: Node3D = it["node"]
