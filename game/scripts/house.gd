@@ -23,6 +23,7 @@ const POSES := {
 	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand", {"turns": true}], "sofa_sit": [Vector3(-1.3, 0.45, 0.4), 0.0, "sit", {"seat": "sofa", "front": 0.42}],
 		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
 	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], "bedside": [Vector3(1.64, 0, 3.52), 0.65, "stand", {"turns": true}],
+		"makebed": [Vector3(-2.42, 0, 2.62), -PI / 2.0, "stand"],
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -2.2), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
@@ -566,11 +567,12 @@ func _dress(v: int) -> void:
 	(n["scout"] as Scout).apply_look()
 
 
-## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa): so lange ist ihr Platz leer, sonst sähe man sie doppelt.
-const PLACED := {"maxilari": ["living", "cushion"]}
+## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa, Decke und Kissen auf dem Bett): so lange ist ihr Platz leer,
+## sonst sähe man sie doppelt. [Raum, Zustand, Bit]
+const PLACED := {"maxilari": ["living", "cushion", 1], "kouverta_y": ["bedroom", "bed", 1], "maxilari_y": ["bedroom", "bed", 2]}
 
 func placed(id: String) -> bool:
-	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) == 1
+	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) & int(PLACED[id][2]) != 0
 
 
 ## Zusatz am Aussehen eines Dings: Wasser in der Gießkanne, Zahnpasta auf der Bürste, Äpfel im Korb.
@@ -660,6 +662,10 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	# Raum herrichten: was der Auftrag verlangt, sonst bleibt alles, wie es ist
 	for s in m["setup"]:
 		_put(key, s, int(m["setup"][s]), 0)
+	# niemand duscht mehr: Wasser aus, Vorhang auf
+	if key == "bathroom" and m.get("npc", "") != "shower":
+		_put(key, "shower", 0, 0)
+		_put(key, "curtain", 0, 0)
 	# im Dunkeln fände man für den nächsten Auftrag nichts
 	if key == "living" and not (m["setup"] as Dictionary).has("light"):
 		_put(key, "light", 1, 0)
@@ -724,6 +730,10 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	steps[key][sk] = who if who != 0 else k.my_id
 	var n: Dictionary = npcs[key]
 	if _current_step(key) != i:
+		# was der Schritt nebenbei ändert (beim Benutzen hat _do_step das schon getan)
+		if step["do"] == "set":
+			for s in step.get("set", {}):
+				_put(key, s, int(step["set"][s]), who)
 		if step.has("npc"):
 			n["at"] = step["npc"]
 			n["arrived"] = false
@@ -963,6 +973,11 @@ func _use_freely(who: int, key: String, what: String, uid: int, held: String) ->
 		if d.get("needs", "") != "" and held != d["needs"]:
 			k._nope(who, "Πάρε %s!" % Ing.ITEMS[d["needs"]]["acc"], "Μετά: %s %s." % [d["on"], d["acc"]])
 			return
+		# Doppelklick beim Hineinreichen von Seife oder Shampoo: das Wasser läuft weiter
+		if what == "shower" and _current_step(key) >= 0:
+			var step: Dictionary = current(key)["steps"][_current_step(key)]
+			if step["do"] == "use" and k.items.values().any(func(it): return it["busy"] and Rooms.step_items(step).has(it["id"])):
+				return
 		var v := 0 if int(state[key][what]) > 0 else 1
 		_put(key, what, v, who)
 		if what == "shower" and mission[key] != 2:
