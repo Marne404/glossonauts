@@ -18,6 +18,7 @@ const CHEESE := Shapes.CHEESE
 const FILL := 1.09
 ## loose() baut gerade: der Haufen Pommes kommt dann in einzelnen Handvoll
 static var _apart := false
+const OLIVE_R := 0.027 * 0.38
 
 
 ## finished = alle Zutaten sind drin (dann z. B. getoastet bzw. gebacken)
@@ -139,19 +140,12 @@ static func _salad(p: Node3D, done: Dictionary) -> void:
 		_tag(p, "feta")
 		top = 0.088
 	if done.has("elies"):
-		for i in 8:
-			# rund um die Feta, nicht darunter
-			var a := TAU * i / 8.0 + 0.25 + 0.2 * sin(i * 5.0)
-			var r := 0.086 + 0.014 * sin(i * 2.3)
-			Items.olive(p, Vector3(cos(a) * r, 0.05 + 0.006 * sin(i * 3.1), sin(a) * r), 0.027).rotation = Vector3(0.3, i * 1.9, 0.25)
+		_put_olives(p, "olive", olive_spots("salad", done))
 	if done.has("ladi"):
 		_drizzle(p, top)
-	if done.has("rigani"):
-		Items.specks(p, 34, 0.05, top + 0.001, HERB, Vector3(0.007, 0.0016, 0.004), 3, 0.003)
-		Items.specks(p, 26, 0.105, 0.058, HERB, Vector3(0.007, 0.0016, 0.004), 4, 0.008)
-	if done.has("alati"):
-		Items.specks(p, 26, 0.05, top + 0.001, SALT, Vector3.ONE * 0.0026, 5, 0.002)
-		Items.specks(p, 26, 0.1, 0.058, SALT, Vector3.ONE * 0.0026, 6, 0.008)
+	for id in ["rigani", "alati"]:
+		if done.has(id):
+			sprinkle(p, "salad", id, done)
 
 
 ## Der Belag liegt so, wie er dazukam. Das Brot sind zwei Scheiben: eine unten, die andere lehnt aufgeklappt am
@@ -216,19 +210,16 @@ static func _pizza(p: Node3D, done: Dictionary, finished: bool) -> void:
 			Items.specks(p, 130, 0.1, y + 0.002, CHEESE.lightened(0.18), Vector3(0.018, 0.0032, 0.0042), 9, 0.004)
 			Items.specks(p, 50, 0.1, y + 0.002, CHEESE, Vector3(0.018, 0.0032, 0.0042), 10, 0.004)
 			_tag(p, "tyri")
-			y += 0.005 if not over else -0.004
+			y += 0.005 if not over else -0.004   # die Salami liegt dann darunter
 	if done.has("salami"):
 		for i in 8:
 			var a := TAU * i / 7.0
 			var r := 0.0 if i == 7 else 0.069
 			Items.salami_disc(p, Vector3(cos(a) * r, y, sin(a) * r), 0.0235).rotation = Vector3(0.05 * sin(i), i, 0.05 * cos(i))
 		_tag(p, "salami")
-		y += 0.0025
+		y += 0.0025 + (0.005 if over else 0.0)
 	if done.has("elies"):
-		for i in 10:
-			var a := TAU * i / 10.0 + 0.35
-			var r := 0.036 + 0.054 * float(i % 2)
-			Items.olive_ring(p, Vector3(cos(a) * r, y + 0.001, sin(a) * r), 0.0095).rotation = Vector3(0.1, i, 0.1)
+		_put_olives(p, "olive_ring", olive_spots("pizza", done, y))
 
 
 static func _fruit(p: Node3D, done: Dictionary) -> void:
@@ -253,20 +244,15 @@ static func _fruit(p: Node3D, done: Dictionary) -> void:
 
 
 static func _fries(p: Node3D, done: Dictionary) -> void:
-	var top := 0.012
 	if done.has("patata"):
 		# Kartoffelstäbchen als Haufen; roh hell, mit Öl gebraten golden
 		_fries_heap(p, not done.has("ladi"))
 		_tag(p, "patata")
-		top = 0.06
 	elif done.has("ladi"):
 		_drizzle(p, 0.032)
-	if done.has("alati"):
-		Items.specks(p, 44, 0.092, top, SALT, Vector3.ONE * 0.0028, 5, 0.008, 0.026)
-	if done.has("piperi"):
-		Items.specks(p, 34, 0.092, top, PEPPER, Vector3.ONE * 0.0026, 7, 0.008, 0.026)
-	if done.has("rigani"):
-		Items.specks(p, 40, 0.092, top, HERB, Vector3(0.008, 0.0016, 0.004), 3, 0.008, 0.026)
+	for id in ["alati", "piperi", "rigani"]:
+		if done.has(id):
+			sprinkle(p, "fries", id, done)
 
 
 static func _tzatziki(p: Node3D, done: Dictionary, finished: bool) -> void:
@@ -283,10 +269,57 @@ static func _tzatziki(p: Node3D, done: Dictionary, finished: bool) -> void:
 	if done.has("skordo"):
 		Items.specks(p, 22, 0.08, top + 0.003, Items.GARLIC.darkened(0.06), Vector3(0.007, 0.004, 0.005), 13, 0.004)
 		_tag(p, "skordo")
-	if done.has("alati"):
-		Items.specks(p, 24, 0.09, top + 0.004, SALT, Vector3.ONE * 0.0026, 5, 0.003)
-	if done.has("piperi"):
-		Items.specks(p, 36, 0.09, top + 0.004, PEPPER, Vector3.ONE * 0.0026, 7, 0.003)
+	for id in ["alati", "piperi"]:
+		if done.has(id):
+			sprinkle(p, "tzatziki", id, done)
+
+
+# ---------------------------------------------------------------- Gestreutes und Oliven
+## Auch für kitchen_fx/streuen.gd: dort fällt jedes Korn und jede Olive genau auf den Platz, an dem sie hier liegt.
+
+static func sprinkle(p: Node3D, key: String, id: String, done: Dictionary) -> void:
+	var colour: Color = {"alati": SALT, "piperi": PEPPER, "rigani": HERB}[id]
+	var size: Vector3 = {"alati": Vector3.ONE * 0.0042, "piperi": Vector3.ONE * 0.004, "rigani": Vector3(0.0095, 0.0018, 0.0052)}[id]
+	match key:
+		"salad":
+			# die Hälfte oben auf der Feta, der Rest rundherum
+			var top := 0.089 if done.has("feta") else 0.061
+			var herb := id == "rigani"
+			Items.specks(p, 34 if herb else 26, 0.05, top, colour, size, 3 if herb else 5, 0.002)
+			Items.specks(p, 26 if herb else 38, 0.105, 0.058, colour, size, 4 if herb else 6, 0.008)
+		"fries":
+			Items.specks(p, {"alati": 44, "piperi": 34, "rigani": 40}[id], 0.092, 0.06 if done.has("patata") else 0.012, colour, size,
+				{"alati": 5, "piperi": 7, "rigani": 3}[id], 0.008, 0.026)
+		"tzatziki":
+			Items.specks(p, 24 if id == "alati" else 36, 0.09, 0.045 if done.has("giaourti") else 0.008, colour, size, 5 if id == "alati" else 7, 0.003)
+
+
+## Wo die Oliven liegen: im Salat ganze, auf der Pizza Ringe. y = Oberfläche der Pizza (ohne Angabe aus dem, was schon darauf ist).
+static func olive_spots(key: String, done: Dictionary, y := -1.0) -> Array[Transform3D]:
+	var out: Array[Transform3D] = []
+	if key == "salad":
+		for i in 8:
+			# rund um die Feta, nicht darunter
+			var a := TAU * i / 8.0 + 0.25 + 0.2 * sin(i * 5.0)
+			var r := 0.086 + 0.014 * sin(i * 2.3)
+			out.append(Transform3D(Basis.from_euler(Vector3(0.3, i * 1.9, 0.25)) * Basis.from_scale(Vector3.ONE * OLIVE_R),
+				Vector3(cos(a) * r, 0.05 + 0.006 * sin(i * 3.1) + OLIVE_R, sin(a) * r)))
+		return out
+	if y < 0.0:
+		y = 0.004 + (0.0105 if done.has("zymi") else 0.0) + (0.0025 if done.has("saltsa") else 0.0) + (0.005 if done.has("tyri") else 0.0) \
+			+ (0.0025 if done.has("salami") else 0.0)
+	for i in 10:
+		var a := TAU * i / 10.0 + 0.35
+		var r := 0.036 + 0.054 * float(i % 2)
+		out.append(Transform3D(Basis.from_euler(Vector3(0.1, i, 0.1)) * Basis.from_scale(Vector3.ONE * 0.0095), Vector3(cos(a) * r, y + 0.001, sin(a) * r)))
+	return out
+
+
+static func _put_olives(p: Node3D, what: String, spots: Array[Transform3D]) -> void:
+	for xf in spots:
+		var m := Items.form(what)
+		m.transform = xf
+		p.add_child(m)
 
 
 # ---------------------------------------------------------------- Hilfen
