@@ -11,11 +11,19 @@
   let now = null            // Programm in der Vorbereitung: gewählt, aber noch nicht übersetzt
   class Place { constructor(name) { this.name = name } }   // steht für den Ort eines Uniforms
 
+  // Quelltexte platzsparend aufheben: ohne Kommentare und in Absätzen, die sich fast alle Shader teilen (sonst 50 MB, auf dem iPad zu viel)
+  const known = new Map()
+  const pack = src => src.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, '').split('\n\n').map(part => {
+    let t = known.get(part)
+    if (t === undefined) { t = JSON.parse(JSON.stringify(part)); known.set(t, t) }   // echte Kopie, kein Verweis in den großen Text
+    return t
+  })
+  const text = parts => parts.join('\n\n')
+
   // Namen aller Uniforms, wie getActiveUniform sie nennt; ob sie benutzt werden, ist egal (Godot fragt nur nach denen, die es kennt)
   const parse = sources => {
     const uniforms = new Map(), blocks = [], sizes = {}
-    for (const src of sources) {
-      const s = src.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, '')
+    for (const s of sources) {
       for (const m of s.matchAll(/^[ \t]*#define[ \t]+(\w+)[ \t]+(\d+)u?[ \t]*$/gm)) sizes[m[1]] = +m[2]
       for (const m of s.matchAll(/\buniform\s+(?:(?:highp|mediump|lowp)\s+)?\w+(?:\s*\[\s*(\w+)\s*\])?\s+(\w+)\s*(?:\[\s*(\w+)\s*\])?\s*[;=]/g)) {
         const size = m[1] || m[3], n = size ? (+size || sizes[size] || 64) : 0
@@ -23,7 +31,7 @@
       }
       for (const m of s.matchAll(/\buniform\s+(\w+)\s*\{/g)) if (!blocks.includes(m[1])) blocks.push(m[1])
     }
-    return { uniforms: [...uniforms.values()], blocks }
+    return JSON.parse(JSON.stringify({ uniforms: [...uniforms.values()], blocks }))   // Kopie: Teiltexte hielten sonst den ganzen Quelltext fest
   }
 
   // jetzt wirklich
@@ -34,7 +42,7 @@
     if (now === p) now = null
     for (const [type, src] of z.shaders) {
       const s = real.createShader.call(gl, type)
-      real.shaderSource.call(gl, s, src)
+      real.shaderSource.call(gl, s, text(src))
       real.compileShader.call(gl, s)
       real.attachShader.call(gl, p, s)
       z.made.push(s)
@@ -58,10 +66,10 @@
       real.useProgram.call(gl, before)
     }
   }
-  const info = p => p.lazy.info || (p.lazy.info = parse(p.lazy.shaders.map(s => s[1])))
+  const info = p => p.lazy.info || (p.lazy.info = parse(p.lazy.shaders.map(s => text(s[1]))))
 
   wrap('createShader', (gl, r, a) => { const s = r.apply(gl, a); if (s) s.kind = a[0]; return s })
-  wrap('shaderSource', (gl, r, [s, src]) => { s.text = src })
+  wrap('shaderSource', (gl, r, [s, src]) => { s.text = pack(src) })
   wrap('compileShader', () => {})
   wrap('getShaderParameter', (gl, r, a) => a[1] === COMPILE ? true : r.apply(gl, a))
   wrap('attachShader', (gl, r, [p, s]) => {
