@@ -62,5 +62,5 @@ void fragment() {
 	ALPHA = color.a;
 	ROUGHNESS = 0.45 - gloss * 0.45;
 	SPECULAR = gloss;
-	EMISSION = color.rgb * 0.2;
+	EMISSION = color.rgb * (spiral > 0.5 ? 0.15 : 0.35);
 }

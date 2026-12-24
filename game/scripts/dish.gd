@@ -15,7 +15,7 @@ const SALT := Color(0.98, 0.98, 0.98)
 const PEPPER := Color(0.12, 0.1, 0.09)
 const OIL := Color(0.96, 0.78, 0.12, 0.72)
 ## In der dunklen Pfanne: deckender, sonst wird es braun
-const PAN_OIL := Color(0.93, 0.68, 0.1, 0.82)
+const PAN_OIL := Color(1.0, 0.74, 0.05, 0.92)
 const CHEESE := Shapes.CHEESE
 const FILL := 1.09
 
@@ -63,7 +63,7 @@ static func in_vessel(vessel: String, inside: Dictionary, cooked: bool) -> Node3
 		var m := oil.material_override as StandardMaterial3D
 		m.metallic_specular = 0.5
 		m.emission_enabled = true
-		m.emission = Color(PAN_OIL * 0.2, 1.0)
+		m.emission = Color(PAN_OIL * 0.35, 1.0)
 	if inside.has("patata"):
 		var heap := Node3D.new()
 		heap.scale = Vector3(0.82, 0.8, 0.82)

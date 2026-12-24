@@ -29,6 +29,8 @@ holding.release(who)                           # früher loslassen
 ```
 - `grip`: Name aus `grip.gd` (so wird das Ding gehalten). `pose`: `"grip"` wie beim Halten, `"over"` von oben gefasst; ohne Angabe passend.
 - Führt die rechte Hand etwas anderes (Messer), hält die linke von selbst das Ding fest, das gerade in Arbeit ist.
+- `{"step": 0.6}`: so weit darf eine andere Figur dafür herantreten (kurze Arme). Beispiel für einen ganzen Ablauf auf jedem Gerät: `scripts/kitchen_fx/giessen.gd`
+  (`it["led"] = true`: der Zustand vom Host verschiebt das Ding so lange nicht).
 - Wer in der Zeit etwas Neues nimmt, hat Vorrang: die Hand gleitet hinüber, das alte Ding macht allein weiter. Nichts muss aufgeräumt werden.
 - Nicht springen lassen: Ein Handgriff beginnt bei der Lage, die der Node gerade hat (`node.global_transform`), auch die Drehung.
   `_hand_anchor(who)` liefert dazu die Mitte des Gehaltenen. Danach `busy = false`: das Ding kehrt weich in die Haltung zurück.

@@ -37,7 +37,7 @@ var swings := {}
 ## Die Hand von `who` hält `node` fest (auch wenn er sich bewegt oder kippt), bis `seconds` um sind.
 ## opts: hand (1 = rechts, 0 = links), grip (Name aus grip.gd, z. B. "maxairi"), at (Griffpunkt im Node),
 ##       pose ("grip" = wie beim Halten, "over" = von oben gefasst; ohne Angabe passend zum Griff),
-##       step (so weit darf eine andere Figur dafür herantreten, Meter)
+##       step (so weit darf eine andere Figur dafür herantreten, Meter); guides[..]["aim"] = Ort, zu dem sie herantritt
 func guide(who: int, node: Node3D, seconds: float, opts := {}) -> void:
 	var grip: Dictionary = Grip.HANDLE
 	if opts.has("grip"):
@@ -229,7 +229,7 @@ func _pose(who: int, delta: float) -> void:
 	for h in 2:
 		if not goals[h].is_empty() and goals[h].get("away", true) and h == (1 if not goals[1].is_empty() else 0):
 			var base: Vector3 = p["pos"] + Basis(Vector3.UP, p["yaw"]) * Vector3(0.2 if h == 1 else -0.2, 0, 0)
-			var to: Vector3 = (goals[h]["touch"] - base) * Vector3(1, 0, 1)
+			var to: Vector3 = (goals[h].get("aim", goals[h]["touch"]) - base) * Vector3(1, 0, 1)
 			step = to.normalized() * clampf(to.length() - 0.4, 0.0, goals[h].get("step", 0.33))
 	p["step"] = (p.get("step", Vector3.ZERO) as Vector3).lerp(step, 1.0 - exp(-9.0 * delta))
 	for h in 2:
@@ -266,6 +266,8 @@ func _guided(who: int, h: int, gd: Dictionary) -> Dictionary:
 		out = _on_item(who, h, node.global_transform.orthonormalized(), g, 1.0, m)
 	out["key"] = node.get_instance_id()
 	out["step"] = gd["step"]
+	if gd.has("aim"):
+		out["aim"] = gd["aim"]
 	return out
 
 

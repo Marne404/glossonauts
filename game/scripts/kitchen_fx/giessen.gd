@@ -28,7 +28,7 @@ const HEIGHT := 0.19
 const HEIGHT_PEER := 0.15
 const LIFT_PEER := 0.6
 ## … und nie weiter weg halten, als ihr Arm (mit Vorbeugen) reicht; der Strahl fließt dann im Bogen hinüber
-const ARM_PEER := 0.46
+const ARM_PEER := 0.47
 ## So lange fällt es etwa: ab dann kreist der Strahl
 const FALL := 0.17
 ## Windungen der Soßenspirale
@@ -71,6 +71,7 @@ var _upright := Quaternion()
 var _g0 := Vector3.ZERO     # Griffpunkt beim Beginn
 var _grip := Vector3.ZERO   # Griffpunkt und Öffnung in der Flasche
 var _mouth := Vector3.ZERO
+var _kept := Vector3.INF    # Griffpunkt, solange die Figur da war
 var _hold := {}             # Griff der Hand (bei einer Figur rutscht sie beim Gießen ans untere Ende der Flasche)
 var _fall := 0.2            # so lange fällt ein Tropfen
 var _until := STOP          # so lange soll es fließen
@@ -375,8 +376,16 @@ func _pour_pose() -> void:
 	var e := _ease(_t / lift)
 	var g := _g0.lerp(goal, e) + Vector3(0, sin(e * PI) * 0.05, 0)
 	if k.peers.has(_who):
+		# herantreten für den Ort, an dem gegossen wird, nicht nur bis zur Flasche in der Hand
+		var gd: Dictionary = k.holding.guides.get("%d:1" % _who, {})
+		if not gd.is_empty() and gd["node"] == _node:
+			gd["aim"] = goal
 		var shoulder: Vector3 = k.holding._shoulder(_who)
 		g = shoulder + (g - shoulder).limit_length(ARM_PEER)
+		_kept = g
+	elif _who != k.my_id and _kept.is_finite():
+		# die Figur ist mitten im Gießen gegangen: die Flasche bleibt, wo sie war
+		g = _kept
 	_node.global_transform = Transform3D(Basis(q), g - q * _grip)
 
 
@@ -388,7 +397,7 @@ func _mouth_goal() -> Vector3:
 	var down := SPEED * 0.3
 	_fall = (-down + sqrt(down * down + 2.0 * G * h)) / G
 	var p := _path(_t)
-	return Vector3(c.x, _ground(p.length()) + h, c.z) - v * _fall * (0.6 if _kind == "dish" else 1.0) \
+	return Vector3(c.x, _ground(p.length()) + h, c.z) - v * _fall * (0.25 if _kind == "dish" else 1.0) \
 		+ Vector3(p.x, 0, p.y) / _swing()
 
 
@@ -411,7 +420,7 @@ func _path(t: float) -> Vector2:
 		"tigani":
 			r = 0.018 * smoothstep(0.0, 0.3, u)
 		_:
-			r = 0.082 * smoothstep(0.12, 0.45, u)
+			r = 0.082 * smoothstep(0.28, 0.52, u)
 	return Vector2.from_angle(_angle0() + _spin() * u * (_until - FLOW - FALL)) * r
 
 
@@ -508,7 +517,7 @@ func _flow() -> void:
 			# so schnell nach vorn, dass es dort landet, wo es hin soll
 			var c := _centre()
 			var v := Vector3(c.x + p.x - _last.x, 0, c.z + p.y - _last.z) / _fall - Vector3(acc.x, 0, acc.z) * 0.5 * _fall
-			v = v.limit_length(1.0)
+			v = v.limit_length(1.3)
 			_cut_v = Vector3(v.x, _cut_v.y, v.z)
 		var head := minf(_t - FLOW, _fall)
 		m.set_shader_parameter("v0", _cut_v)
@@ -555,7 +564,7 @@ func _spread() -> void:
 		if i < 7:
 			var turn := _spin() * (STOP - FLOW - FALL)
 			born = fposmod(i * 0.898 + 0.3 - _angle0(), TAU) / turn
-			if born < 0.2:
+			if born < 0.3:
 				born += TAU / turn
 		var s := _ease((u - minf(born, 0.88)) / 0.12) * (1.0 - _fade)
 		b.visible = s > 0.0 and not there
