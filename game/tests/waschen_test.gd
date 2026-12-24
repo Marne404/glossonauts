@@ -87,7 +87,7 @@ func _init() -> void:
 	await wait(0.6)
 	k.perform(me, "door", tap)
 	await wait(1.5)
-	check("Hahn mittendrin zu: fertig, kein Wasser bleibt", not k.items[uid]["busy"] and clean() and not k.world._stream.visible)
+	check("Hahn mittendrin zu: fertig, kein Wasser bleibt", not k.items[uid]["busy"] and clean() and not k.world.tap._jet.visible)
 	k.perform(me, "door", tap)
 	await wait(0.5)
 

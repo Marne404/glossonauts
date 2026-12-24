@@ -359,8 +359,8 @@ func _init() -> void:
 	# --- Spüle: Strahl läuft, endet auf dem Ding darunter; Gewaschenes hat keine Tropfen-Teilchen
 	var floor_y: float = World.COUNTER_Y - World.SINK_DEPTH
 	await act("door", door_named("η βρύση"), 0.6)
-	check("Wasserstrahl sichtbar und bis zum Beckenboden", k.world._stream.visible and absf(k.world.stream_stop - floor_y) < 0.005
-		and k.world._splash.emitting)
+	check("Wasserstrahl sichtbar und bis zum Beckenboden", k.world.tap._jet.visible and absf(k.world.stream_stop - floor_y) < 0.005
+		and k.world.tap._splash.emitting)
 	k.player.position = Cook.AT_SINK
 	await act("take", "ntomata", 0.3)
 	await act("wash", null, 0.9)
@@ -369,7 +369,7 @@ func _init() -> void:
 	check("gewaschen, ohne Tropfen-Teilchen am Ding", held().get("washed", false)
 		and (held()["visual"] as Node3D).find_children("*", "MultiMeshInstance3D", true, false).is_empty())
 	await act("door", door_named("η βρύση"), 0.7)
-	check("zugedreht: Strahl weg", not k.world._stream.visible and not k.world._splash.emitting)
+	check("zugedreht: Strahl weg", not k.world.tap._jet.visible and not k.world.tap._splash.emitting)
 	kitchen.reset()
 	await create_timer(0.6).timeout
 

@@ -6,7 +6,6 @@ extends "res://scripts/world.gd"
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
 const AlarmClock := preload("res://scripts/alarm_clock.gd")
-const TapWater := preload("res://scripts/tap_water.gd")
 const HO := "res://assets/house/"
 const SOIL := Color(0.42, 0.27, 0.17)
 

@@ -145,7 +145,7 @@ func _ready() -> void:
 	pantry = Node3D.new()
 	add_child(pantry)
 	world.door_moved.connect(_on_door_moved)
-	world.dripped.connect(func(at: Vector3): sfx.play("plop", at, 0.25, -9.0))
+	world.tap.sfx = sfx
 	wash_fx = WashFx.new()
 	add_child(wash_fx)
 	wash_fx.setup(self)

@@ -107,7 +107,7 @@ void fragment() {
 		float s = smoothstep(0.32, 0.78, s1 * 0.65 + s2 * 0.35);
 		float hit = smoothstep(0.03, 0.008, od) * step(down, 0.05);
 		float k = cover * flow * smoothstep(-0.9, -0.1, n.y);
-		over(col, a, vec3(0.62, 0.84, 1.0), k * (0.1 + 0.34 * s));
+		over(col, a, vec3(0.5, 0.8, 1.0), k * (0.1 + 0.34 * s));
 		over(col, a, vec3(0.97, 0.99, 1.0), k * max(smoothstep(0.78, 1.0, s) * 0.6, hit * 0.5));
 	}
 	ALBEDO = col;

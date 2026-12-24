@@ -44,7 +44,7 @@ var _time := 0.0
 
 func setup(kitchen: Node3D) -> void:
 	k = kitchen
-	var world = k.world
+	var tap = k.world.tap
 	var drop := SphereMesh.new()
 	drop.radius = 0.006
 	drop.height = 0.013
@@ -58,15 +58,15 @@ func setup(kitchen: Node3D) -> void:
 	drop.material = water
 	for i in 3:
 		var s := MeshInstance3D.new()
-		s.mesh = world._stream.mesh
-		s.material_override = world._stream_mat
+		s.mesh = tap._jet.mesh
+		s.material_override = tap._jet_mat
 		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		s.visible = false
 		add_child(s)
 		_strands.append({"node": s, "head": 0.0, "tail": 0.0, "from": Vector3.ZERO})
 	for i in 2:
-		var ring: MeshInstance3D = world._rings[i].duplicate()
-		ring.material_override = world._rings[i].material_override.duplicate()
+		var ring: MeshInstance3D = tap._rings[i].duplicate()
+		ring.material_override = tap._rings[i].material_override.duplicate()
 		ring.visible = false
 		add_child(ring)
 		_rings.append(ring)
@@ -132,7 +132,7 @@ func start(who: int, uid: int) -> void:
 	var eye: Vector3 = k._player_pos(who)
 	var ahead := (World.SPOUT_POS - eye) * Vector3(1, 0, 1)
 	ahead = ahead.normalized() if ahead.length() > 0.2 else Vector3.FORWARD
-	var j := {"who": who, "grip": g, "near": 0.0, "t": 0.0, "from": node.global_transform.orthonormalized(), "eye": eye, "flick": 0, "poured": 0,
+	var j := {"who": who, "grip": g, "near": 0.0, "wait": 0.0, "t": 0.0, "from": node.global_transform.orthonormalized(), "eye": eye, "flick": 0, "poured": 0,
 		"frame": Basis.looking_at(ahead, Vector3.UP), "size": g["size"], "full": g["size"], "kind": g["kind"], "dir": g["dir"], "at": g["at"],
 		"yaw": node.global_rotation.y, "side": 0.1 if not jobs.is_empty() else 0.0, "top": 0.0, "touch": -1.0}
 	if j["side"] == 0.0:
@@ -140,6 +140,7 @@ func start(who: int, uid: int) -> void:
 		_feet.emission_box_extents = Vector3(clampf(maxf(j["size"].x, j["size"].z) * 0.36, 0.016, 0.075), 0.0, 0.02)
 	if who != k.my_id:
 		# der kurze Arm der Figur reicht nur bis vor den Strahl: das Wasser trifft das Ding dann weiter hinten
+		j["wait"] = 0.3
 		j["near"] = clampf(minf(g["size"].x, g["size"].z) * 0.37, 0.02, 0.08)
 	it["busy"] = true
 	it["below"] = true
@@ -233,6 +234,7 @@ func tick(delta: float) -> void:
 		elif j["t"] >= SECONDS or (j["t"] > COME and k._present(j["who"]) and k._player_pos(j["who"]).distance_to(j["eye"]) > LEAVE):
 			_end(uid)
 			k._wash_done(j["who"], uid)
+	k.world.tap.parted = not jobs.is_empty()
 	_fall(under, delta)
 	for uid in k.items:
 		if k.items[uid].has("wet_mat") and not jobs.has(uid):
@@ -254,7 +256,7 @@ func _move(it: Dictionary, j: Dictionary) -> void:
 		if j["who"] != k.my_id and k.peers.has(j["who"]):
 			# die Figur geht noch einen Schritt heran: das Ding geht mit ihrer Hand mit
 			from.origin = k.holding.hold_xf(j["who"], j["grip"]).origin
-		var e := smoothstep(0.0, 1.0, t / COME)
+		var e := smoothstep(float(j["wait"]), 1.0, t / COME)
 		# flach von vorn über den Beckenrand, erst zum Schluss hinein
 		var at := from.origin.lerp(goal.origin, e) + Vector3(0, sin(e * PI) * 0.05, 0)
 		goal = Transform3D(Basis(from.basis.get_rotation_quaternion().slerp(goal.basis.get_rotation_quaternion(), smoothstep(0.2, 1.0, e))), at)
@@ -372,7 +374,7 @@ func _fall(j: Dictionary, delta: float) -> void:
 		var node: MeshInstance3D = s["node"]
 		node.visible = shown > 0.004
 		if node.visible:
-			var thin: float = [0.5, 0.42, 0.34][i] * (1.0 + 0.18 * sin(_time * 23.0 + i))
+			var thin: float = [0.3, 0.26, 0.22][i] * (1.0 + 0.18 * sin(_time * 23.0 + i))
 			node.position = s["from"] - Vector3(0, s["tail"], 0)
 			node.scale = Vector3(thin, shown, thin)
 		var lands: bool = node.visible and s["head"] >= length - 0.003
@@ -384,7 +386,8 @@ func _fall(j: Dictionary, delta: float) -> void:
 			if lands:
 				var phase := fposmod(_time * 1.7 + i * 0.45, 1.0)
 				ring.position = Vector3(s["from"].x, floor_y + 0.0075, s["from"].z)
-				ring.scale = Vector3.ONE * lerpf(0.15, 0.7, phase)
+				var r := lerpf(0.01, 0.045, phase)
+				ring.scale = Vector3(r, 0.05, r)
 				(ring.material_override as StandardMaterial3D).albedo_color.a = 0.55 * (1.0 - phase)
 	_feet.emitting = landed > 0
 
