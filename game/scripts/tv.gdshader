@@ -322,68 +322,87 @@ vec3 film(int m, vec2 p, float s) {
 
 float back(float x) { x = clamp(x, 0.0, 1.0) - 1.0; return 1.0 + 2.4 * x * x * x + 1.4 * x * x; }
 
-vec3 cards(vec2 p, int pick, float g) {
-	vec3 c = mix(vec3(0.2, 0.16, 0.32), vec3(0.1, 0.12, 0.26), smoothstep(-0.5, 0.5, p.y));
-	c += vec3(0.2, 0.1, 0.04) * smoothstep(1.0, 0.0, length(p * vec2(0.8, 1.2)));
-	float grow = smoothstep(0.32, 1.0, g);
-	float seen = 1.0 - smoothstep(0.0, 0.4, g);
-	for (int n = 0; n < 4; n++) {
-		// die gewählte Karte zuletzt, sie liegt obenauf
-		int i = n < 3 ? n : pick;
-		if (i < 0 || n < 3 && i == pick) { continue; }
-		bool mine = i == pick;
-		float h = i == 0 ? hot.x : (i == 1 ? hot.y : hot.z);
-		float pop = back((menu - 0.02 - 0.08 * float(i)) / 0.4);
-		float lift = 1.0 + 0.045 * h;
-		if (mine) { lift = mix(max(lift, 1.045 + 0.05 * part(g, 0.0, 0.36, 0.16)), 1.0, grow); }
-		else { pop *= 0.9 + 0.1 * seen; }
-		vec2 at = vec2((float(i) - 1.0) * 0.6, 0.0);
-		vec2 size = vec2(0.272, 0.43) * pop * lift;
-		float zoom = 0.8 * pop * lift;
-		if (mine) { at = mix(at, vec2(0.0), grow); size = mix(size, FULL * 1.03, grow); zoom = mix(zoom, 1.0, grow); }
-		vec2 q = p - at;
-		float d = rbox(q, max(size, vec2(0.001)), min(0.05, size.x) * (mine ? 1.0 - grow : 1.0));
-		if (pop <= 0.02 || d > 0.05) { continue; }
-		float see = mine ? 1.0 : seen;
-		c = mix(c, vec3(0.03, 0.03, 0.09), 0.5 * see * smoothstep(0.045, 0.0, d));
-		float bright = mine ? 1.0 : h;
-		c = mix(c, mix(vec3(0.95, 0.9, 0.84), vec3(1.0, 0.8, 0.28), bright), see * (mine ? 1.0 - grow : 1.0) * fill(d - 0.007 - 0.007 * bright));
-		if (d < 0.01) {
-			vec3 pic = film(i + 2, q / max(zoom, 0.05), mine ? story : 0.0);
-			// unten dunkler: dort steht der Name
-			pic *= mix(1.0, 0.36, smoothstep(-0.15, -0.27, q.y) * (mine ? seen : 1.0));
-			c = mix(c, pic, see * fill(d));
-		}
-	}
-	return c;
-}
-
-vec3 picture(int m, vec2 p, float s) { return m == 1 ? cards(p, -1, 0.0) : film(m, p, s); }
-
+// film() steht im Quelltext nur an einer einzigen Stelle: Der Grafiktreiber setzt jeden Aufruf vollständig ein, und mit einem Aufruf je Karte und
+// Übergang stand das Laden auf langsamen Geräten viele Sekunden still. Deshalb Schichten: höchstens zwei Bilder liegen an einem Punkt
+// übereinander (altes und neues Bild; andere Karten und die gewählte), jede Schicht malt erst ihre Karten und dann ihr Bild.
 void fragment() {
 	vec2 p = (UV - 0.5) * vec2(1.813, -1.0);
 	// dunkles Glas mit einem Hauch Spiegelung
-	vec3 glass = vec3(0.03, 0.035, 0.05) + 0.05 * smoothstep(0.5, 0.0, abs(p.x + p.y * 0.6 - 0.35));
-	vec3 c = glass;
+	vec3 c = vec3(0.03, 0.035, 0.05) + 0.05 * smoothstep(0.5, 0.0, abs(p.x + p.y * 0.6 - 0.35));
 	bool dim = now == 0 || before == 0;
-	if (dim && (now != 0 || before != 0 && go < 1.0)) {
+	bool choose = !dim && before == 1 && now < 5 && go < 1.0;   // die gewählte Karte wächst zum ganzen Bild
+	int pick = choose ? now - 2 : -1;
+	float g = choose ? go : 0.0;
+	float grow = smoothstep(0.32, 1.0, g);
+	float seen = 1.0 - smoothstep(0.0, 0.4, g);
+	int layers = 1;
+	float o = now == 0 ? 1.0 - go : go;
+	float edge = 0.0;
+	vec3 warm = vec3(1.0, 0.6, 0.26);
+	vec3 glass = c;
+	if (dim) {
 		// Einschalten: aus einem warmen Schimmer in der Mitte öffnet sich das Bild; Ausschalten: es zieht sich dorthin zurück
-		float o = now == 0 ? 1.0 - go : go;
-		float wide = smoothstep(0.08, 0.75, o);
-		vec2 size = FULL * vec2(wide, smoothstep(0.12, 0.9, o)) * 1.08 + 0.012 * smoothstep(0.0, 0.1, o);
-		float d = rbox(p, size, min(0.12, min(size.x, size.y)));
-		vec3 warm = vec3(1.0, 0.6, 0.26);
-		c += warm * 0.55 * exp(-max(d, 0.0) * 9.0) * smoothstep(0.0, 0.14, o) * (1.0 - smoothstep(0.6, 1.0, o));
-		if (d < 0.02) {
-			vec3 pic = now == 0 ? picture(before, p, story_old) : picture(now, p, story);
-			pic = mix(pic * warm + warm * 0.12, pic, smoothstep(0.35, 1.0, o));
-			c = mix(c, pic * mix(0.75, 1.0, o), smoothstep(0.02, -0.02, d));
-		}
-	} else if (now != 0) {
-		if (before == 1 && now < 5 && go < 1.0) { c = cards(p, now - 2, go); }
+		if (now == 0 && (before == 0 || go >= 1.0)) { layers = 0; }
 		else {
-			c = picture(now, p, story);
-			if (go < 1.0) { c = mix(picture(before, p, story_old), c, smoothstep(0.0, 1.0, go)); }
+			float wide = smoothstep(0.08, 0.75, o);
+			vec2 size = FULL * vec2(wide, smoothstep(0.12, 0.9, o)) * 1.08 + 0.012 * smoothstep(0.0, 0.1, o);
+			edge = rbox(p, size, min(0.12, min(size.x, size.y)));
+			glass += warm * 0.55 * exp(-max(edge, 0.0) * 9.0) * smoothstep(0.0, 0.14, o) * (1.0 - smoothstep(0.6, 1.0, o));
+			if (edge >= 0.02) { layers = 0; }
+		}
+	} else if (go < 1.0) { layers = 2; }
+	for (int j = 0; j < layers; j++) {
+		int what = choose ? 1 : ((dim ? now == 0 : (go < 1.0 && j == 0)) ? before : now);
+		vec3 b = c;
+		int m = what;
+		vec2 at_film = p;
+		float s = what == now ? story : story_old;
+		float over = 1.0;
+		float shade = 1.0;
+		if (what == 1) {
+			m = 0;
+			if (j == 0 || !choose) {
+				b = mix(vec3(0.2, 0.16, 0.32), vec3(0.1, 0.12, 0.26), smoothstep(-0.5, 0.5, p.y));
+				b += vec3(0.2, 0.1, 0.04) * smoothstep(1.0, 0.0, length(p * vec2(0.8, 1.2)));
+			}
+			for (int i = 0; i < 3; i++) {
+				// die gewählte Karte zuletzt, sie liegt obenauf
+				bool mine = i == pick;
+				if (choose && mine != (j == 1)) { continue; }
+				float h = i == 0 ? hot.x : (i == 1 ? hot.y : hot.z);
+				float pop = back((menu - 0.02 - 0.08 * float(i)) / 0.4);
+				float lift = 1.0 + 0.045 * h;
+				if (mine) { lift = mix(max(lift, 1.045 + 0.05 * part(g, 0.0, 0.36, 0.16)), 1.0, grow); }
+				else { pop *= 0.9 + 0.1 * seen; }
+				vec2 at = vec2((float(i) - 1.0) * 0.6, 0.0);
+				vec2 size = vec2(0.272, 0.43) * pop * lift;
+				float zoom = 0.8 * pop * lift;
+				if (mine) { at = mix(at, vec2(0.0), grow); size = mix(size, FULL * 1.03, grow); zoom = mix(zoom, 1.0, grow); }
+				vec2 q = p - at;
+				float d = rbox(q, max(size, vec2(0.001)), min(0.05, size.x) * (mine ? 1.0 - grow : 1.0));
+				if (pop <= 0.02 || d > 0.05) { continue; }
+				float see = mine ? 1.0 : seen;
+				b = mix(b, vec3(0.03, 0.03, 0.09), 0.5 * see * smoothstep(0.045, 0.0, d));
+				float bright = mine ? 1.0 : h;
+				b = mix(b, mix(vec3(0.95, 0.9, 0.84), vec3(1.0, 0.8, 0.28), bright), see * (mine ? 1.0 - grow : 1.0) * fill(d - 0.007 - 0.007 * bright));
+				if (d < 0.01) {
+					m = i + 2;
+					at_film = q / max(zoom, 0.05);
+					s = mine ? story : 0.0;
+					// unten dunkler: dort steht der Name
+					shade = mix(1.0, 0.36, smoothstep(-0.15, -0.27, q.y) * (mine ? seen : 1.0));
+					over = see * fill(d);
+				}
+			}
+		}
+		if (m > 0) { b = mix(b, film(m, at_film, s) * shade, over); }
+		c = !choose && j == 1 ? mix(c, b, smoothstep(0.0, 1.0, go)) : b;
+	}
+	if (dim) {
+		if (layers == 0) { c = glass; }
+		else {
+			c = mix(c * warm + warm * 0.12, c, smoothstep(0.35, 1.0, o));
+			c = mix(glass, c * mix(0.75, 1.0, o), smoothstep(0.02, -0.02, edge));
 		}
 	}
 	ALBEDO = now == 0 && go >= 1.0 ? c : pow(max(c, vec3(0.0)), vec3(1.6));
