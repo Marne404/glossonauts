@@ -34,6 +34,7 @@ const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
 const Ofen := preload("res://scripts/kitchen_fx/ofen.gd")
+const Herd := preload("res://scripts/kitchen_fx/herd.gd")
 const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 const Anrichten := preload("res://scripts/kitchen_fx/anrichten.gd")
 
@@ -71,6 +72,8 @@ var holding
 var ofen
 ## Anrichten: Pfanne/Blech über dem Geschirr kippen (kitchen_fx/anrichten.gd)
 var serving := Anrichten.new()
+## Kochen auf dem Herd (kitchen_fx/herd.gd)
+var herd
 var sfx: Node
 var wardrobe: CanvasLayer
 var net: Node
@@ -168,6 +171,7 @@ func _ready() -> void:
 	add_child(player)
 	holding = Holding.new()
 	serving.k = self
+	herd = Herd.new(self)
 	holding.k = self
 	RenderingServer.frame_pre_draw.connect(_before_draw)
 	sfx.listener = player.camera
@@ -1390,6 +1394,9 @@ func _place(who: int, uid: int, point: Vector3) -> void:
 	if station == "oven" and rest["pos"] == World.OVEN_SPOT:
 		ofen.slide_in(who, uid, World.OVEN_SPOT)
 		return
+	if station == "hob" and it["id"] == "tigani" and rest["on"] == 0:
+		herd.put_on(uid, rest["pos"])
+		return
 	_set_down(uid, rest, 0.4, 0.1)
 
 
@@ -2436,8 +2443,11 @@ func _set_cut(it: Dictionary, cut: bool) -> void:
 ## Aussehen und Wort neu aufbauen: geschnitten, gewaschen (steht im Wort), Inhalt von Pfanne oder Blech.
 func _restyle(it: Dictionary) -> void:
 	var id: String = it["id"]
+	# Lage und Größe in der Hand bleiben (sonst ist es ein Bild lang größer)
+	var was: Transform3D = (it["visual"] as Node3D).transform
 	it["visual"].queue_free()
 	var visual := Items.visual(id, it["cut"])
+	visual.transform = was
 	it["visual"] = visual
 	it["node"].add_child(visual)
 	if house != null:
@@ -2448,9 +2458,10 @@ func _restyle(it: Dictionary) -> void:
 	elif it["washed"]:
 		word += " · " + Ing.washed_word(id)
 	if Ing.is_vessel(id):
-		var inside := Dish.in_vessel(id, it["in"], it["cooked"])
-		inside.name = "inside"
-		inside.position.y = 0.013 if id == "tigani" else 0.004
+		var inside: Node3D = herd.food(it) if id == "tigani" else Dish.in_vessel(id, it["in"], it["cooked"])
+		inside.name = "inside"   # so findet es anrichten.gd
+		if id != "tigani":
+			inside.position.y = 0.004
 		visual.add_child(inside)
 	(it["node"] as Node).set_meta("label", word)
 
@@ -2945,16 +2956,13 @@ func _process(delta: float) -> void:
 	ofen.tick(delta)
 	serving.tick(delta)
 	var my_held := ""
-	var sizzle := Vector3.INF
 	for uid in items:
 		var it: Dictionary = items[uid]
 		if it.has("fly"):
 			_fly_ball(uid, delta)
 		var held: bool = it["holder"] != 0 and not it["busy"]
-		if Ing.is_vessel(it["id"]):
+		if Ing.is_vessel(it["id"]) and it["id"] != "tigani":
 			_cook_fx(it)
-			if it["cooking"] and World.station_at(it["node"].global_position) == "hob":
-				sizzle = it["node"].global_position
 		# Was in einer Schublade liegt, fährt mit ihr mit
 		var carrier = it.get("carrier")
 		if carrier != null and not held and not it["busy"]:
@@ -2982,6 +2990,8 @@ func _process(delta: float) -> void:
 				holding.guide(tug["taker"], node, 0.1, {"grip": it["grip"], "pose": "over"})
 			if it["holder"] == my_id:
 				my_held = it["id"]
+		if held and house.fx_pose.has(it["id"]):
+			(it["node"] as Node3D).global_transform = house.fx_pose[it["id"]].call((it["node"] as Node3D).global_transform, it)
 		var elsewhere: bool = house.fx_hides.has(it["id"]) and int(it["holder"]) == 0
 		(it["node"] as Node3D).visible = house.sees((it["node"] as Node3D).global_position) and not elsewhere
 		if loose:
@@ -3004,7 +3014,8 @@ func _process(delta: float) -> void:
 	else:
 		hud.set_tug(INF, "")
 	sfx.set_radio(int(house.state["living"]["radio"]) == 1, house.rooms["living"].to_global(house.rooms["living"].spots["radio"]))
-	sfx.set_sizzle(sizzle != Vector3.INF, sizzle)
+	herd.tick(delta)
+	sfx.set_sizzle(herd.sizzle > 0.02, herd.pan_at, herd.sizzle)
 	_sync(delta)
 
 
@@ -3024,39 +3035,11 @@ func _aim_stream() -> void:
 	world.stream_stop = stop
 
 
-## Dampf und „Περίμενε… 4“ über Pfanne bzw. Ofen, solange gegart wird (bei allen).
+## „Περίμενε… 4“ am Ofen, solange gebacken wird (bei allen); Dampf und alles andere: ofen.gd, Pfanne: herd.gd
 func _cook_fx(it: Dictionary) -> void:
 	var node: Node3D = it["node"]
 	var cooking: bool = it["cooking"]
-	var steam = it.get("steam")
 	var station := World.station_at(node.global_position)
-	# (im Ofen: ofen.gd)
-	if cooking and station != "oven" and (steam == null or not is_instance_valid(steam)):
-		var p := CPUParticles3D.new()
-		var m := SphereMesh.new()
-		m.radius = 0.022
-		m.height = 0.044
-		m.radial_segments = 8
-		m.rings = 4
-		var sm := Items.mat(Color(1, 1, 1, 0.3))
-		sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.material = sm
-		p.mesh = m
-		p.amount = 14
-		p.lifetime = 1.1
-		p.direction = Vector3.UP
-		p.spread = 16.0
-		p.initial_velocity_min = 0.18
-		p.initial_velocity_max = 0.35
-		p.gravity = Vector3(0, 0.25, 0)
-		p.scale_amount_min = 0.5
-		p.scale_amount_max = 1.5
-		p.position = Vector3(0, 0.06, 0)
-		node.add_child(p)
-		it["steam"] = p
-		steam = p
-	if steam != null and is_instance_valid(steam):
-		(steam as CPUParticles3D).emitting = cooking
 	var wait = it.get("wait")
 	if not cooking:
 		if wait != null and is_instance_valid(wait):

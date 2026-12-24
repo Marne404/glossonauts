@@ -23,10 +23,12 @@ const POSES := {
 	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand", {"turns": true}], "sofa_sit": [Vector3(-1.3, 0.45, 0.4), 0.0, "sit", {"seat": "sofa", "front": 0.42}],
 		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
 	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], "bedside": [Vector3(1.64, 0, 3.52), 0.65, "stand", {"turns": true}],
+		"makebed": [Vector3(-2.42, 0, 2.62), -PI / 2.0, "stand"],
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -2.2), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
-	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}]},
+	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "flowers": [Vector3(-3.86, 0, 1.06), 0.0, "stand", {"turns": true}],
+		"tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}]},
 }
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
@@ -73,6 +75,9 @@ var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
 var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
 var fx_hides := {}
+## Dinge in einer Hand, die eine Animation führt: Kennwort -> Callable(lage: Transform3D, ding: Dictionary) -> Transform3D (kitchen.gd ruft es
+## jedes Bild auf, nachdem das Ding seinen Platz in der Hand hat; die Hand folgt dem Ding)
+var fx_pose := {}
 var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
 var _synced := false         # als Gast schon einen Stand bekommen
 var tree: Node3D             # der Apfelbaum im Garten (garden_tree.gd)
@@ -566,11 +571,12 @@ func _dress(v: int) -> void:
 	(n["scout"] as Scout).apply_look()
 
 
-## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa): so lange ist ihr Platz leer, sonst sähe man sie doppelt.
-const PLACED := {"maxilari": ["living", "cushion"]}
+## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa, Decke und Kissen auf dem Bett): so lange ist ihr Platz leer,
+## sonst sähe man sie doppelt. [Raum, Zustand, Bit]
+const PLACED := {"maxilari": ["living", "cushion", 1], "kouverta_y": ["bedroom", "bed", 1], "maxilari_y": ["bedroom", "bed", 2]}
 
 func placed(id: String) -> bool:
-	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) == 1
+	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) & int(PLACED[id][2]) != 0
 
 
 ## Zusatz am Aussehen eines Dings: Wasser in der Gießkanne, Zahnpasta auf der Bürste, Äpfel im Korb.
@@ -744,7 +750,7 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	completed[key][int(mission[key])] = true
 	if n["mood"] in ["cold", "hot", "scared"]:
 		n["mood"] = ""
-	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat", "bedside"]:
+	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat", "flowers", "bedside"]:
 		n["mood"] = "joy"
 	_changed(key)
 	save_progress()
