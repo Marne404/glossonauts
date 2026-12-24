@@ -398,6 +398,9 @@ func _tick(f: Flight, delta: float) -> void:
 	if vis != null and not f.rest.is_empty():
 		# was in der Hand liegt, wird mit jedem Stück weniger und rutscht zur Kante
 		var s := maxf(1.0 - smoothstep(f.first - 0.02, f.last + 0.03, f.t), 0.001)
+		# das Ding wurde inzwischen neu gebaut (_restyle): seine alten Teile gibt es nicht mehr
+		if not is_instance_valid(f.rest[0][0]):
+			f.rest = []
 		for r in f.rest:
 			var mi: MeshInstance3D = r[0]
 			mi.visible = s > 0.02
