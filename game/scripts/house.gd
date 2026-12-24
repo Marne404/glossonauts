@@ -31,6 +31,8 @@ const POSES := {
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
+## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
+const TALK_AFTER := 1500
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
 const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
@@ -69,6 +71,7 @@ var _day := {}
 var _dim := 1.0              # 1 = Tag, 0 = Licht aus
 var _acts: Array = []        # laufende Handgriffe der Figuren: {"room", "act", "t", "for"}
 var _hide_ms := 0
+var _finished_ms := {}      # Raum -> wann der Auftrag geschafft war
 var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
 var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
@@ -738,6 +741,7 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	if _current_step(key) >= 0:
 		return
 	finished[key] = true
+	_finished_ms[key] = Time.get_ticks_msec()
 	completed[key][int(mission[key])] = true
 	if n["mood"] in ["cold", "hot", "scared"]:
 		n["mood"] = ""
@@ -823,6 +827,9 @@ func use(who: int, id: String) -> void:
 		return
 	k._reach_fx(who, _place_of(key, what) + (rooms[key].things[what].get_meta("touch", Vector3.ZERO) if what != "npc" else Vector3.ZERO))
 	if what == "npc" and finished[key]:
+		# der Klick galt noch dem letzten Schritt (Doppelklick): die Figur darf ihren Schluss erst zeigen. Die Karte wählt jederzeit weiter.
+		if Time.get_ticks_msec() - int(_finished_ms.get(key, -100000)) < TALK_AFTER:
+			return
 		_begin(key, _next_open(key, int(mission[key])))
 		return
 	if _use_for_mission(who, key, what, uid, held):

@@ -1078,7 +1078,7 @@ func _celebrate_spot(faces: Array, sides: bool) -> Vector2:
 		spots.append_array([free.y - s.x, free.x])
 	for x in spots:
 		var card := Rect2(x, 76.0, s.x, s.y)
-		if not faces.any(func(face: Rect2): return card.intersects(face.grow(6.0))):
+		if not faces.any(func(face: Rect2): return card.intersects(face.grow(30.0))):
 			return Vector2(x, 76.0)
 	return Vector2.INF
 

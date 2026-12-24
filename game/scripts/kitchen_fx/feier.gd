@@ -313,9 +313,10 @@ func _cheer() -> void:
 			continue
 		var won: bool = best.is_empty() or best.has(id)
 		var tw := scout.create_tween()
-		tw.tween_interval(0.12 + 0.17 * (n % 4))
+		# (wer eben noch am Tisch war, tritt erst zurück)
+		tw.tween_interval(0.5 + 0.17 * (n % 4))
 		tw.tween_callback(func():
-			if scout.speed < 0.3:
+			if scout.speed < 0.8:
 				scout.play_emote("cheer" if won else "clap")
 			scout.bubble("sparkle" if won else "heart", 1.8))
 		n += 1
@@ -462,6 +463,8 @@ func _soft(star: bool, color: Color, side: float) -> QuadMesh:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	# sonst hätten auch noch nicht gestartete Teilchen (Größe 0) volle Größe: schwarze Sterne
+	mat.billboard_keep_scale = true
 	mat.vertex_color_use_as_albedo = true
 	mat.albedo_color = color
 	mat.albedo_texture = _spot(star)
@@ -508,7 +511,7 @@ func _build_glints() -> CPUParticles3D:
 
 
 func _build_steam() -> CPUParticles3D:
-	var p := _emitter(_soft(false, Color(1, 1, 1, 0.3), 0.13), 9, 1.9, 0.09, World.BOWL_POS + Vector3(0, 0.03, 0))
+	var p := _emitter(_soft(false, Color(1, 1, 1, 0.5), 0.16), 9, 1.9, 0.09, World.BOWL_POS + Vector3(0, 0.03, 0))
 	p.emission_ring_height = 0.02
 	p.gravity = Vector3(0, 0.05, 0)
 	p.spread = 12.0

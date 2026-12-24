@@ -36,6 +36,8 @@ func finish_mission(key: String, name: String) -> int:
 	h.pick_mission(key, i)
 	var m: Dictionary = h.current(key)
 	for si in m["steps"].size():
+		if m["steps"][si].get("wear", false):
+			h._put(key, "wear", 2 if name == "dress" else 1, 1)
 		for sk in Ing.step_keys(m, si):
 			var p: PackedStringArray = (str(sk) + ":").split(":")
 			h._mark(key, si, 1, p[1])
@@ -79,11 +81,11 @@ func _init() -> void:
 	check("Lampe wieder wie vorher", is_equal_approx(k.world.table_lamp.light_energy, lamp))
 	await wait(7.0)
 	check("Schnipsel sind weggeräumt", not k.feier._paper.visible)
-	for i in [2, 1, 0]:
-		finish_recipe(i)
-		await wait([0.2, 0.7, 2.0][i])
+	for n in [2, 1, 0]:
+		finish_recipe(n)
+		await wait([0.2, 0.7, 2.0][n])
 		k.reset()
-		check("von vorn mitten in der Feier (Rezept %d)" % i, at_rest() and k.steps.is_empty() and k.feier._dish_t < 0.0)
+		check("von vorn mitten in der Feier (Rezept %d)" % n, at_rest() and k.steps.is_empty() and k.feier._dish_t < 0.0)
 	await wait(0.8)
 	check("danach feiert nichts mehr", not k.hud.celebrating() and is_equal_approx(k.world.table_lamp.light_energy, lamp))
 
@@ -136,6 +138,15 @@ func _init() -> void:
 	await wait(0.2)
 	check("die neue Tür wird trotzdem gemeldet", k.hud.feedback.text == "Η πόρτα για το μπάνιο είναι ανοιχτή!")
 
+	# --- Doppelklick auf die Figur schneidet den Schluss nicht ab, die Karte wählt sofort weiter
+	var i := finish_mission("living", "music")
+	k.player.global_position = h._place_of("living", "npc") * Vector3(1, 0, 1) + Vector3(1.2, 0, 0)
+	h.use(1, "living/npc")
+	check("Klick auf die Figur gleich danach: noch nicht weiter, keine Meldung", h.finished["living"] and int(h.mission["living"]) == i)
+	await wait(1.7)
+	h.use(1, "living/npc")
+	check("etwas später: nächster Auftrag", not h.finished["living"] and int(h.mission["living"]) != i)
+
 	# --- von vorn und hinausgehen, während noch gewartet wird
 	h.pick_mission("living", 0)
 	await wait(2.0)
@@ -155,12 +166,12 @@ func _init() -> void:
 	for key in h.rooms:
 		k.player.global_position = Rooms.center(key) + Vector3(0.8, 0, 0.8)
 		await wait(0.3)
-		for i in Rooms.missions(key).size():
-			finish_mission(key, Rooms.missions(key)[i]["key"])
+		for j in Rooms.missions(key).size():
+			finish_mission(key, Rooms.missions(key)[j]["key"])
 			t = 0.0
 			while not k.hud.celebrating() and t < 9.0:
 				await wait(0.1)
 				t += 0.1
-			check("%s/%s: gefeiert nach %.1f s" % [key, Rooms.missions(key)[i]["key"], t], t < 8.6)
+			check("%s/%s: gefeiert nach %.1f s" % [key, Rooms.missions(key)[j]["key"], t], t < 8.6)
 	print("RESULT: ", "OK" if failed == 0 else "%d FAIL" % failed)
 	quit(1 if failed else 0)
