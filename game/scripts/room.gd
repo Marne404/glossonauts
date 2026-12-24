@@ -6,6 +6,7 @@ extends "res://scripts/world.gd"
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
 const FlowerBed := preload("res://scripts/flower_bed.gd")
+const Dog := preload("res://scripts/dog.gd")
 const Shower := preload("res://scripts/shower.gd")
 const AlarmClock := preload("res://scripts/alarm_clock.gd")
 const HO := "res://assets/house/"
@@ -29,10 +30,11 @@ var _lamp: OmniLight3D
 var _fills: Array[OmniLight3D] = []
 var radio: Node3D          # radio.gd (nur im Wohnzimmer)
 var _screen: ShaderMaterial
+## Der Hund im Garten (dog.gd)
+var dog: Dog
 ## Das Spiel der Konsole auf dem Fernseher (tv_game.gdshader): Startbild; gespielt wird in missions/living_games.gd
 var game: ShaderMaterial
 var telly: Node3D          # tv.gd (nur im Wohnzimmer)
-var _dog: AnimationPlayer
 var _tw := {}
 
 
@@ -892,32 +894,38 @@ func _garden() -> void:
 	spots["tree"] = TREE_AT + Vector3(0, 1.8, 0)
 	source("kalathi", TREE_AT + Vector3(-1.5, 0, 0.9), 0.4)
 	source("bala", Vector3(2.7, 0, 2.7))
-	# Der Hund
+	# Der Hund: schräg zum Garten, damit man ihn beim Fressen von der Seite sieht
 	var dog_at := Vector3(5.5, 0, -2.9)
-	var dog := _deco(HO + "skylos.glb", dog_at, -PI / 2.0 + 0.25, 1.15)
-	_parts["dog"] = dog
-	for a in dog.find_children("*", "AnimationPlayer", true, false):
-		_dog = a
-		for n in ["Idle", "Eating"]:
-			_dog.get_animation(n).loop_mode = Animation.LOOP_LINEAR
-		_dog.play("Idle")
-	_block(Vector3(0.9, 0.8, 0.45), dog_at + Vector3(0, 0.4, 0))
-	thing("dog", Vector3(1.0, 0.85, 0.5), dog_at + Vector3(0.05, 0.42, 0))
+	var yaw := -PI / 2.0 + 1.0
+	solid(self, Vector3(0.45, 0.8, 0.9), dog_at + Vector3(0, 0.4, 0), "", L_PLAYER).rotation.y = yaw
+	thing("dog", Vector3(0.5, 0.85, 1.0), dog_at + Vector3(0, 0.42, 0)).rotation.y = yaw
 	spots["dog"] = dog_at + Vector3(0, 0.95, 0)
 	# genau vor der Schnauze, wenn er den Kopf senkt
-	var bowl_at := dog_at + Vector3(-0.969, 0, 0.247) * 0.65
-	Items.tint(_deco(Items.pick("food/bowl", R + "bowl.gltf"), bowl_at, 0.0, 0.42), Color(0.95, 0.45, 0.4), true)
-	var bone := _deco(KK + "bone_A.gltf", bowl_at + Vector3(0.1, 0, 0.5), 0.5, 0.26)
+	var bowl_at := dog_at + Vector3(sin(yaw), 0, cos(yaw)) * 0.6
+	var bowl := _deco(Items.pick("food/bowl", R + "bowl.gltf"), bowl_at, 0.0, 0.42)
+	Items.tint(bowl, Color(0.95, 0.45, 0.4), true)
+	dog = Dog.new()
+	dog.position = dog_at
+	dog.rotation.y = yaw
+	add_child(dog)
+	dog.setup(bowl)
+	dog.sfx = k.sfx
+	dog.people = _eyes
+	var bone := _deco(KK + "bone_A.gltf", bowl_at + Vector3(-0.42, 0, 0.12), 0.5, 0.26)
 	bone.position.y = 0.0
 	thing("dogbowl", Vector3(0.5, 0.22, 0.5), bowl_at + Vector3(0, 0.11, 0))
 	spots["dogbowl"] = bowl_at + Vector3(0, 0.2, 0)
-	var food := Node3D.new()
-	food.position = bowl_at + Vector3(0, 0.085, 0)
-	add_child(food)
-	Items.mesh(food, Mesh3.blob(Vector3(0.165, 0.055, 0.165)), Vector3.ZERO, Color(0.5, 0.3, 0.17))
-	Items.specks(food, 26, 0.13, 0.045, Color(0.66, 0.4, 0.2), Vector3(0.034, 0.022, 0.034), 5, 0.02)
-	_parts["food"] = food
 	_garden_deco(web)
+
+
+## Augen aller, die gerade in diesem Raum sind (Weltpunkte)
+func _eyes() -> Array:
+	var out := []
+	for who in [k.my_id] + k.peers.keys():
+		var p: Vector3 = k._player_pos(who)
+		if Rooms.room_at(p) == key:
+			out.append(p + Vector3(0, 1.45, 0))
+	return out
 
 
 ## Rundherum: Büsche am Zaun, Gras, Schuppen, Liege mit Schirm.
@@ -1098,9 +1106,12 @@ func show_state(what: String, v: int, instant := false) -> void:
 		"garden/apples":
 			pass   # die Äpfel zeigt garden_tree.gd
 		"garden/dogbowl":
-			(_parts["food"] as Node3D).visible = v == 1
-			if _dog != null:
-				_dog.play("Eating" if v == 1 else "Idle", 0.3)
+			# voll: der Hund frisst ihn leer (wer später dazukommt, sieht den leeren Napf und den satten Hund)
+			if v == 1 and not instant and not dog.by_hand:
+				dog.set_food(1.0)
+				dog.eat()
+			elif v == 0:
+				dog.set_food(0.0)
 
 
 ## Konsole an oder aus: Leuchtstreifen vorn am Gerät, und das Spiel erscheint auf dem Fernseher (außer es läuft ein Film).

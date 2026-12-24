@@ -29,7 +29,8 @@ const POSES := {
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -2.2), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
 	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "flowers": [Vector3(-3.86, 0, 1.06), 0.0, "stand", {"turns": true}],
-		"tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}]},
+		"tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}],
+		"dog": [Vector3(5.79, 0, -2.34), 1.25, "stand"]},
 }
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
