@@ -329,14 +329,18 @@ static func _drizzle(parent: Node3D, y: float) -> void:
 	parent.add_child(m)
 
 
+static var _heaps := {}
+
 ## Ein Haufen Pommes, kreuz und quer; in der Mitte höher.
 static func _fries_heap(p: Node3D, raw: bool) -> void:
-	var b := Shapes.Build.new()
-	for i in FRIES:
-		var c := fry_colour(i, raw)
-		b.stick(Vector3.ONE, fry_at(i), c, c.darkened(0.04) if raw else FRIED_TIP)
+	if not _heaps.has(raw):
+		var b := Shapes.Build.new()
+		for i in FRIES:
+			var c := fry_colour(i, raw)
+			b.stick(Vector3.ONE, fry_at(i), c, c.darkened(0.04) if raw else FRIED_TIP)
+		_heaps[raw] = b.done()
 	var heap := MeshInstance3D.new()
-	heap.mesh = b.done()
+	heap.mesh = _heaps[raw]
 	heap.material_override = Shapes.material()
 	p.add_child(heap)
 
