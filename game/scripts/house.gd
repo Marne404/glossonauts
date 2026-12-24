@@ -416,6 +416,8 @@ func _fx_tick(key: String, delta: float) -> void:
 			(fx[key] as MissionFx).end()
 			npcs[key]["motion"].release()
 			(fx[key] as Node).queue_free()
+			# der Handgriff gehörte zum alten Auftrag (sonst wäscht sich die Figur mit leeren Händen weiter und jeder Klick verfällt)
+			_acts = _acts.filter(func(a): return a["room"] != key)
 		var path := "res://scripts/missions/%s_%s.gd" % [key, current(key)["key"]]
 		var f: MissionFx = (load(path) if ResourceLoader.exists(path) else MissionFx).new()
 		f.house = self
@@ -667,6 +669,7 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	_turn[key] = int(_turn.get(key, 0)) + 1
 	steps[key] = {}
 	finished[key] = false
+	_acts = _acts.filter(func(a): return a["room"] != key)
 	var m := current(key)
 	var n: Dictionary = npcs[key]
 	n["held"] = ""
@@ -921,6 +924,8 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 	if step.has("act") and not flies:
 		_act_all(key, step["act"], seconds)
 	var finish := func():
+		if turn != _turn.get(key, 0):
+			return
 		for s in step.get("set", {}):
 			_put(key, s, int(step["set"][s]), who)
 		if key == "bedroom" and step.get("wear", false):
@@ -939,7 +944,7 @@ func _do_step(who: int, key: String, i: int, what: String, uid: int, held: Strin
 				if uid:
 					k.items[uid]["busy"] = false
 				get_tree().create_timer(seconds).timeout.connect(func():
-					if turn == _turn.get(key, 0) and i == _current_step(key):
+					if i == _current_step(key):
 						finish.call())
 			else:
 				finish.call()
@@ -1459,6 +1464,10 @@ func leave_class() -> void:
 	_synced = false
 	_show_bear()
 	load_progress()
+	# in der Klasse waren mehr Türen offen als bei einem selbst
+	for key in room_door:
+		if not unlocked.has(key):
+			k.world.set_door(room_door[key], false)
 	reset()
 
 
