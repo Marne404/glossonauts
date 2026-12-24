@@ -5,6 +5,7 @@ extends "res://scripts/world.gd"
 
 const Rooms := preload("res://scripts/rooms.gd")
 const Mesh3 := preload("res://scripts/scout/mesh3.gd")
+const PuzzleBoard := preload("res://scripts/puzzle_board.gd")
 const FlowerBed := preload("res://scripts/flower_bed.gd")
 const Dog := preload("res://scripts/dog.gd")
 const Shower := preload("res://scripts/shower.gd")
@@ -35,6 +36,7 @@ var dog: Dog
 ## Das Spiel der Konsole auf dem Fernseher (tv_game.gdshader): Startbild; gespielt wird in missions/living_games.gd
 var game: ShaderMaterial
 var telly: Node3D          # tv.gd (nur im Wohnzimmer)
+var puzzle: PuzzleBoard    # nur im Wohnzimmer
 var _tw := {}
 
 
@@ -337,17 +339,11 @@ func _living() -> void:
 	_block(Vector3(1.5, 0.47, 0.94), Vector3(-1.3, 0.235, -1.3))
 	source("tilekontrol", Vector3(-0.85, 0.47, -1.15), 0.5)
 	# Puzzle auf dem Tisch
-	var board := Items.box(self, Vector3(0.52, 0.02, 0.4), Vector3(-1.5, 0.48, -1.3), Color(0.55, 0.36, 0.2))
-	_parts["puzzle"] = board
-	var pic := MeshInstance3D.new()
-	var pq := PlaneMesh.new()
-	pq.size = Vector2(0.48, 0.36)
-	pic.mesh = pq
-	pic.position = Vector3(-1.5, 0.492, -1.3)
-	pic.material_override = Items.mat(Color.WHITE)
-	pic.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(pic)
-	_parts["puzzle_pic"] = pic
+	Items.box(self, Vector3(0.52, 0.02, 0.4), Vector3(-1.5, 0.48, -1.3), Color(0.8, 0.66, 0.46))
+	puzzle = PuzzleBoard.new()
+	puzzle.k = k
+	puzzle.position = Vector3(-1.5, 0.49, -1.3)
+	add_child(puzzle)
 	thing("puzzle", Vector3(0.56, 0.12, 0.44), Vector3(-1.5, 0.5, -1.3))
 	# Konsole und Controller auf dem Schränkchen neben dem Fernseher
 	var side_at := Vector3(-3.0, 0, -3.62)
@@ -1200,10 +1196,3 @@ func _glide(name: String, node: Object, prop: String, value: float, sec: float) 
 		if _tw.has(name) and (_tw[name] as Tween).is_valid():
 			(_tw[name] as Tween).kill()
 		node.set_indexed(prop, value)
-
-
-## Bild auf dem Puzzle-Tisch.
-func set_puzzle_picture(tex: Texture2D) -> void:
-	if _parts.has("puzzle_pic"):
-		var m := (_parts["puzzle_pic"] as MeshInstance3D).material_override as StandardMaterial3D
-		m.albedo_texture = tex

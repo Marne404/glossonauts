@@ -35,6 +35,7 @@ const POSES := {
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
+const PuzzleBoard := preload("res://scripts/puzzle_board.gd")
 ## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
 const TALK_AFTER := 1500
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
@@ -572,8 +573,7 @@ func _dress(v: int) -> void:
 	n["worn"] = v
 	var look: Dictionary = (n["look"] as Dictionary).duplicate()
 	(n["scout"] as Scout).set_look_data(look)
-	# die Figur zeichnet Farben dunkler, als sie angegeben sind (scout.gd _recolor): so passen sie zum Ding im Schrank
-	var c: Color = (Ing.ITEMS[Rooms.WEAR[v]]["color"] if v > 0 else Color.WHITE).linear_to_srgb()
+	var c: Color = Ing.ITEMS[Rooms.WEAR[v]]["color"] if v > 0 else Color.WHITE
 	(n["scout"] as Scout).set_wear({"outfit_rgb": c, "pants_rgb": c.darkened(0.12), "sash_rgb": c.lightened(0.16), "pocket_rgb": c.darkened(0.08), "hat": 3 if v == 1 else 0, "hat_rgb": c} if v > 0 else {})
 	(n["scout"] as Scout).apply_look()
 
@@ -1324,9 +1324,13 @@ func puzzle_pick(i: int) -> void:
 	k.house_changed("")
 
 
-## Zwei Teile tauschen.
-func puzzle_swap(who: int, a: int, b: int) -> void:
+## Zwei Teile tauschen. piece: Dieses Teil soll nach b, auch wenn es jemand inzwischen von a weggelegt hat.
+func puzzle_swap(who: int, a: int, b: int, piece := -1) -> void:
 	var order: Array = puzzle["order"]
+	if piece >= 0:
+		a = order.find(piece)
+		if b >= 0 and b < order.size() and order[b] == b:
+			return    # dort liegt seit eben schon das richtige
 	if puzzle["solved"] or a == b or a < 0 or b < 0 or a >= order.size() or b >= order.size():
 		return
 	var t = order[a]
@@ -1338,8 +1342,20 @@ func puzzle_swap(who: int, a: int, b: int) -> void:
 		puzzle["solved"] = true
 		var p: Dictionary = Rooms.PUZZLES[puzzle["pic"]]
 		k._tell(0, "Μπράβο! Είναι %s!" % p["gr"], p["where"])
-		k._event_all("found", _place_of("living", "puzzle"))
 	k.house_changed("")
+	if not k.peers.is_empty():
+		k._reach_fx(who, rooms["living"].puzzle.to_global(PuzzleBoard.slot_pos(b)))
+
+
+## Jemand hebt ein Teil an oder legt es hin („wer:teil“, −1 = keins): zu sehen auf dem Tisch und in der Nahansicht.
+func puzzle_held(what: String) -> void:
+	var p := what.split(":")
+	if p.size() != 2 or int(p[0]) == k.my_id:
+		return
+	var board: PuzzleBoard = rooms["living"].puzzle
+	board.other_holds(int(p[0]), int(p[1]))
+	if int(p[1]) >= 0 and int(p[1]) < board.pieces.size():
+		k._show_reach(int(p[0]), board.to_global(PuzzleBoard.slot_pos(board.pieces[int(p[1])].slot)))
 
 
 # ---------------------------------------------------------------- Abgleich und Speichern
