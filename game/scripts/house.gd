@@ -662,6 +662,10 @@ func _begin(key: String, i: int, quiet := false) -> void:
 	# Raum herrichten: was der Auftrag verlangt, sonst bleibt alles, wie es ist
 	for s in m["setup"]:
 		_put(key, s, int(m["setup"][s]), 0)
+	# niemand duscht mehr: Wasser aus, Vorhang auf
+	if key == "bathroom" and m.get("npc", "") != "shower":
+		_put(key, "shower", 0, 0)
+		_put(key, "curtain", 0, 0)
 	# im Dunkeln fände man für den nächsten Auftrag nichts
 	if key == "living" and not (m["setup"] as Dictionary).has("light"):
 		_put(key, "light", 1, 0)
@@ -726,6 +730,10 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	steps[key][sk] = who if who != 0 else k.my_id
 	var n: Dictionary = npcs[key]
 	if _current_step(key) != i:
+		# was der Schritt nebenbei ändert (beim Benutzen hat _do_step das schon getan)
+		if step["do"] == "set":
+			for s in step.get("set", {}):
+				_put(key, s, int(step["set"][s]), who)
 		if step.has("npc"):
 			n["at"] = step["npc"]
 			n["arrived"] = false
@@ -965,6 +973,11 @@ func _use_freely(who: int, key: String, what: String, uid: int, held: String) ->
 		if d.get("needs", "") != "" and held != d["needs"]:
 			k._nope(who, "Πάρε %s!" % Ing.ITEMS[d["needs"]]["acc"], "Μετά: %s %s." % [d["on"], d["acc"]])
 			return
+		# Doppelklick beim Hineinreichen von Seife oder Shampoo: das Wasser läuft weiter
+		if what == "shower" and _current_step(key) >= 0:
+			var step: Dictionary = current(key)["steps"][_current_step(key)]
+			if step["do"] == "use" and k.items.values().any(func(it): return it["busy"] and Rooms.step_items(step).has(it["id"])):
+				return
 		var v := 0 if int(state[key][what]) > 0 else 1
 		_put(key, what, v, who)
 		if what == "shower" and mission[key] != 2:
