@@ -7,6 +7,8 @@ const World := preload("res://scripts/world.gd")
 const REACH := 2.9
 ## So weit links und rechts vom Blick wird noch gesucht (rad)
 const CONE := 0.62
+## So viele Dinge erreicht man mit X
+const MOST := 14
 
 var current: Node3D = null
 ## Mit X gewählt: bleibt, bis man sich weiterdreht oder weggeht
@@ -22,7 +24,8 @@ func clear() -> void:
 
 ## fits: Callable(body) -> bool: Ist das gerade sinnvoll (mit dem, was man in der Hand hat)?
 func pick(player: Node3D, fits: Callable) -> Dictionary:
-	var list := _candidates(player, fits)
+	# mit X gewählt: genauso weit suchen wie beim Weiterschalten, sonst springt die Wahl zurück, sobald sie nicht unter den nächsten sechs ist
+	var list := _candidates(player, fits, MOST if _locked else 6)
 	if _locked:
 		var turned := absf(angle_difference(_lock_yaw, player.rotation.y)) > 0.16
 		if turned or _lock_pos.distance_to(player.global_position) > 0.45 or not is_instance_valid(current):
@@ -43,7 +46,7 @@ func pick(player: Node3D, fits: Callable) -> Dictionary:
 
 ## Zum nächsten Ding weiterschalten (von links nach rechts, von oben nach unten).
 func next(player: Node3D, fits: Callable) -> void:
-	var list := _candidates(player, fits, 14)
+	var list := _candidates(player, fits, MOST)
 	if list.is_empty():
 		return
 	list.sort_custom(func(a, b): return a["order"] < b["order"])
@@ -57,7 +60,7 @@ func next(player: Node3D, fits: Callable) -> void:
 	_lock_pos = player.global_position
 
 
-func _candidates(player: Node3D, fits: Callable, most := 6) -> Array:
+func _candidates(player: Node3D, fits: Callable, most: int) -> Array:
 	var cam: Camera3D = player.camera
 	var eye := cam.global_position
 	var fwd: Vector3 = -player.global_basis.z
