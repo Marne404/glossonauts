@@ -5,6 +5,8 @@
   `mission_fx.gd` erweitert (dort steht jeder Einstiegspunkt: `begin, step_done, act, tick, hands, finish, end` und das Werkzeug
   `take_prop, hand, burst, bell`). Gibt es keine Datei, gilt die Standardanimation aus `house.gd`.
 - **Küche:** Handgriffe in `kitchen.gd` (`_wash, _cut, _pour, _serve, _mix, _cook_fx` …), Aussehen der Gerichte in `dish.gd`.
+  Festes hineingeben: `kitchen_fx/hineingeben.gd` (kippen, Stück für Stück fallen, liegen bleiben; je Zutat eine Zeile in `LOOK`). Die Stücke kommen
+  aus `Dish.loose()`: neue Zutat im Gericht → in `dish.gd` danach `_tag(p, "id")`. Prüfen: `tools/film.sh k_hineingeben`, `tools/test.sh hineingeben_test`.
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
 - **Körper der Hausfiguren:** `scripts/npc_motion.gd` (gehen um die Möbel, hinsetzen, hinlegen, aufstehen, umdrehen, grüßen, Schilder; alle Zeiten als
   Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.

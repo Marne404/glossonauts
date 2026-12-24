@@ -32,6 +32,7 @@ const Rooms := preload("res://scripts/rooms.gd")
 const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
+const PutFx := preload("res://scripts/kitchen_fx/hineingeben.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 2
@@ -82,6 +83,8 @@ var _house_dirty := false
 var _card := ""
 var _house_steps := {}
 var bowl_contents: Node3D
+## Festes fällt Stück für Stück ins Gefäß (kitchen_fx/hineingeben.gd)
+var put_fx: PutFx
 var hover_label: Label3D
 var held_label: Label3D
 
@@ -145,6 +148,9 @@ func _ready() -> void:
 	bowl_contents = Node3D.new()
 	bowl_contents.position = World.BOWL_POS
 	pantry.add_child(bowl_contents)
+	put_fx = PutFx.new()
+	put_fx.k = self
+	add_child(put_fx)
 	hover_label = World.label(self, "", Vector3.ZERO, 0.00085)
 	hover_label.no_depth_test = true
 	# immer gleich groß auf dem Bildschirm, egal wie weit das Ding weg ist
@@ -1007,6 +1013,7 @@ func recipe() -> Dictionary:
 
 func _set_recipe(i: int) -> void:
 	recipe_i = i
+	put_fx.cancel()
 	done.clear()
 	steps.clear()
 	# Pfanne und Blech fangen leer an
@@ -1642,18 +1649,12 @@ func _put_into(who: int, uid: int, vuid: int) -> void:
 	node.global_position = _hand_anchor(who) - Vector3(0, it.get("h", 0.1) * 0.5, 0)
 	it["busy"] = true
 	it["to_bowl"] = true
-	_reach_fx(who, at + Vector3(0, 0.2, 0))
-	if Ing.style(id) != "":
-		_pour(uid, id, at, arrive)
+	if Ing.style(id) == "":
+		# Die Hand kippt es hinein, dann ist sie frei; das erste Stück, das ankommt, zählt (_added)
+		_event_all("put", at, "%d|%d|%d|%s" % [who, uid, vuid, id])
 		return
-	# Die Hand lässt los (man kann schon das Nächste holen), das Ding fliegt allein ins Gefäß
-	it["holder"] = 0
-	var tw := node.create_tween()
-	_arc(tw, node, node.global_position, at + Vector3(0, 0.03, 0), 0.5, 0.3)
-	# Im Gefäß wird das Ding zu den Stücken des Gerichts (dish.gd)
-	tw.tween_callback(func():
-		_remove_item(uid)
-		arrive.call())
+	_reach_fx(who, at + Vector3(0, 0.2, 0))
+	_pour(uid, id, at, arrive)
 
 
 ## Flasche, Streuer oder Glas: über das Gefäß halten, kippen und gießen bzw. schütteln, dann zurückstellen.
@@ -1942,7 +1943,8 @@ func _added(who: int, id: String) -> void:
 	if si < 0 or done.has(id):
 		return
 	done[id] = who
-	_refresh_bowl()
+	if not put_fx.falling(null, id):
+		_refresh_bowl()
 	if not _mark(si, who, id):
 		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), _hint())
 
@@ -1956,9 +1958,10 @@ func _added_to_vessel(who: int, vuid: int, id: String) -> void:
 	if si < 0 or v["in"].has(id):
 		return
 	v["in"][id] = who
-	_restyle(v)
-	_squash(v)
-	sfx.play("plop", (v["node"] as Node3D).global_position)
+	if not put_fx.falling(v["node"], id):
+		_restyle(v)
+		_squash(v)
+		sfx.play("plop", (v["node"] as Node3D).global_position)
 	if not _mark(si, who, id):
 		_tell(who, "Μπράβο! %s" % _cap(Ing.ITEMS[id]["gr"]), _hint())
 
@@ -2153,6 +2156,7 @@ func _ask_reset() -> void:
 
 
 func reset() -> void:
+	put_fx.cancel()
 	_clear_items()
 	rack.fill(0)
 	done.clear()
@@ -2201,6 +2205,10 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("nope")
 		"chop":
 			_chop_fx(at, extra)
+		"put":
+			var e := extra.split("|")
+			if e.size() == 4 and Ing.ITEMS.has(e[3]):
+				put_fx.start(int(e[0]), int(e[1]), int(e[2]), e[3])
 		"throw":
 			sfx.play("throw", at)
 			if extra != "":
@@ -2325,7 +2333,8 @@ func _restyle(it: Dictionary) -> void:
 	elif it["washed"]:
 		word += " · " + Ing.washed_word(id)
 	if Ing.is_vessel(id):
-		var inside := Dish.in_vessel(id, it["in"], it["cooked"])
+		var inside := Dish.in_vessel(id, put_fx.shown(it["node"], it["in"]), it["cooked"])
+		inside.name = "inside"
 		inside.position.y = 0.013 if id == "tigani" else 0.004
 		visual.add_child(inside)
 	(it["node"] as Node).set_meta("label", word)
@@ -2360,15 +2369,16 @@ func _refresh_bowl() -> void:
 	var on_plate: bool = rec["dish"] == "plate"
 	bowl_contents.position = World.BOWL_POS + Vector3(0, -0.037 if on_plate else -0.03, 0)
 	bowl_contents.rotation.y = 0.0
-	bowl_contents.add_child(Dish.build(rec, done, _dish_finished()))
-	if done.size() > _done_count:
+	var shown := put_fx.shown(null, done)
+	bowl_contents.add_child(Dish.build(rec, shown, _dish_finished()))
+	if shown.size() > _done_count and not put_fx.quiet:
 		# etwas ist dazugekommen: das Gericht federt kurz und es plumpst
 		bowl_contents.scale = Vector3(1.12, 0.78, 1.12)
 		var tw := bowl_contents.create_tween()
 		tw.tween_property(bowl_contents, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 		sfx.play("plop", World.BOWL_POS)
 		_bits(World.BOWL_POS + Vector3(0, 0.08, 0), UIIcons.SUN, 9, 1.3)
-	_done_count = done.size()
+	_done_count = shown.size()
 
 
 func _confetti(result := "") -> void:
@@ -3087,8 +3097,8 @@ func _apply_snapshot(s: Dictionary) -> void:
 				if pair is Array and pair.size() == 2 and Ing.ITEMS.has(str(pair[0])):
 					inside[str(pair[0])] = int(pair[1])
 		var changed: bool = it["cut"] != bool(e[2]) or it["washed"] != bool(flags & 1) or it["cooked"] != bool(flags & 2) \
-			or it["in"] != inside
-		if inside.size() > it["in"].size():
+			or put_fx.differs(it["node"], it["in"], inside)
+		if inside.size() > it["in"].size() and not put_fx.falling(it["node"]):
 			sfx.play("plop", it["node"].global_position)
 		it["cut"] = bool(e[2])
 		it["washed"] = bool(flags & 1)
@@ -3115,7 +3125,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 			if is_new:
 				node.global_position = pos
 				node.global_rotation = rot
-			else:
+			elif not it.get("put", false):
 				var tw := node.create_tween().set_parallel()
 				tw.tween_property(node, "global_position", pos, SYNC_INTERVAL)
 				tw.tween_property(node, "quaternion", Quaternion.from_euler(rot), SYNC_INTERVAL)
