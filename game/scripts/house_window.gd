@@ -27,11 +27,14 @@ var _v := [0.0, 0.0]
 var _handle: Node3D
 var _t := 100.0
 var _cloth: ShaderMaterial
+var _glass := StandardMaterial3D.new()
 
 
 func _init() -> void:
 	var white := Items.mat(Color(0.97, 0.95, 0.9))
-	var glass := StandardMaterial3D.new()
+	var glass := _glass
+	glass.emission_enabled = true
+	glass.emission = Color.BLACK
 	glass.albedo_texture = preload("res://assets/restaurant/room_texture.png")
 	glass.roughness = 0.4
 	for side in [-1.0, 1.0]:
@@ -120,6 +123,11 @@ func _curtains() -> void:
 	m.custom_aabb = AABB(Vector3(-1.2, 0.9, -1.1), Vector3(2.4, 2.1, 1.0))
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(m)
+
+
+## Schimmer des Mondes auf den Scheiben, wenn das Licht aus ist (0 = Tag, 1 = Nacht)
+func shine(night: float) -> void:
+	_glass.emission = Color(0.12, 0.2, 0.38) * night
 
 
 ## instant: ohne Bewegung (Aufbau, Beitritt); sieht gerade niemand hin, geschieht es auch so.

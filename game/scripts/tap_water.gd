@@ -1,6 +1,6 @@
 extends Node3D
-## Wasser aus einem Hahn (Waschbecken im Bad): Strahl, Spritzer, Ringe und Wasser im Becken, am Ende der letzte Tropfen.
-## Ursprung = Öffnung des Hahns. room.gd legt es an und schaltet `on`; alles andere läuft hier von selbst.
+## Wasser aus einem Hahn (Waschbecken im Bad, Spüle in der Küche): Strahl, Spritzer, Ringe und Wasser im Becken, am Ende der letzte Tropfen.
+## Ursprung = Öffnung des Hahns. room.gd bzw. world.gd legt es an und schaltet `on`; alles andere läuft hier von selbst.
 ##
 ## Aufträge: Wer etwas unter den Strahl hält, ruft jedes Bild hit(höhe) mit der Oberkante in Weltkoordinaten auf. Dort endet dann
 ## der Strahl, es spritzt, und darunter läuft das Wasser breiter weiter. Ohne hit() fällt er wieder bis zum Becken.
@@ -16,6 +16,10 @@ var pool := Vector2(0.258, 0.15)
 ## Mitte der Wasserfläche (vom Hahn aus)
 var pool_at := Vector3.ZERO
 var sfx: Node
+## Wie voll der Strahl ist (Küche: folgt dem Hebel)
+var full := 1.0
+## Das Ding verteilt das Wasser selbst (Küche, kitchen_fx/waschen.gd): darunter kein breiter Strahl
+var parted := false
 
 var _flow_tex: ImageTexture
 var _t := 0.0
@@ -128,14 +132,14 @@ func _process(delta: float) -> void:
 	_jet.visible = shown > 0.004
 	if _jet.visible:
 		_jet.position = Vector3(0, -_tail, 0)
-		_jet.scale = Vector3(1.0 + sin(_t * 31.0) * 0.07, shown, 1.0 + cos(_t * 27.0) * 0.07)
+		_jet.scale = Vector3(full * (1.0 + sin(_t * 31.0) * 0.07), shown, full * (1.0 + cos(_t * 27.0) * 0.07))
 		_jet_mat.uv1_scale = Vector3(1.0, shown * 6.0, 1.0)
 		_jet_mat.uv1_offset = Vector3(_t * 0.3, -_t * 2.6, 0.0)
 	var landing := _jet.visible and _head >= fall - 0.003
 	var on_thing := landing and fall < depth - 0.02
 	# unter dem Ding läuft es breiter und langsamer weiter
-	_run.visible = on_thing
-	if on_thing:
+	_run.visible = on_thing and not parted
+	if _run.visible:
 		var from := minf(fall + 0.06, depth - 0.01)
 		_run.position = Vector3(0, -from, 0)
 		_run.scale = Vector3(1.0 + sin(_t * 19.0) * 0.12, depth - from, 1.0 + cos(_t * 23.0) * 0.12)

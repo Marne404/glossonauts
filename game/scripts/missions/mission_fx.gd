@@ -108,6 +108,11 @@ func face_for(face: Dictionary, seconds: float) -> void:
 func quiet(on := true) -> void:
 	npc["motion"].quiet = on
 
+## Im Stehen zu einem Weltpunkt drehen und so bleiben; Vector3.INF = wieder wie sonst (zu den Spielenden oder zurück)
+func turn_to(p: Vector3) -> void:
+	var to: Vector3 = room.to_local(p) - (npc["node"] as Node3D).position if p != Vector3.INF else p
+	npc["motion"].turn_wish = atan2(-to.x, -to.z) if p != Vector3.INF else INF
+
 func hand_pos(i: int) -> Vector3:
 	return (scout._arms[i][2] as Node3D).global_position
 

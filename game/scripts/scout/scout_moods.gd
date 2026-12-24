@@ -1,6 +1,6 @@
 class_name ScoutMoods
 extends RefCounted
-## Stimmungen, die man der ganzen Figur ansieht (nicht nur dem Gesicht): frieren, schwitzen, Angst, müde, Freude, tanzen, schlafen.
+## Stimmungen, die man der ganzen Figur ansieht (nicht nur dem Gesicht): frieren, schwitzen, frische Luft genießen, Angst, müde, Freude, tanzen, schlafen.
 ## Laufen im Stehen und im Sitzen; scout.gd ruft pose() jedes Bild auf. arm, face und fx (Füße: Anheben, Kippen) werden geändert,
 ## zurück kommen Zusatzwinkel für Hüfte, Brust, Kopf, der Versatz des Körpers und wie stark die Arme beim Gehen noch schwingen.
 
@@ -11,6 +11,8 @@ const HOT_LOOP := 6.4
 const TIRED_LOOP := 9.0
 ## Zzz alle … Sekunden
 const ZZZ_EVERY := 2.8
+## Ein tiefer Atemzug (s)
+const FRESH_LOOP := 4.2
 
 const HEAD_TURNS := [0.0, -0.55, -0.5, 0.45, 0.1, 0.6, -0.25]
 
@@ -158,6 +160,24 @@ static func pose(sc: Scout, mood: int, t: float, w: float, moving: float, arm: A
 			if up > 0.5 and w > 0.3:
 				face["mouth"] = "open"
 				face["open"] = 0.6
+		Scout.Mood.FRESH:
+			if lying:
+				return off
+			# frische Luft genießen: Arme weit, Brust raus, Gesicht in den Wind, tief ein- und ausatmen
+			var c := fmod(t, FRESH_LOOP) / FRESH_LOOP
+			var air := smoothstep(0.0, 0.42, c) * (1.0 - smoothstep(0.52, 1.0, c))
+			var gust := sin(t * 1.9) + 0.5 * sin(t * 3.3)
+			for i in 2:
+				at.call(i, Vector3(0.49, 0.93 + 0.11 * air + 0.012 * sin(t * 2.3 + i), -0.13 + 0.02 * gust), Vector2(-0.35, 0.35 + 0.05 * gust), on)
+				fx[i] = Vector2(0.0, -0.3 * air) * still
+			off["chest"] = Vector3(0.1 + 0.09 * air, 0, 0.02 * gust) * on
+			off["hip"] = Vector3(-0.03, 0, -0.012 * gust) * on
+			off["head"] = Vector3(0.2 + 0.1 * air, 0, 0.03 * gust) * on
+			off["rig"] = Vector3(0.006 * gust, 0.02 * air, 0) * still
+			off["swing"] = lerpf(1.0, 0.3, on)
+			if w > 0.3 and c > 0.5 and c < 0.86:
+				face["mouth"] = "open"
+				face["open"] = 0.35
 		Scout.Mood.ASLEEP:
 			off["head"] = Vector3(sin(t * 1.35) * 0.025, 0, 0) * on
 			var n := int((t - 0.9) / ZZZ_EVERY)

@@ -17,6 +17,9 @@
   roh und gebacken, `bake` 0…1). Alles folgt auf jedem Gerät aus Schalter, Klappe, `cook` und `cooked`. Film: `PART="full early empty careless leave" tools/film.sh k_ofen`.
 - **Herd:** `kitchen_fx/herd.gd` (Pfanne, Platten, Garen, Uhr) folgt nur dem Zustand; den Inhalt der Pfanne baut `herd.food()` statt `Dish.in_vessel`,
   weil er stufenlos gar wird (`shaders/cooking.gdshader`). Film: `PART=toast|fries|early|wild|client tools/film.sh k_herd`.
+  Waschen: `scripts/kitchen_fx/waschen.gd` – jedes Gerät rechnet die Bewegung selbst (Ereignis „wash“ mit wer|uid, der Abgleich lässt das Ding solange
+  in Ruhe), am Ende ruft der Host `_wash_done`. Nasser Glanz und laufendes Wasser: `shaders/wet.gdshader` als `material_overlay`, passt auf jede Form
+  (`it["wet"]` 0–1, trocknet von selbst). `it["below"] = true`: die Hand hält das Ding auch in Arbeit von unten, `it["grow"]`: so groß wird es dabei gezeigt.
 - **Figur:** `scripts/scout/` (Haltung, Laufen, Gesicht, Emotes). Hände über `scout.hand_goal`, Handgriffe `play_action`, Gesicht `mood`/`face_override`.
 - **Körper der Hausfiguren:** `scripts/npc_motion.gd` (gehen um die Möbel, hinsetzen, hinlegen, aufstehen, umdrehen, grüßen, Schilder; alle Zeiten als
   Konstanten oben) und `scripts/scout/scout_moods.gd` (cold, hot, scared, tired, joy, dance, asleep mit dem ganzen Körper). Plätze: `POSES` in `house.gd`.
@@ -26,11 +29,16 @@
 - **Gehaltenes führen:** `house.fx_pose["potistiri"] = Callable(lage, ding) -> lage` bewegt ein Ding, während es jemand in der Hand hält (kippen, hinhalten);
   die Hand folgt ihm. Beispiel: `missions/garden_can.gd` (Kanne füllen und gießen, für alle Garten-Aufträge; Aufruf steht oben in der Datei).
 - **Blumenbeet:** `scripts/flower_bed.gd` (jede Blume welkt und richtet sich für sich auf: `perk(i)`, `nod(i, …)`, `head(i)`), Shader `flower.gdshader`.
+  im Stehen hindrehen `turn_to()`, Blick `look_to()`, Gesicht `face_for()`, eigene Begrüßung oder eigener Jubel: `quiet()`.
+- **Gartenfenster:** `scripts/house_window.gd` (Flügel, Griff, wehende Vorhänge; folgt nur dem Zustand `living/window`).
 - **Dusche:** Vorhang (oben klar, unten Stoff mit dem Schatten dessen, der duscht), Wasser und Dampf in `scripts/shower.gd`; `PART=weit|eilig|falsch tools/film.sh shower`.
 - **Hände und Gehaltenes:** `holding.gd` (wo Ding und Hand sind, eigene wie die der anderen), `grip.gd` (Tabelle: wie man jedes Ding hält),
   `player.gd` (Aussehen und Bewegung der eigenen Hände, Trägheit). Siehe „Hände führen“. **Räume:** `room.gd`. **Dinge:** `items.gd`, `ingredients.gd`. **Texte und Schritte:** `rooms.gd`.
 - **Apfelbaum und Äpfel im Korb:** `missions/garden_tree.gd` (`house.tree`), läuft bei jedem Auftrag; Filme: `CASE=fast|empty|peer|state|walk tools/film.sh garden_fruit`.
 - **Formen:** im BloxBits-Stil gebaute Stücke `shapes.gd`; `Items.bake()` macht aus vielen Teilen ein Mesh.
+- **Puzzle:** `puzzle_board.gd` = die zwölf Teile auf dem Tisch (zeigt den Stand aus `house.gd` auf jedem Gerät, fliegt, wendet, rahmt),
+  `puzzle_view.gd` = Nahansicht (Kamera, Maus, Finger, Tasten, Knöpfe), `books.gd` öffnet sie. Film: `PART=play|touch|keys|wild|peer|far tools/film.sh k_puzzle`,
+  Test: `puzzle_test`. Neues Bild: Foto 4:3 nach `assets/puzzle/`, Zeile in `rooms.gd` (`PUZZLES`).
 - **Türen:** `kitchen_fx/tueren.gd` bewegt Kühlschrank, Schubladen, Schränke und Zimmertüren (Federn, je Art eine Zeile in `MOVES`); Zustand weiter über
   `world.set_door`. Das Blatt hält vor Figuren an, wer klickt, macht weich Platz; Schlösser und das Winken frisch aufgeschlossener Türen stehen auch dort.
   **Wort am Fadenkreuz und Schein auf dem Angeschauten:** `kitchen_fx/wort.gd`. Film `PART=fridge,rooms,key… tools/film.sh k_tueren`, Prüfung `tools/test.sh tueren_test`.
@@ -39,6 +47,8 @@
   schönsten Moment: von selbst, sobald die Figur an ihrem Platz ist. Hat dein Auftrag eine eigene Auflösung (Kuckuck, neues Kleid, Buch offen),
   überschreibe `party_delay()` aus `mission_fx.gd`: Sekunden bis dahin, 0 = jetzt. Prüfen: `HUD=1 PART=rooms ROOM=living/read tools/film.sh k_feier`,
   `tools/test.sh feier_test`.
+- **Teddy (Suchspiel):** `scripts/kitchen_fx/teddy.gd` (Skelett, Handgriffe im Versteck, Freudentanz); Verstecke, Hervorlinsen und Tanzplätze stehen in
+  `HIDES` (`rooms.gd`). Möbel verschoben? `PART=spots FPS=1 COLS=6 W=420 tools/film.sh k_teddy` und `tools/test.sh standfest_test teddy_test`.
 
 ## Hände führen (Küche und überall sonst)
 **Das Ding führt, die Hand folgt.** Bewegt nur den Node des Dings (Tween, `_process` …); die Hand sitzt von selbst an seinem Griffpunkt, bei einem

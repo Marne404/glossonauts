@@ -13,6 +13,7 @@ const NpcMotion := preload("res://scripts/npc_motion.gd")
 const GardenTree := preload("res://scripts/missions/garden_tree.gd")
 const ScoutHair := preload("res://scripts/scout/scout_hair.gd")
 const HouseWindow := preload("res://scripts/house_window.gd")
+const Teddy := preload("res://scripts/kitchen_fx/teddy.gd")
 const SAVE := "user://house.cfg"
 
 ## Wo die Figur in ihrem Raum ist: [Ort (Fußpunkt; im Sitzen und Liegen unter der Hüfte, y = Sitzfläche), Drehung, Haltung, Angaben]
@@ -28,11 +29,13 @@ const POSES := {
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -2.2), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
 	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "flowers": [Vector3(-3.86, 0, 1.06), 0.0, "stand", {"turns": true}],
-		"tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}]},
+		"tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}],
+		"dog": [Vector3(5.79, 0, -2.34), 1.25, "stand"]},
 }
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
+const PuzzleBoard := preload("res://scripts/puzzle_board.gd")
 ## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
 const TALK_AFTER := 1500
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
@@ -65,8 +68,9 @@ var _links: Array = []       # [Raum a, Raum b, Nummer der Tür]
 var _window: HouseWindow       # Flügel und Vorhänge am Gartenfenster
 var _visible := {}
 var _seen := {}              # Raum -> bis wann noch sichtbar (die Tür fällt erst zu)
-var _bear: Node3D
+var _bear: Node3D            # der Ort des Verstecks; was man sieht, ist teddy
 var _bear_body: StaticBody3D
+var teddy: Teddy
 var _env: Environment
 var _sun: DirectionalLight3D
 var _day := {}
@@ -318,11 +322,10 @@ func _make_npc(key: String) -> void:
 func _make_bear() -> void:
 	_bear = Node3D.new()
 	add_child(_bear)
-	Items.fit(_bear, "res://assets/house/arkoudaki.glb", 0.3)
-	_bear_body = solid(_bear, Vector3(0.3, 0.32, 0.26), Vector3(0, 0.16, 0), "use", L_ITEM)
-	_bear_body.set_meta("id", "bear")
-	_bear_body.set_meta("room", "")
-	_bear_body.set_meta("label", Rooms.HIDE["gr"])
+	teddy = Teddy.new()
+	add_child(teddy)
+	teddy.setup(self, k)
+	_bear_body = teddy.body
 	_show_bear()
 
 
@@ -377,7 +380,7 @@ func tick(delta: float) -> void:
 	for key in npcs:
 		_fx_tick(key, delta)
 		_move_npc(key, delta)
-	_bear.visible = not hide_game.is_empty() and _visible.has(str(hide_game.get("room", "")))
+	teddy.tick(delta)
 	if k.online_role != "client":
 		for key in rooms:
 			_check(key)
@@ -390,6 +393,7 @@ func tick(delta: float) -> void:
 
 ## Licht zwischen Tag (_dim = 1) und Nacht (0). Die Sonne geht erst aus, dann kommt (draußen) der Mond.
 func _night() -> void:
+	_window.shine(1.0 - _dim)
 	var day := smoothstep(0.0, 1.0, _dim)
 	_env.ambient_light_energy = lerpf(NIGHT["ambient"], _day["ambient"], day)
 	_env.ambient_light_color = (NIGHT["ambient_color"] as Color).lerp(_day["ambient_color"], day)
@@ -621,13 +625,12 @@ func _show_wish(key: String) -> void:
 
 
 func _show_bear() -> void:
-	var on := not hide_game.is_empty()
-	_bear_body.collision_layer = L_ITEM if on else 0
-	if on:
-		var spot: Array = Rooms.HIDES[hide_game["room"]][int(hide_game["i"]) % Rooms.HIDES[hide_game["room"]].size()]
-		_bear.position = Rooms.center(hide_game["room"]) + spot[0]
-		_bear.rotation.y = spot[1]
-		_bear_body.set_meta("room", hide_game["room"])
+	if hide_game.is_empty():
+		teddy.show_spot("", 0)
+		return
+	var i := int(hide_game["i"]) % (Rooms.HIDES[hide_game["room"]] as Array).size()
+	_bear.position = Rooms.center(hide_game["room"]) + Rooms.HIDES[hide_game["room"]][i][0]
+	teddy.show_spot(hide_game["room"], i)
 
 
 # ---------------------------------------------------------------- Aufträge (nur Host)
@@ -833,7 +836,9 @@ func use(who: int, id: String) -> void:
 		return
 	var held: String = k.items[uid]["id"] if uid else ""
 	if what == "bear":
-		_found(who)
+		# ohne Raum: der Teddy tanzt gerade; anderer Raum: jemand war schneller
+		if key == str(hide_game.get("room", "")):
+			_found(who)
 		return
 	if not state.has(key) or not rooms[key].things.has(what) and what != "npc":
 		return
@@ -1257,8 +1262,13 @@ func _hide_again() -> void:
 	var list: Array = Rooms.HIDES.keys().filter(func(r): return unlocked.has(r))
 	if list.size() > 1:
 		list.erase(hide_game["room"])
+	var old := [hide_game["room"], hide_game["i"]]
 	hide_game["room"] = list[randi() % list.size()]
-	hide_game["i"] = randi() % (Rooms.HIDES[hide_game["room"]] as Array).size()
+	var n := (Rooms.HIDES[hide_game["room"]] as Array).size()
+	hide_game["i"] = randi() % n
+	if old == [hide_game["room"], hide_game["i"]]:
+		# nur ein Raum offen: wenigstens ein anderes Versteck
+		hide_game["i"] = (int(hide_game["i"]) + 1 + randi() % (n - 1)) % n
 	hide_game["t"] = 0.0
 	hide_game["hint"] = false
 	_changed_hide()
@@ -1276,7 +1286,7 @@ func _found(who: int) -> void:
 	_hide_ms = Time.get_ticks_msec()
 	var hint: String = Rooms.HIDES[hide_game["room"]][hide_game["i"]][2]
 	hide_game["found"][who] = int(hide_game["found"].get(who, 0)) + 1
-	k._event_all("found", _bear.global_position)
+	k._event_all("bear", _bear.global_position, "%s|%d|%d|%d" % [hide_game["room"], hide_game["i"], teddy.stage(hide_game["room"], hide_game["i"], who), who])
 	k._tell(who, "Μπράβο! Βρήκες το αρκουδάκι!", hint.replace("Είναι", "Ήταν"))
 	for other in [k.my_id] + k.peers.keys():
 		if other != who:
@@ -1288,6 +1298,10 @@ func _found(who: int) -> void:
 func hide_text() -> Array:
 	if hide_game.is_empty():
 		return []
+	var was: Array = teddy.was()
+	if not was.is_empty():
+		# gerade gefunden: der Satz bleibt stehen, solange er tanzt
+		return ["Μπράβο!", str(Rooms.HIDES[was[0]][was[1]][2]).replace("Είναι", "Ήταν")]
 	var where := "Είναι %s." % Rooms.ROOMS[hide_game["room"]]["in"]
 	if hide_game["hint"]:
 		where += " " + str(Rooms.HIDES[hide_game["room"]][int(hide_game["i"])][2])
@@ -1311,9 +1325,13 @@ func puzzle_pick(i: int) -> void:
 	k.house_changed("")
 
 
-## Zwei Teile tauschen.
-func puzzle_swap(who: int, a: int, b: int) -> void:
+## Zwei Teile tauschen. piece: Dieses Teil soll nach b, auch wenn es jemand inzwischen von a weggelegt hat.
+func puzzle_swap(who: int, a: int, b: int, piece := -1) -> void:
 	var order: Array = puzzle["order"]
+	if piece >= 0:
+		a = order.find(piece)
+		if b >= 0 and b < order.size() and order[b] == b:
+			return    # dort liegt seit eben schon das richtige
 	if puzzle["solved"] or a == b or a < 0 or b < 0 or a >= order.size() or b >= order.size():
 		return
 	var t = order[a]
@@ -1325,8 +1343,20 @@ func puzzle_swap(who: int, a: int, b: int) -> void:
 		puzzle["solved"] = true
 		var p: Dictionary = Rooms.PUZZLES[puzzle["pic"]]
 		k._tell(0, "Μπράβο! Είναι %s!" % p["gr"], p["where"])
-		k._event_all("found", _place_of("living", "puzzle"))
 	k.house_changed("")
+	if not k.peers.is_empty():
+		k._reach_fx(who, rooms["living"].puzzle.to_global(PuzzleBoard.slot_pos(b)))
+
+
+## Jemand hebt ein Teil an oder legt es hin („wer:teil“, −1 = keins): zu sehen auf dem Tisch und in der Nahansicht.
+func puzzle_held(what: String) -> void:
+	var p := what.split(":")
+	if p.size() != 2 or int(p[0]) == k.my_id:
+		return
+	var board: PuzzleBoard = rooms["living"].puzzle
+	board.other_holds(int(p[0]), int(p[1]))
+	if int(p[1]) >= 0 and int(p[1]) < board.pieces.size():
+		k._show_reach(int(p[0]), board.to_global(PuzzleBoard.slot_pos(board.pieces[int(p[1])].slot)))
 
 
 # ---------------------------------------------------------------- Abgleich und Speichern
