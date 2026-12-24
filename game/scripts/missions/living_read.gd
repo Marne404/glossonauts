@@ -69,6 +69,11 @@ func begin() -> void:
 	_build()
 
 
+## Gefeiert wird, wenn das Buch offen auf dem Schoß liegt
+func party_delay() -> float:
+	return 0.0 if _state == "read" else 1.0
+
+
 func end() -> void:
 	house.fx_hides.erase("vivlio")
 	if book != null and book.visible and room.visible and _state != "":

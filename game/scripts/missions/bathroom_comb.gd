@@ -54,6 +54,11 @@ func begin() -> void:
 	_near_side()
 
 
+## Gefeiert wird, wenn die Haare glänzen (_show_off)
+func party_delay() -> float:
+	return 1.3 - _pt if _phase == "show" else 1.0
+
+
 func end() -> void:
 	for i in 2:
 		_relax(i)

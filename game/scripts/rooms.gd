@@ -134,7 +134,7 @@ const MISSIONS := {
 			{"do": "take", "item": ["roucha_kokkina", "roucha_prasina", "roucha_kitrina"], "text": "Διαλέγω ρούχα"},
 			{"do": "use", "thing": "npc", "item": ["roucha_kokkina", "roucha_prasina", "roucha_kitrina"], "text": "Φοράω τα ρούχα", "item_to": "home", "wear": true},
 		]},
-		{"key": "makebed", "icon": "maxilari_y", "name": "Θέλω να στρώσω το κρεβάτι.", "setup": {"bed": 0, "lamp": 1}, "done": "Τα κατάφερες! Το κρεβάτι είναι έτοιμο.", "steps": [
+		{"key": "makebed", "icon": "maxilari_y", "name": "Θέλω να στρώσω το κρεβάτι.", "setup": {"bed": 0, "lamp": 1}, "npc": "makebed", "done": "Τα κατάφερες! Το κρεβάτι είναι έτοιμο.", "steps": [
 			{"do": "use", "thing": "bed", "items": ["kouverta_y", "maxilari_y"], "text": "Βάζω την κουβέρτα και το μαξιλάρι στο κρεβάτι", "item_to": "home"},
 		]},
 		{"key": "wake", "icon": "alarm", "name": "Θέλω να ξυπνήσω στις επτά.", "setup": {"alarm": 4, "lamp": 1}, "npc": "bedside", "done": "Μπράβο! Το ξυπνητήρι χτυπάει στις επτά.", "steps": [
@@ -180,7 +180,7 @@ const MISSIONS := {
 	"garden": [
 		{"key": "water", "icon": "potistiri", "name": "Θέλω να ποτίσω τα λουλούδια.", "setup": {"flowers": 0, "can": 0}, "done": "Μπράβο! Τα λουλούδια είναι χαρούμενα!", "steps": [
 			{"do": "take", "item": "potistiri", "text": "Παίρνω το ποτιστήρι"},
-			{"do": "use", "thing": "hose", "item": "potistiri", "text": "Γεμίζω το ποτιστήρι με νερό", "item_to": "keep", "set": {"can": 1}, "act": "fill", "seconds": 1.4},
+			{"do": "use", "thing": "hose", "item": "potistiri", "text": "Γεμίζω το ποτιστήρι με νερό", "item_to": "keep", "set": {"can": 1}, "act": "fill", "seconds": 1.4, "npc": "flowers"},
 			{"do": "use", "thing": "flowers", "item": "potistiri", "text": "Ποτίζω τα λουλούδια", "item_to": "keep", "set": {"can": 0, "flowers": 1}, "act": "water", "seconds": 1.8},
 		]},
 		{"key": "plant", "icon": "sporoi", "name": "Θέλω να φυτέψω λουλούδια.", "setup": {"soil": 0, "can": 0}, "done": "Τέλεια! Τα λουλούδια μεγαλώνουν!", "steps": [

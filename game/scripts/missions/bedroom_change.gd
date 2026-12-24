@@ -207,6 +207,11 @@ func _make_pants() -> void:
 		_pants.append(mi)
 
 
+## Gefeiert wird, wenn sie sich im neuen Oberteil dreht
+func party_delay() -> float:
+	return T_SPIN + 0.1 - _u if _u >= 0.0 else 1.0
+
+
 func end() -> void:
 	_old.drop()
 	_new.drop()

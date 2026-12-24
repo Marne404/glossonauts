@@ -34,7 +34,6 @@ const LOOK := {
 }
 ## Der Teig: wann er auseinandergeht (nach dem Aufkommen) und wie lange, in drei sanften Schüben
 const SPREAD := 0.9
-const LID := 0.34
 
 var k: Node3D
 var flights: Array[Flight] = []
@@ -83,11 +82,7 @@ class Flight:
 	var gone := false           # das Ding ist weg
 	var seen := false           # der Spielstand kennt es schon
 	var lost := false           # weg, bevor etwas ankam, oder das Gericht ist wieder leer (von vorn): alles wegräumen
-	var lid: Node3D
-	var lid_open: Transform3D
-	var lid_shut: Transform3D
-	var lift_from := 0.0        # Brot kommt zuletzt: was schon da liegt, hüpft hoch
-	var lifts := false
+	var lifts := false          # Brot kommt zuletzt: was schon da liegt, hüpft hoch
 	var dough: Node3D
 	var ball: Node3D
 	var pat: Node3D
@@ -103,12 +98,10 @@ func shown(vessel: Node3D, inside: Dictionary) -> Dictionary:
 		return inside
 	var out := inside
 	for f in flights:
-		if f.vessel == vessel and (inside.has(f.id) or f.lid != null):
-			if out == inside:
+		if f.vessel == vessel and inside.has(f.id):
+			if is_same(out, inside):
 				out = inside.duplicate()
 			out.erase(f.id)
-			if f.lid != null:
-				out["no_lid"] = 0
 	return out
 
 
@@ -119,6 +112,18 @@ func falling(vessel: Node3D, id := "") -> bool:
 ## Muss Pfanne/Blech neu gebaut werden, wenn sein Inhalt von `old` zu `now` wird? (nicht, solange das Neue noch fällt)
 func differs(vessel: Node3D, old: Dictionary, now: Dictionary) -> bool:
 	return shown(vessel, old).keys() != shown(vessel, now).keys()
+
+
+## Was schon zählt, liegt sofort an seinem Platz: gleich wird umgerührt.
+func hurry() -> void:
+	for i in range(flights.size() - 1, -1, -1):
+		var f := flights[i]
+		if f.vessel == null and k.done.has(f.id):
+			if f.item != null and is_instance_valid(f.item):
+				f.item.visible = false
+			if k.online_role != "client" and k.items.has(f.uid):
+				k._remove_item(f.uid)
+			_finish(f, i)
 
 
 ## Alles abbrechen (anderes Rezept, von vorn): nichts bleibt liegen.
@@ -172,12 +177,11 @@ func start(who: int, uid: int, vuid: int, id: String) -> void:
 		f.first = FIRST + 0.1
 		f.high = -0.05
 	var vname: String = k.items[vuid]["id"] if vuid else ""
-	_make_pieces(f, it, Dish.loose(k.recipe(), vname, inside, id))
-	if vname == "tigani" and inside.has("psomi"):
-		_make_lid(f, vname, inside)
+	# den Inhalt der Pfanne baut herd.gd, alles andere dish.gd
+	_make_pieces(f, it, k.herd.loose(inside, id) if vname == "tigani" else Dish.loose(k.recipe(), vname, inside, id))
+	# Brot zuletzt: was schon da liegt, hüpft hoch, die untere Scheibe rutscht darunter
+	f.lifts = id == "psomi" and inside.size() > 1
 	flights.append(f)
-	if f.lid != null:
-		k._restyle(k.items[vuid])
 	k.holding.guide_item(who, uid, f.last + 0.12 + (BACK if f.keeps else 0.0), {"pose": "grip"})
 	set_process(true)
 
@@ -221,9 +225,12 @@ func _make_pieces(f: Flight, it: Dictionary, list: Array) -> void:
 				break
 		var from := {}
 		if mi != null:
+			# dieselbe Form – oder eine, die in der Pfanne gar werden kann und roh genauso aussieht (herd.gd, _like)
+			var form: Mesh = _form(mi.get_meta("like")) if mi.has_meta("like") else (mi as MeshInstance3D).mesh
 			for h in have:
-				if not h[0] in used and (h[0] as MeshInstance3D).mesh == (mi as MeshInstance3D).mesh:
-					from = {"m": h[0], "xf": h[1]}
+				if not h[0] in used and (h[0] as MeshInstance3D).mesh == form:
+					var s: float = form.get_aabb().size.x / float(mi.get_meta("wide")) if mi.has_meta("wide") else 1.0
+					from = {"m": h[0], "xf": (h[1] as Transform3D) * Transform3D(Basis.from_scale(Vector3.ONE * s), Vector3.ZERO)}
 					break
 		if not from.is_empty():
 			used.append(from["m"])
@@ -257,6 +264,13 @@ func _make_pieces(f: Flight, it: Dictionary, list: Array) -> void:
 		p.spin = Vector3(sin(i * 3.1), 0.4 * sin(i * 1.3), cos(i * 2.3)) * float(look.get("spin", 2.2))
 		_carry_piece(f, p, vis)
 	f.last = f.first + gap * maxi(n - 1, 0)
+
+
+func _form(what: String) -> Mesh:
+	var m := Items.form(what)
+	var mesh := m.mesh
+	m.free()
+	return mesh
 
 
 ## Lage eines Nodes in einem seiner Eltern
@@ -307,46 +321,14 @@ func _clumps(all: MultiMeshInstance3D, count: int) -> Array:
 	return out
 
 
-## Toast: Das Brot sind zwei Scheiben. Liegt schon Belag da, hüpft er hoch und eine Scheibe rutscht darunter;
-## kommt der Belag zuletzt, klappt der Deckel zu.
-func _make_lid(f: Flight, vname: String, inside: Dictionary) -> void:
-	var lid: Node3D = Dish.loose(k.recipe(), vname, inside, "lid")[0]
-	if f.id == "psomi":
-		# die zweite Scheibe aus der Hand
-		var p := Piece.new()
-		p.node = lid
-		p.goal = lid.transform
-		var first := f.pieces[0]
-		for m in f.rest:
-			var mesh: Node = lid.find_children("*", "MeshInstance3D", true, false)[0]
-			(m[0] as MeshInstance3D).visible = false
-			p.src = _within(m[0], k.items[f.uid]["visual"]) * _within(mesh, lid).affine_inverse()
-		f.rest.clear()
-		p.off = first.off + 0.2
-		f.pieces.append(p)
-		f.last = p.off
-		f.root.add_child(lid)
-		_carry_piece(f, p, k.items[f.uid]["visual"])
-		f.lifts = inside.size() > 1
-	elif inside.has("salami") and inside.has("tyri"):
-		f.lid = lid
-		f.lid_shut = lid.transform
-		f.root.add_child(lid)
-		var before := inside.duplicate()
-		before.erase(f.id)
-		var open: Node3D = Dish.loose(k.recipe(), vname, before, "lid")[0]
-		f.lid_open = open.transform
-		open.free()
-		lid.transform = f.lid_open
-
-
 ## Teig: Die Kugel fällt aufs Blech, wird flach gedrückt und geht rund auseinander.
 func _make_dough(f: Flight, have: Array, list: Array) -> void:
 	f.dough = list.pop_back()
 	f.root.add_child(f.dough)
 	f.dough.visible = false
+	var form := _form("dough")
 	for h in have:
-		if (h[0] as MeshInstance3D).mesh == Items.form("dough").mesh:
+		if (h[0] as MeshInstance3D).mesh == form:
 			f.ball = h[0]
 	var p := Piece.new()
 	p.node = MeshInstance3D.new()
@@ -421,8 +403,6 @@ func _tick(f: Flight, delta: float) -> void:
 	var busy := out < f.pieces.size() or f.pieces.any(func(p): return p.state < 3)
 	if f.dough != null and f.landed_at >= 0.0:
 		busy = _spread(f) or busy
-	if f.lid != null and f.landed >= f.pieces.size():
-		busy = _shut_lid(f) or busy
 	_wobble(f, delta)
 	if not busy and f.calm_at < 0.0:
 		f.calm_at = f.t
@@ -590,23 +570,6 @@ func _lift(f: Flight) -> void:
 	for other in flights:
 		if other != f and other.vessel == f.vessel:
 			other.root.position.y = other.base.y + y
-
-
-func _shut_lid(f: Flight) -> bool:
-	if f.lid_shut == f.lid.transform:
-		return false
-	if f.calm_at < 0.0 and f.lift_from == 0.0:
-		f.lift_from = f.t
-	var u := clampf((f.t - f.lift_from) / LID, 0.0, 1.0)
-	if u >= 1.0:
-		f.lid.transform = f.lid_shut
-		k.sfx.play("put", f.lid.global_position, 0.1, -5.0)
-		f.wob_v += Vector2(0.3, -0.3)
-		return true
-	var e := u * u * (1.6 - 0.6 * u)
-	var at := f.lid_open.origin.lerp(f.lid_shut.origin, e) + Vector3(0, sin(u * PI) * 0.045, 0)
-	f.lid.transform = _mix(f.lid_open, f.lid_shut, e, at, Vector3.ZERO)
-	return true
 
 
 func _spread(f: Flight) -> bool:

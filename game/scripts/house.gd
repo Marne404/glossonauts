@@ -23,14 +23,18 @@ const POSES := {
 	"living": {"stand": [Vector3(0.35, 0, -0.75), -2.2, "stand", {"turns": true}], "sofa_sit": [Vector3(-1.3, 0.45, 0.4), 0.0, "sit", {"seat": "sofa", "front": 0.42}],
 		"sofa_lie": [Vector3(-1.3, 0.45, 0.4), 0.0, "lie", {"seat": "sofa", "front": 0.42, "lie": Vector3(0.035, 0.618, 0.36)}]},
 	"bedroom": {"stand": [Vector3(1.0, 0, 0.0), -2.4, "stand", {"turns": true}], "bedside": [Vector3(1.64, 0, 3.52), 0.65, "stand", {"turns": true}],
+		"makebed": [Vector3(-2.42, 0, 2.62), -PI / 2.0, "stand"],
 		"bed_lie": [Vector3(0.145, 0.4, 2.55), -PI / 2.0, "bed", {"seat": "bed", "front": 0.42, "lie": Vector3(0.05, 0.585, 0.445)}]},
 	"bathroom": {"stand": [Vector3(0.7, 0, -0.6), 0.9, "stand", {"turns": true}], "sink": [Vector3(0.0, 0, -2.2), 0.0, "stand"],
 		"shower": [Vector3(2.35, 0.17, 2.35), PI / 2.0, "stand", {"via": Vector3(1.38, 0, 2.3)}], "mat": [Vector3(1.1, 0, 1.75), 0.9, "stand", {"turns": true}]},
-	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}]},
+	"garden": {"stand": [Vector3(0.9, 0, -1.3), -0.4, "stand", {"turns": true}], "flowers": [Vector3(-3.86, 0, 1.06), 0.0, "stand", {"turns": true}],
+		"tree": [Vector3(5.5, 0, -1.05), 1.88, "stand", {"turns": true}]},
 }
 ## So lange braucht man für ein Verstecken höchstens, bis der Hinweis kommt (s)
 const HINT_AFTER := 12.0
 const PIECES := Vector2i(4, 3)
+## So lange (ms) nach dem Ende eines Auftrags beginnt ein Klick auf die Figur noch nicht den nächsten
+const TALK_AFTER := 1500
 ## Licht aus (Wohnzimmer, Schlafzimmer): blaues Restlicht, Mond statt Sonne, dunkler Himmel
 const NIGHT := {"ambient": 0.1, "ambient_color": Color(0.42, 0.53, 0.95), "moon": 0.8, "moon_color": Color(0.5, 0.68, 1.0), "sky": 0.07}
 
@@ -69,10 +73,14 @@ var _day := {}
 var _dim := 1.0              # 1 = Tag, 0 = Licht aus
 var _acts: Array = []        # laufende Handgriffe der Figuren: {"room", "act", "t", "for"}
 var _hide_ms := 0
+var _finished_ms := {}      # Raum -> wann der Auftrag geschafft war
 var _warming := ""          # dieser Raum wird gerade im Hintergrund vorbereitet
 var fx := {}                # Raum -> Animationen des laufenden Auftrags (missions/<raum>_<auftrag>.gd)
 ## Dinge, die gerade eine Animation zeigt: ihr fliegendes Original bleibt so lange unsichtbar (mission_fx.take_prop)
 var fx_hides := {}
+## Dinge in einer Hand, die eine Animation führt: Kennwort -> Callable(lage: Transform3D, ding: Dictionary) -> Transform3D (kitchen.gd ruft es
+## jedes Bild auf, nachdem das Ding seinen Platz in der Hand hat; die Hand folgt dem Ding)
+var fx_pose := {}
 var _fx_seen := {}          # Raum -> {"i", "steps", "done"}: was davon schon gezeigt wurde
 var _synced := false         # als Gast schon einen Stand bekommen
 var tree: Node3D             # der Apfelbaum im Garten (garden_tree.gd)
@@ -332,7 +340,7 @@ func _look_around(force := false) -> void:
 	elif here == "living":
 		vis["garden"] = true
 	for l in _links:
-		if k.world.doors[l[2]]["is_open"]:
+		if k.world.doors[l[2]]["is_open"] or (k.doors_fx != null and k.doors_fx.ajar(l[2])):
 			_seen[l[2]] = now + 500
 		if int(_seen.get(l[2], 0)) > now:
 			if l[0] == here:
@@ -434,6 +442,7 @@ func _fx_tick(key: String, delta: float) -> void:
 			f.act_name = a["act"]
 			f.act_t = a["t"]
 			f.act_for = a["for"]
+	f.calm_t = f.calm_t + delta if finished[key] and f.settled() and f.act_name == "" else 0.0
 	if f.act_name == "" and f.prop_id != "" and f.prop_auto:
 		f.drop_prop()
 	if (rooms[key] as Node3D).visible:
@@ -566,11 +575,12 @@ func _dress(v: int) -> void:
 	(n["scout"] as Scout).apply_look()
 
 
-## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa): so lange ist ihr Platz leer, sonst sähe man sie doppelt.
-const PLACED := {"maxilari": ["living", "cushion"]}
+## Dinge, die ein Zustand schon irgendwo hinlegt (Kissen auf dem Sofa, Decke und Kissen auf dem Bett): so lange ist ihr Platz leer,
+## sonst sähe man sie doppelt. [Raum, Zustand, Bit]
+const PLACED := {"maxilari": ["living", "cushion", 1], "kouverta_y": ["bedroom", "bed", 1], "maxilari_y": ["bedroom", "bed", 2]}
 
 func placed(id: String) -> bool:
-	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) == 1
+	return PLACED.has(id) and int(state[PLACED[id][0]][PLACED[id][1]]) & int(PLACED[id][2]) != 0
 
 
 ## Zusatz am Aussehen eines Dings: Wasser in der Gießkanne, Zahnpasta auf der Bürste, Äpfel im Korb.
@@ -602,8 +612,12 @@ func _show_wish(key: String) -> void:
 	var n: Dictionary = npcs[key]
 	var m := current(key)
 	var text: String = m["done"] if finished[key] else m["name"]
+	# der Dank steht erst da, wenn gefeiert ist (kitchen_fx/feier.gd)
+	var party: int = k.feier.wish(key) if finished[key] else 0
+	if party > 0:
+		text = m["name"] if party == 1 else ""
 	(n["wish"] as Label3D).text = text
-	(n["wish"] as Label3D).modulate = UI.SUN_LIGHT if finished[key] else UI.CREAM
+	(n["wish"] as Label3D).modulate = UI.SUN_LIGHT if finished[key] and party == 0 else UI.CREAM
 
 
 func _show_bear() -> void:
@@ -741,18 +755,23 @@ func _mark(key: String, i: int, who: int, item := "") -> void:
 	if _current_step(key) >= 0:
 		return
 	finished[key] = true
+	_finished_ms[key] = Time.get_ticks_msec()
 	completed[key][int(mission[key])] = true
 	if n["mood"] in ["cold", "hot", "scared"]:
 		n["mood"] = ""
-	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat", "bedside"]:
+	if n["mood"] == "" and n["at"] in ["stand", "sink", "mat", "flowers", "bedside"]:
 		n["mood"] = "joy"
 	_changed(key)
 	save_progress()
 	var open_now := _unlock()
 	var all: bool = completed[key].size() >= Rooms.missions(key).size()
 	var sub := "Η πόρτα για %s είναι ανοιχτή!" % Rooms.ROOMS[open_now]["acc"] if open_now != "" \
-		else ("Έκανες όλες τις αποστολές %s!" % Rooms.ROOMS[key]["in"] if all else "Μίλα με %s!" % Rooms.PEOPLE[key]["acc"])
+		else ("Έκανες όλες τις αποστολές %s!" % Rooms.ROOMS[key]["in"] if all else talk_to(key))
 	k.party_all(key, int(mission[key]), sub)
+
+
+func talk_to(key: String) -> String:
+	return "Μίλα με %s!" % Rooms.PEOPLE[key]["acc"]
 
 
 ## Geht jetzt eine neue Tür auf? Ergebnis: Kennwort des Raums oder "".
@@ -822,6 +841,9 @@ func use(who: int, id: String) -> void:
 		return
 	k._reach_fx(who, _place_of(key, what) + (rooms[key].things[what].get_meta("touch", Vector3.ZERO) if what != "npc" else Vector3.ZERO))
 	if what == "npc" and finished[key]:
+		# der Klick galt noch dem letzten Schritt (Doppelklick): die Figur darf ihren Schluss erst zeigen. Die Karte wählt jederzeit weiter.
+		if Time.get_ticks_msec() - int(_finished_ms.get(key, -100000)) < TALK_AFTER:
+			return
 		_begin(key, _next_open(key, int(mission[key])))
 		return
 	if _use_for_mission(who, key, what, uid, held):

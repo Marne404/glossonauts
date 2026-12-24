@@ -9,16 +9,24 @@ extends RefCounted
 
 const Items := preload("res://scripts/items.gd")
 const Shapes := preload("res://scripts/shapes.gd")
+const OvenPizza := preload("res://scripts/kitchen_fx/ofen_pizza.gd")
+const Bahn := preload("res://scripts/kitchen_fx/ruehrbahn.gd")
 
 const HERB := Color(0.27, 0.45, 0.16)
 const SALT := Color(0.98, 0.98, 0.98)
 const PEPPER := Color(0.12, 0.1, 0.09)
-const OIL := Color(0.96, 0.78, 0.12, 0.6)
+const OIL := Color(0.96, 0.78, 0.12, 0.72)
+## In der dunklen Pfanne: deckender, sonst wird es braun
+const PAN_OIL := Color(1.0, 0.74, 0.05, 0.92)
 const CHEESE := Shapes.CHEESE
 const FILL := 1.09
-## loose() baut gerade: der Haufen Pommes kommt dann in einzelnen Handvoll
+## loose() baut gerade einzelne Stücke: auch die fertig belegte Pizza dann nicht als ein Mesh
 static var _apart := false
 const OLIVE_R := 0.027 * 0.38
+## Pommes: Anzahl der Stäbchen, Größe des Haufens in der Pfanne, Farbe der Enden
+const FRIES := 60
+const PAN_HEAP := Vector3(0.82, 0.8, 0.82)
+const FRIED_TIP := Color("d98a1c")
 
 
 ## finished = alle Zutaten sind drin (dann z. B. getoastet bzw. gebacken)
@@ -39,18 +47,25 @@ static func _fill(root: Node3D, rec: Dictionary, done: Dictionary, finished: boo
 		"toast":
 			_toast(root, done, finished)
 		"pizza":
-			_pizza(root, done, finished)
+			if finished and _pizza_full(done):
+				root.add_child(OvenPizza.node(_pizza.bind(done, false), true, _cheese_last(done)))
+			else:
+				_pizza(root, done, finished)
 		"fruit":
 			_fruit(full, done)
+			if finished:
+				_stirred(full)
 		"fries":
 			_fries(full, done)
 		"tzatziki":
 			_tzatziki(root, done, finished)
+			if finished:
+				_stirred(root)
 
 
 ## Die Stücke von `id` einzeln, jedes schon dort, wo es im fertigen Zwischenstand liegt: fürs Hineingeben
 ## (kitchen_fx/hineingeben.gd). inside = was dann alles darin ist, vessel = "" für das Gericht auf dem Tisch.
-## Ergebnis: [Node3D ohne Eltern …]; beim Toast ist der Deckel ein eigener Name ("lid").
+## Ergebnis: [Node3D ohne Eltern …]. Für die Pfanne gibt es dasselbe in herd.gd.
 static func loose(rec: Dictionary, vessel: String, inside: Dictionary, id: String) -> Array:
 	var root := Node3D.new()
 	_apart = true
@@ -59,6 +74,11 @@ static func loose(rec: Dictionary, vessel: String, inside: Dictionary, id: Strin
 	else:
 		_fill_vessel(root, vessel, inside, false)
 	_apart = false
+	return pick(root, id)
+
+
+## Die zu `id` gehörenden Stücke (_tag) aus root herausnehmen, mit ihrer Lage in root; root wird aufgeräumt.
+static func pick(root: Node3D, id: String) -> Array:
 	var out := []
 	for n in root.find_children("*", "Node3D", true, false):
 		if n.get_meta("of", "") != id:
@@ -97,16 +117,25 @@ static func _fill_vessel(root: Node3D, vessel: String, inside: Dictionary, cooke
 		var pizza := Node3D.new()
 		pizza.position.y = 0.002
 		root.add_child(pizza)
+		if _pizza_full(inside) and not _apart:
+			# fertig belegt: ein Mesh, das im Ofen stufenlos backt (kitchen_fx/ofen.gd)
+			pizza.add_child(OvenPizza.node(_pizza.bind(inside, false), false, _cheese_last(inside)))
+			OvenPizza.live().set_shader_parameter("bake", 1.0 if cooked else 0.0)
+			return
 		_pizza(pizza, inside, cooked)
 		return
 	if inside.has("ladi"):
 		# Öl bedeckt den Pfannenboden
-		var oil := Items.disc(root, 0.096, 0.004, Vector3(0, 0.003, 0), OIL)
+		var oil := Items.disc(root, 0.096, 0.004, Vector3(0, 0.003, 0), PAN_OIL)
 		oil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		Items.gloss(oil, 0.05)
+		Items.gloss(oil, 0.2)
+		var m := oil.material_override as StandardMaterial3D
+		m.metallic_specular = 0.5
+		m.emission_enabled = true
+		m.emission = Color(PAN_OIL * 0.35, 1.0)
 	if inside.has("patata"):
 		var heap := Node3D.new()
-		heap.scale = Vector3(0.82, 0.8, 0.82)
+		heap.scale = PAN_HEAP
 		root.add_child(heap)
 		_fries_heap(heap, not cooked)
 		_tag(heap, "patata")
@@ -149,7 +178,7 @@ static func _salad(p: Node3D, done: Dictionary) -> void:
 
 
 ## Der Belag liegt so, wie er dazukam. Das Brot sind zwei Scheiben: eine unten, die andere lehnt aufgeklappt am
-## Pfannenrand, bis alles darauf ist; dann ist sie der Deckel ("no_lid" in done: den Deckel zeigt gerade jemand anders).
+## Pfannenrand, bis der Käse geschmolzen ist; dann klappt sie als Deckel zu (in der Pfanne: herd.gd, dieselben Maße).
 static func _toast(p: Node3D, done: Dictionary, finished: bool) -> void:
 	var y := 0.01
 	var bread := "bread_toasted" if finished else "bread_slice"
@@ -173,19 +202,29 @@ static func _toast(p: Node3D, done: Dictionary, finished: bool) -> void:
 			else:
 				_at(p, _shape("cheese_slice", 0.128), Vector3(0, y, 0), Vector3(0, 0.14, 0)).scale.y = 0.6
 			_tag(p, "tyri")
-			y += 0.006 if finished else 0.0095
-	if (done.has("psomi") or finished) and not done.has("no_lid"):
-		if finished or (done.has("salami") and done.has("tyri")):
+			y += 0.006 if finished else TOAST_CHEESE
+	if done.has("psomi") or finished:
+		if finished:
 			# Deckel drauf: ein wenig verdreht, damit man die Füllung sieht
 			_at(p, _shape(bread, 0.165), Vector3(-0.006, y, -0.006), Vector3(0.025, -0.13, 0.02))
 		else:
 			_at(p, _shape(bread, 0.165), LID_OPEN.origin).basis = LID_OPEN.basis
-		_tag(p, "lid")
 
 
 const TOAST_BREAD := 0.0165
+## So dick ist die rohe Käsescheibe (geschmolzen 0.006)
+const TOAST_CHEESE := 0.0085
 ## Der aufgeklappte Deckel: steht hinten auf dem Pfannenboden und lehnt am Rand
 static var LID_OPEN := Transform3D(Basis(Vector3.RIGHT, 1.05), Vector3(0, 0.075, -0.1))
+
+
+## Kam der Käse nach der Salami, liegt er (bis zum Backen) auf ihr
+static func _cheese_last(done: Dictionary) -> bool:
+	return done.has("salami") and done.has("tyri") and done.keys().find("tyri") > done.keys().find("salami")
+
+
+static func _pizza_full(done: Dictionary) -> bool:
+	return done.has_all(["zymi", "saltsa", "tyri", "salami", "elies"])
 
 
 static func _pizza(p: Node3D, done: Dictionary, finished: bool) -> void:
@@ -198,8 +237,7 @@ static func _pizza(p: Node3D, done: Dictionary, finished: bool) -> void:
 		_at(p, Shapes.node("sauce"), Vector3(0, y, 0))
 		_tag(p, "saltsa")
 		y += 0.0025
-	# kam der Käse nach der Salami, liegt er (bis zum Backen) auf ihr
-	var over: bool = not finished and done.has("salami") and done.has("tyri") and done.keys().find("tyri") > done.keys().find("salami")
+	var over := not finished and _cheese_last(done)
 	if done.has("tyri"):
 		if finished:
 			_at(p, Shapes.node("cheese_melted"), Vector3(0, y, 0))
@@ -258,13 +296,13 @@ static func _fries(p: Node3D, done: Dictionary) -> void:
 static func _tzatziki(p: Node3D, done: Dictionary, finished: bool) -> void:
 	var top := 0.004
 	if done.has("giaourti"):
-		_at(p, Shapes.node("cream"), Vector3.ZERO)
+		_at(p, Bahn.cream() if finished else Shapes.node("cream"), Vector3.ZERO)
 		_tag(p, "giaourti")
 		top = 0.041
 	if done.has("angouri"):
-		# geriebene Gurke: Schale dunkel, Fruchtfleisch hell; zusammengerührt auch bis an den Rand
-		Items.specks(p, 46 if finished else 34, 0.105 if finished else 0.075, top, Items.CUKE_SKIN, Vector3(0.013, 0.003, 0.0045), 11, 0.005)
-		Items.specks(p, 46 if finished else 40, 0.105 if finished else 0.075, top, Items.CUKE_FLESH, Vector3(0.014, 0.004, 0.006), 12, 0.006)
+		# geriebene Gurke: Schale dunkel, Fruchtfleisch hell; beim Umrühren verteilt sie sich bis an den Rand (_stirred)
+		Items.specks(p, 34, 0.075, top, Items.CUKE_SKIN, Vector3(0.013, 0.003, 0.0045), 11, 0.005)
+		Items.specks(p, 40, 0.075, top, Items.CUKE_FLESH, Vector3(0.014, 0.004, 0.006), 12, 0.006)
 		_tag(p, "angouri")
 	if done.has("skordo"):
 		Items.specks(p, 22, 0.08, top + 0.003, Items.GARLIC.darkened(0.06), Vector3(0.007, 0.004, 0.005), 13, 0.004)
@@ -320,6 +358,22 @@ static func _put_olives(p: Node3D, what: String, spots: Array[Transform3D]) -> v
 		var m := Items.form(what)
 		m.transform = xf
 		p.add_child(m)
+
+
+## Umgerührt: jedes Stück liegt dort, wohin der Löffel es geschoben hat (Ende der Spur, siehe kitchen_fx/ruehrbahn.gd).
+static func _stirred(p: Node3D) -> void:
+	var n := 0
+	for c in p.get_children():
+		if c is MultiMeshInstance3D:
+			var mm := (c as MultiMeshInstance3D).multimesh
+			for i in mm.instance_count:
+				if n < Bahn.count("yogurt"):
+					mm.set_instance_transform(i, Bahn.speck_now(n, mm.get_instance_transform(i), Bahn.STILL))
+				n += 1
+		elif not c is MeshInstance3D:
+			if n < Bahn.count("fruit"):
+				(c as Node3D).transform = Bahn.fruit_at(n, Bahn.STILL)
+			n += 1
 
 
 # ---------------------------------------------------------------- Hilfen
@@ -384,43 +438,45 @@ static func _drizzle(parent: Node3D, y: float) -> void:
 
 ## Ein Haufen Pommes, kreuz und quer; in der Mitte höher.
 static func _fries_heap(p: Node3D, raw: bool) -> void:
-	if _apart:
-		_fries_apart(p, raw)
-		return
 	var b := Shapes.Build.new()
-	for i in 60:
-		_fry(b, i, raw)
+	for i in FRIES:
+		var c := fry_colour(i, raw)
+		b.stick(Vector3.ONE, fry_at(i), c, c.darkened(0.04) if raw else FRIED_TIP)
 	var heap := MeshInstance3D.new()
 	heap.mesh = b.done()
 	heap.material_override = Shapes.material()
 	p.add_child(heap)
 
 
-static func _fry(b: Shapes.Build, i: int, raw: bool, from := Vector3.ZERO) -> void:
-	var colour := Shapes.POTATO_RAW if raw else Shapes.FRIED
+## Lage des i-ten Stäbchens im Haufen (samt Größe). kitchen_fx/anrichten.gd lässt sie einzeln in die Schüssel purzeln.
+static func fry_at(i: int) -> Transform3D:
 	var layer := i / 15
 	var a := i * 2.39996
 	var r := (0.09 - layer * 0.016) * sqrt((i % 15 + 0.4) / 15.0)
 	var turn := Basis(Vector3.UP, i * 1.37) * Basis(Vector3.BACK, 0.22 * sin(i * 2.3)) * Basis(Vector3.RIGHT, i * 0.7)
-	var c := colour.lightened(0.1 * absf(sin(i * 1.9))) if i % 3 else colour.darkened(0.06)
-	b.stick(Vector3(0.062 + 0.018 * sin(i * 3.7), 0.0115, 0.0115), Transform3D(turn, Vector3(cos(a) * r, 0.01 + layer * 0.0125 + 0.003 * sin(i * 5.0) + 2.2 * r * r, sin(a) * r) - from),
-		c, c.darkened(0.04) if raw else Color("d98a1c"))
+	return Transform3D(turn * Basis.from_scale(Vector3(0.062 + 0.018 * sin(i * 3.7), 0.0115, 0.0115)),
+		Vector3(cos(a) * r, 0.01 + layer * 0.0125 + 0.003 * sin(i * 5.0) + 2.2 * r * r, sin(a) * r))
+
+
+static func fry_colour(i: int, raw: bool) -> Color:
+	var colour := Shapes.POTATO_RAW if raw else Shapes.FRIED
+	return colour.lightened(0.1 * absf(sin(i * 1.9))) if i % 3 else colour.darkened(0.06)
 
 
 static var _handfuls := []
 
-## Derselbe Haufen in 20 Teilen zu je drei Stäbchen, von unten nach oben (einmal gebaut, dann wiederverwendet)
-static func _fries_apart(p: Node3D, raw: bool) -> void:
+## Derselbe rohe Haufen in 20 Teilen zu je drei Stäbchen, von unten nach oben (einmal gebaut, dann wiederverwendet)
+static func fries_apart(p: Node3D) -> void:
 	if _handfuls.is_empty():
-		for g in 20:
+		for g in FRIES / 3:
 			var b := Shapes.Build.new()
 			var first := (g / 5) * 15 + g % 5
-			var layer := g / 5
-			var a := (first + 5) * 2.39996
-			var r := (0.09 - layer * 0.016) * sqrt((g % 5 + 5.4) / 15.0)
-			var at := Vector3(cos(a) * r, 0.01 + layer * 0.0125, sin(a) * r)
+			var at := fry_at(first + 5).origin
 			for j in 3:
-				_fry(b, first + j * 5, raw, at)
+				var xf := fry_at(first + j * 5)
+				xf.origin -= at
+				var c := fry_colour(first + j * 5, true)
+				b.stick(Vector3.ONE, xf, c, c.darkened(0.04))
 			_handfuls.append([b.done(), at])
 	for h in _handfuls:
 		var m := MeshInstance3D.new()

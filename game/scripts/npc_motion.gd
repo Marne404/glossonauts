@@ -95,6 +95,7 @@ var _path := PackedVector3Array()
 var _at := 0.0                    # zurückgelegter Weg auf dem Pfad
 var _len := PackedFloat32Array()
 var _v := 0.0
+var _way := Vector3.ZERO           # Richtung des letzten Schritts
 var _yaw_v := 0.0
 var _wait := 0.0
 var _replan := 0.0
@@ -236,6 +237,8 @@ func _next() -> bool:
 		_goal = Vector3(goal.x, 0, goal.z)
 		_goal_yaw = p[1]
 		_plan()
+		# mitten im Gehen umentschieden: nur den Schwung behalten, der in die neue Richtung geht (sonst liefe sie auf der Stelle rückwärts)
+		_v *= clampf(_way.dot((_on_path(0.2) - _path[0]).normalized()), 0.0, 1.0)
 		move = "walk"
 		scout.stop_emote()
 		move_t = 0.0
@@ -772,6 +775,8 @@ func _walk(delta: float) -> bool:
 	_v = move_toward(_v, goal_v, delta * haste * (ACCEL if goal_v > _v else ACCEL * 2.0))
 	_at = minf(_at + _v * delta, total)
 	var p := _on_path(_at)
+	if p.distance_to(here) > 0.001:
+		_way = (p - here).normalized()
 	node.position.x = p.x
 	node.position.z = p.z
 	# über die Schwelle der Dusche steigen
