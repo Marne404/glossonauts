@@ -34,6 +34,7 @@ const Books := preload("res://scripts/books.gd")
 const KeyAim := preload("res://scripts/key_aim.gd")
 const Holding := preload("res://scripts/holding.gd")
 const Feier := preload("res://scripts/kitchen_fx/feier.gd")
+const Sprinkle := preload("res://scripts/kitchen_fx/streuen.gd")
 
 ## Stand des Spiels: Lehrkraft und Klasse müssen denselben haben (sonst gäbe es verschiedene Türen und Räume)
 const VERSION := 3
@@ -1742,6 +1743,9 @@ func _put_into(who: int, uid: int, vuid: int) -> void:
 
 ## Flasche, Streuer oder Glas: über das Gefäß halten, kippen und gießen bzw. schütteln, dann zurückstellen.
 func _pour(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
+	if Ing.style(id) != "pour":
+		_sprinkle(uid, id, at, arrive)
+		return
 	var it: Dictionary = items[uid]
 	var node: RigidBody3D = it["node"]
 	var style := Ing.style(id)
@@ -1772,6 +1776,27 @@ func _pour(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
 	tw.tween_method(func(t: float):
 		node.global_position = above.lerp(home, t) + Vector3(0, sin(t * PI) * 0.25, 0), 0.0, 1.0, 0.55) \
 		.set_trans(Tween.TRANS_SINE)
+	tw.tween_callback(func():
+		if items.has(uid):
+			_remove_item(uid))
+
+
+## Streuen und aus dem Glas schütten: die Bewegung macht jedes Gerät selbst (kitchen_fx/streuen.gd), hier zählt nur die Zeit.
+func _sprinkle(uid: int, id: String, at: Vector3, arrive: Callable) -> void:
+	var who: int = items[uid]["holder"]
+	var node: Node3D = items[uid]["node"]
+	var vessel := 0
+	for v in items:
+		if at != World.BOWL_POS and Ing.is_vessel(items[v]["id"]) and (items[v]["node"] as Node3D).global_position.distance_to(at) < 0.06:
+			vessel = v
+	var from := _player_pos(who) - at
+	_event_all("sprinkle", at, "%d|%d|%s|%.2f|%d" % [who, uid, id, atan2(from.x, from.z), vessel])
+	# man kann schon das Nächste nehmen
+	items[uid]["holder"] = 0
+	var tw := node.create_tween()
+	tw.tween_interval(Sprinkle.ARRIVE[id])
+	tw.tween_callback(arrive)
+	tw.tween_interval(Sprinkle.GONE - Sprinkle.ARRIVE[id])
 	tw.tween_callback(func():
 		if items.has(uid):
 			_remove_item(uid))
@@ -2300,6 +2325,8 @@ func _event(what: String, at: Vector3, extra: String) -> void:
 			sfx.play("break", at)
 			var p := (extra + "|0|0").split("|")
 			_shards(at, float(p[0]), Vector3(float(p[1]), 0, float(p[2])))
+		"sprinkle":
+			Sprinkle.play(self, at, extra)
 		"wash":
 			sfx.play("pour", at, 0.15)
 			_drops(at, 10, 0.7)
@@ -2450,11 +2477,14 @@ func _refresh_bowl() -> void:
 	bowl_contents.rotation.y = 0.0
 	bowl_contents.add_child(Dish.build(rec, done, _dish_finished()))
 	if done.size() > _done_count:
-		# etwas ist dazugekommen: das Gericht federt kurz und es plumpst
-		bowl_contents.scale = Vector3(1.12, 0.78, 1.12)
+		# etwas ist dazugekommen: das Gericht federt kurz und es plumpst (Gestreutes ist leicht und liegt schon)
+		var style := Ing.style(done.keys()[-1])
+		var soft: float = {"shake": 0.0, "scoop": 0.25}.get(style, 1.0)
+		bowl_contents.scale = Vector3.ONE.lerp(Vector3(1.12, 0.78, 1.12), soft)
 		var tw := bowl_contents.create_tween()
 		tw.tween_property(bowl_contents, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-		sfx.play("plop", World.BOWL_POS)
+		if soft > 0.0:
+			sfx.play("plop", World.BOWL_POS)
 		_bits(World.BOWL_POS + Vector3(0, 0.08, 0), UIIcons.SUN, 9, 1.3)
 	_done_count = done.size()
 
@@ -3178,7 +3208,7 @@ func _apply_snapshot(s: Dictionary) -> void:
 				it["node"].rotation = Vector3(PI / 2.0, 0, 0)
 				rack_from = -1
 		it["node"].collision_layer = 2 if it["holder"] == 0 and not it["busy"] else 0
-		if it["holder"] == 0 or it["busy"]:
+		if (it["holder"] == 0 or it["busy"]) and not it.has("led"):
 			var pos := _vec(e, 5)
 			var rot := _vec(e, 8)
 			var node: Node3D = it["node"]
